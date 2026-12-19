@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Cpu, Folder, Server } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
@@ -20,12 +20,15 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
   const [testOk, setTestOk] = useState<string | null>(null);
   const [testErr, setTestErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const configRef = useRef(config);
+  configRef.current = config;
 
   useEffect(() => {
     if (open) {
+      const current = configRef.current;
       setDraft({
-        ...config,
-        ai: config.ai ?? { provider: 'agy', model: '', api_key: '' },
+        ...current,
+        ai: current.ai ?? { provider: 'agy', model: '', api_key: '' },
       });
       setTestOk(null);
       setTestErr(null);
@@ -34,7 +37,7 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
         .then(setCli)
         .catch(() => setCli(null));
     }
-  }, [open, config]);
+  }, [open]);
 
   const providers: Array<{
     id: AiProvider;
@@ -124,6 +127,8 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
     try {
       await onSaveConfig(draft);
       onClose();
+    } catch (e) {
+      setTestErr(String(e));
     } finally {
       setSaving(false);
     }

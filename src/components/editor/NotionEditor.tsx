@@ -98,6 +98,11 @@ export function NotionEditor({
   const [inTable, setInTable] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkValue, setLinkValue] = useState('');
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadPageKeyRef = useRef(pageKey);
+  const readOnlyRef = useRef(readOnly);
+  uploadPageKeyRef.current = pageKey;
+  readOnlyRef.current = readOnly;
 
   const resolveAsset = (rel: string) => resolveLocalAssetUrl(repoPath, relPath, rel);
 
@@ -108,7 +113,11 @@ export function NotionEditor({
     [pageKey]
   );
 
-  const uploadImageFile = async (file: File): Promise<{ src: string; relSrc: string } | null> => {
+  const uploadImageFile = async (
+    file: File
+  ): Promise<{ src: string; relSrc: string; pageKey: string } | null> => {
+    const targetPageKey = pageKey;
+    setUploadError(null);
     try {
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
@@ -126,8 +135,10 @@ export function NotionEditor({
       return {
         src: resolveLocalAssetUrl(repoPath, relPath, relAsset),
         relSrc: relAsset,
+        pageKey: targetPageKey,
       };
-    } catch {
+    } catch (e) {
+      setUploadError(String(e));
       return null;
     }
   };
@@ -164,7 +175,12 @@ export function NotionEditor({
             if (file) {
               event.preventDefault();
               void uploadImageFile(file).then((saved) => {
-                if (saved && editor) {
+                if (
+                  saved &&
+                  editor &&
+                  saved.pageKey === uploadPageKeyRef.current &&
+                  !readOnlyRef.current
+                ) {
                   const imageAttrs = {
                     src: saved.src,
                     alt: file.name || 'image',
@@ -187,7 +203,12 @@ export function NotionEditor({
         if (!imgFile) return false;
         event.preventDefault();
         void uploadImageFile(imgFile).then((saved) => {
-          if (saved && editor) {
+          if (
+            saved &&
+            editor &&
+            saved.pageKey === uploadPageKeyRef.current &&
+            !readOnlyRef.current
+          ) {
             const imageAttrs = {
               src: saved.src,
               alt: imgFile.name || 'image',
@@ -668,6 +689,15 @@ export function NotionEditor({
         </div>
       )}
 
+      {uploadError && (
+        <div
+          role="alert"
+          className="mb-3 px-3 py-2 rounded-xl border text-xs text-[var(--status-danger)]"
+          style={{ borderColor: 'var(--status-danger)' }}
+        >
+          {uploadError}
+        </div>
+      )}
       <EditorContent editor={editor} />
       <Modal
         open={linkDialogOpen}

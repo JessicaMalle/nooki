@@ -828,6 +828,16 @@ pub fn init_docnook_repo(
     if !repo_root.is_dir() {
         return Err("Dossier du dépôt introuvable".to_string());
     }
+    if let Some(existing) = load_manifest(repo_root) {
+        return Ok(existing);
+    }
+    let manifest_path = repo_root.join("docs").join("docnook.json");
+    if manifest_path.exists() {
+        return Err("Le manifeste DocNook existant est illisible".to_string());
+    }
+    if section_ids.is_empty() {
+        return Err("Sélectionnez au moins une section DocNook".to_string());
+    }
 
     let docs_dir = repo_root.join("docs");
     let assets_dir = docs_dir.join("assets");
@@ -835,15 +845,14 @@ pub fn init_docnook_repo(
         .map_err(|e| format!("Impossible de créer docs/assets: {e}"))?;
 
     let all_canonical = canonical_sections();
-    let selected: Vec<ManifestSection> = if section_ids.is_empty() {
-        all_canonical
-    } else {
-        let wanted: HashSet<&str> = section_ids.iter().map(String::as_str).collect();
-        all_canonical
-            .into_iter()
-            .filter(|s| wanted.contains(s.id.as_str()))
-            .collect()
-    };
+    let wanted: HashSet<&str> = section_ids.iter().map(String::as_str).collect();
+    let selected: Vec<ManifestSection> = all_canonical
+        .into_iter()
+        .filter(|section| wanted.contains(section.id.as_str()))
+        .collect();
+    if selected.len() != wanted.len() {
+        return Err("Une ou plusieurs sections DocNook sont inconnues".to_string());
+    }
 
     for sec in &selected {
         let sec_dir = docs_dir.join(&sec.id);
@@ -864,7 +873,7 @@ pub fn init_docnook_repo(
                 sec.title, name
             );
             let content = serialize_frontmatter(&meta, &starter);
-            write_atomic(&idx_file, content.as_bytes(), None)
+            write_new(&idx_file, content.as_bytes())
                 .map_err(|e| format!("Impossible de créer {}/index.md: {e}", sec.id))?;
         }
     }
@@ -884,10 +893,9 @@ pub fn init_docnook_repo(
         sections: selected,
     };
 
-    let manifest_path = docs_dir.join("docnook.json");
     let json = serde_json::to_string_pretty(&manifest)
         .map_err(|e| format!("Sérialisation manifeste impossible: {e}"))?;
-    write_atomic(&manifest_path, format!("{json}\n").as_bytes(), None)
+    write_new(&manifest_path, format!("{json}\n").as_bytes())
         .map_err(|e| format!("Impossible d'écrire docs/docnook.json: {e}"))?;
 
     Ok(manifest)
@@ -1462,6 +1470,32 @@ mod tests {
             .unwrap()
             .count();
         assert_eq!(assets, 2);
+    }
+
+    #[test]
+    fn init_preserves_existing_manifest_and_rejects_empty_sections() {
+        let dir = tempdir().unwrap();
+        assert!(init_docnook_repo(dir.path(), "Demo", "📚", "", &[]).is_err());
+        let first = init_docnook_repo(
+            dir.path(),
+            "Demo",
+            "📚",
+            "first",
+            &["01-overview".to_string()],
+        )
+        .unwrap();
+        let manifest_path = dir.path().join("docs/docnook.json");
+        let original = fs::read_to_string(&manifest_path).unwrap();
+        let second = init_docnook_repo(
+            dir.path(),
+            "Changed",
+            "🚀",
+            "second",
+            &["02-architecture".to_string()],
+        )
+        .unwrap();
+        assert_eq!(second.name, first.name);
+        assert_eq!(fs::read_to_string(manifest_path).unwrap(), original);
     }
 
     #[test]

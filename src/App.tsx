@@ -33,6 +33,7 @@ export function App() {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [repos, setRepos] = useState<RepoSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [activeRepoId, setActiveRepoId] = useState<string | null>(null);
   const [jumpRelPath, setJumpRelPath] = useState<string | null>(null);
 
@@ -51,8 +52,9 @@ export function App() {
       if (requestId !== refreshRequestRef.current) return;
       setRepos(list);
       setConfig(nextConfig);
-    } catch {
-      // Keep the current state when Tauri is unavailable or a request fails.
+      setError(null);
+    } catch (e) {
+      if (requestId === refreshRequestRef.current) setError(String(e));
     }
   }, []);
 
@@ -61,10 +63,9 @@ export function App() {
       .then(([cfg, list]) => {
         setConfig(cfg);
         setRepos(list);
+        setError(null);
       })
-      .catch(() => {
-        // graceful fallback
-      })
+      .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, []);
 
@@ -81,25 +82,42 @@ export function App() {
   }, []);
 
   const handleAddLocalRepo = async () => {
-    const dir = await pickDirectory('DocNook — Sélectionner un dépôt');
-    if (!dir) return;
-    const summary = await api.addLocalRepo(dir);
-    await refreshRepos();
-    setJumpRelPath(null);
-    setActiveRepoId(summary.id);
+    try {
+      const dir = await pickDirectory('DocNook — Sélectionner un dépôt');
+      if (!dir) return;
+      const summary = await api.addLocalRepo(dir);
+      setError(null);
+      await refreshRepos();
+      setJumpRelPath(null);
+      setActiveRepoId(summary.id);
+    } catch (e) {
+      setError(String(e));
+    }
   };
 
   const handleRemoveRepo = async (repoId: string) => {
-    await api.removeRepo(repoId);
-    if (activeRepoId === repoId) {
-      setActiveRepoId(null);
+    try {
+      await api.removeRepo(repoId);
+      if (activeRepoId === repoId) {
+        setActiveRepoId(null);
+      }
+      setError(null);
+      await refreshRepos();
+    } catch (e) {
+      setError(String(e));
     }
-    await refreshRepos();
   };
 
   const handleSaveConfig = async (next: AppConfig) => {
-    const saved = await api.updateConfig(next);
-    setConfig(saved);
+    try {
+      const saved = await api.updateConfig(next);
+      setConfig(saved);
+      setError(null);
+      await refreshRepos();
+    } catch (e) {
+      setError(String(e));
+      throw e;
+    }
   };
 
   const handleReposChanged = useCallback(() => {
@@ -177,6 +195,16 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
           onSaveConfig={handleSaveConfig}
         />
+
+        {error && (
+          <div
+            role="alert"
+            className="fixed bottom-4 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 px-4 py-2 rounded-xl border text-xs text-[var(--status-danger)] bg-[var(--bg-surface)] shadow-lg"
+            style={{ borderColor: 'var(--status-danger)' }}
+          >
+            {error}
+          </div>
+        )}
       </div>
     </I18nProvider>
   );
