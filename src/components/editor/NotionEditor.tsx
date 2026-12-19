@@ -484,8 +484,8 @@ export function NotionEditor({
 
   // Keyboard capture for slash menu
   useEffect(() => {
-    const target = editor?.view.dom;
-    if (!slashOpen || !target || !editor) return;
+    if (!slashOpen || !editor?.isInitialized) return;
+    const target = editor.view.dom;
     const removeRange = (focus: boolean) => {
       if (slashRange) {
         const chain = editor.chain();
