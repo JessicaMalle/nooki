@@ -33,6 +33,21 @@ npm run tauri dev
 npm run test
 npm run build
 
-# Build macOS app bundle (.app)
-npm run tauri build -- --bundles app
+# Build and verify the macOS app and installer (.app + .dmg)
+npm run setup:macos
+```
+
+The setup script uses the lockfile, runs lint and tests, and builds both macOS
+artifacts. It uses ad hoc signing by default for local use. To distribute the
+app, set `APPLE_SIGNING_IDENTITY` to a Developer ID identity and configure
+Apple notarization credentials. Ad hoc builds are not notarized and Gatekeeper
+may require approval.
+
+The artifacts are written to `src-tauri/target/release/bundle/macos/`. Open the
+DMG and drag `DocNook.app` to the Applications folder to install it.
+
+For a manual build with your own signing configuration:
+
+```bash
+npm run tauri build -- --bundles app,dmg
 ```

@@ -13,7 +13,8 @@
     "test:coverage": "vitest run --coverage",
     "lint:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "setup:macos": "bash scripts/setup-macos.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.5.0",
