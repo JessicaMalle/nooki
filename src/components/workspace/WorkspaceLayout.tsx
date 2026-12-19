@@ -44,6 +44,14 @@ interface WorkspaceLayoutProps {
   onReposChanged: () => void;
 }
 
+interface PendingPageSave {
+  repoId: string;
+  relPath: string;
+  body: string;
+  frontmatter: DocPageMeta | null;
+  isRoot: boolean;
+}
+
 function findFirstPage(data: RepoWorkspaceData): string | null {
   const walk = (nodes: DocTreeNode[]): string | null => {
     for (const n of nodes) {
@@ -101,9 +109,19 @@ export function WorkspaceLayout({
   const [toast, setToast] = useState<string | null>(null);
 
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<PendingPageSave | null>(null);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const mountedRef = useRef(true);
+  const activeRepoIdRef = useRef(activeRepoId);
+  const onReposChangedRef = useRef(onReposChanged);
+  const pageRequestRef = useRef(0);
+  const workspaceRequestRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
   const suppressNextWatchRef = useRef(false);
   const editorScrollRef = useRef<HTMLDivElement>(null);
+
+  activeRepoIdRef.current = activeRepoId;
+  onReposChangedRef.current = onReposChanged;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -113,7 +131,11 @@ export function WorkspaceLayout({
 
   const loadWorkspace = useCallback(
     async (preservePage = true) => {
+      const requestId = ++workspaceRequestRef.current;
       const data = await api.openRepoWorkspace(activeRepoId);
+      if (requestId !== workspaceRequestRef.current || activeRepoIdRef.current !== activeRepoId) {
+        return;
+      }
       setWorkspace(data);
       setActiveRelPath((prev) => {
         if (preservePage && prev) return prev;
@@ -129,21 +151,31 @@ export function WorkspaceLayout({
     setHistoryOpen(false);
     void loadWorkspace(Boolean(initialRelPath));
     return () => {
+      workspaceRequestRef.current += 1;
+      pageRequestRef.current += 1;
       void api.stopWatching();
     };
   }, [activeRepoId, initialRelPath, loadWorkspace]);
 
   const loadPage = useCallback(
     async (relPath: string) => {
+      const requestId = ++pageRequestRef.current;
       try {
         const content = await api.readPage(activeRepoId, relPath);
+        if (requestId !== pageRequestRef.current || activeRepoIdRef.current !== activeRepoId) {
+          return;
+        }
         setPage(content);
         setBody(content.body);
         setMeta(content.frontmatter);
         setPageVersion((v) => v + 1);
         setSaveState('idle');
       } catch {
-        setPage(null);
+        if (requestId === pageRequestRef.current) {
+          setPage(null);
+          setBody('');
+          setMeta(null);
+        }
       }
     },
     [activeRepoId]
@@ -151,10 +183,19 @@ export function WorkspaceLayout({
 
   useEffect(() => {
     if (!activeRelPath) {
+      pageRequestRef.current += 1;
       setPage(null);
+      setBody('');
+      setMeta(null);
       return;
     }
+    setPage(null);
+    setBody('');
+    setMeta(null);
     void loadPage(activeRelPath);
+    return () => {
+      pageRequestRef.current += 1;
+    };
   }, [activeRelPath, loadPage]);
 
   // Listen to external file changes from Rust `notify` watcher
@@ -176,39 +217,90 @@ export function WorkspaceLayout({
     };
   }, [activeRepoId, activeRelPath, loadWorkspace, loadPage, onReposChanged]);
 
+  const enqueueSave = useCallback((pending: PendingPageSave) => {
+    const run = async () => {
+      try {
+        await api.savePage(
+          pending.repoId,
+          pending.relPath,
+          pending.body,
+          pending.isRoot ? null : pending.frontmatter
+        );
+        if (!mountedRef.current) return;
+        setSaveState('saved');
+        onReposChangedRef.current();
+        const data = await api.openRepoWorkspace(pending.repoId);
+        if (mountedRef.current && activeRepoIdRef.current === pending.repoId) {
+          setWorkspace(data);
+        }
+      } catch {
+        suppressNextWatchRef.current = false;
+        if (mountedRef.current) setSaveState('idle');
+      }
+    };
+    saveQueueRef.current = saveQueueRef.current.then(run, run);
+    return saveQueueRef.current;
+  }, []);
+
+  const flushPendingSave = useCallback(async () => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveRef.current;
+    pendingSaveRef.current = null;
+    if (pending) await enqueueSave(pending);
+  }, [enqueueSave]);
+
   const scheduleSave = useCallback(
     (nextBody: string, nextMeta: DocPageMeta | null) => {
       if (!activeRelPath || !page) return;
-      if (saveTimerRef.current) {
+      const next: PendingPageSave = {
+        repoId: activeRepoId,
+        relPath: activeRelPath,
+        body: nextBody,
+        frontmatter: nextMeta,
+        isRoot: page.is_root_file,
+      };
+      if (
+        pendingSaveRef.current &&
+        (pendingSaveRef.current.repoId !== next.repoId ||
+          pendingSaveRef.current.relPath !== next.relPath)
+      ) {
+        void flushPendingSave();
+      }
+      pendingSaveRef.current = next;
+      if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
       }
       setSaveState('saving');
-      const targetRel = activeRelPath;
-      const isRoot = page.is_root_file;
-
       saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null;
+        if (pendingSaveRef.current === next) pendingSaveRef.current = null;
         suppressNextWatchRef.current = true;
-        api
-          .savePage(activeRepoId, targetRel, nextBody, isRoot ? null : nextMeta)
-          .then(() => {
-            setSaveState('saved');
-            onReposChanged();
-            void api.openRepoWorkspace(activeRepoId).then(setWorkspace);
-          })
-          .catch(() => {
-            setSaveState('idle');
-          });
+        void enqueueSave(next);
       }, 500);
     },
-    [activeRepoId, activeRelPath, page, onReposChanged]
+    [activeRepoId, activeRelPath, page, enqueueSave, flushPendingSave]
   );
 
+  const targetKey = `${activeRepoId}:${activeRelPath ?? ''}`;
+  const previousTargetRef = useRef(targetKey);
   useEffect(() => {
+    if (previousTargetRef.current !== targetKey) {
+      previousTargetRef.current = targetKey;
+      void flushPendingSave();
+    }
+  }, [targetKey, flushPendingSave]);
+
+  useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      mountedRef.current = false;
+      void flushPendingSave();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
-  }, []);
+  }, [flushPendingSave]);
 
   const handleBodyChange = (nextBody: string) => {
     setBody(nextBody);
@@ -224,6 +316,7 @@ export function WorkspaceLayout({
     if (!activeRelPath || !workspace) return;
     const title = meta?.title || activeRelPath;
     if (!window.confirm(t.workspace.deletePageConfirm(title))) return;
+    await flushPendingSave();
     await api.deletePage(activeRepoId, activeRelPath);
     const updated = await api.openRepoWorkspace(activeRepoId);
     setWorkspace(updated);

@@ -245,7 +245,7 @@ export function NotionEditor({
 
   useEffect(() => {
     if (!editor) return;
-    editor.setEditable(!readOnly);
+    editor.setEditable(!readOnly, false);
     if (readOnly) {
       setSlashOpen(false);
       setBubblePos(null);

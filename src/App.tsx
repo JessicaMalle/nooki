@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { HomeScreen } from '@/components/home/HomeScreen';
 import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
 import { GlobalSearchModal } from '@/components/modals/GlobalSearchModal';
@@ -43,12 +43,16 @@ export function App() {
 
   useTheme(config.theme);
 
+  const refreshRequestRef = useRef(0);
   const refreshRepos = useCallback(async () => {
+    const requestId = ++refreshRequestRef.current;
     try {
-      const list = await api.listRepos();
+      const [list, nextConfig] = await Promise.all([api.listRepos(), api.getConfig()]);
+      if (requestId !== refreshRequestRef.current) return;
       setRepos(list);
+      setConfig(nextConfig);
     } catch {
-      // ignore outside Tauri
+      // Keep the current state when Tauri is unavailable or a request fails.
     }
   }, []);
 
@@ -98,6 +102,10 @@ export function App() {
     setConfig(saved);
   };
 
+  const handleReposChanged = useCallback(() => {
+    void refreshRepos();
+  }, [refreshRepos]);
+
   return (
     <I18nProvider locale={config.locale}>
       <div className="h-full w-full overflow-hidden">
@@ -117,7 +125,7 @@ export function App() {
             }}
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
-            onReposChanged={() => void refreshRepos()}
+            onReposChanged={handleReposChanged}
           />
         ) : (
           <HomeScreen
