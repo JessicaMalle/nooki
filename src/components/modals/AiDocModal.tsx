@@ -53,6 +53,7 @@ export function AiDocModal({
   const [error, setError] = useState<string | null>(null);
   const [copiedRules, setCopiedRules] = useState(false);
   const agentRequestRef = useRef(0);
+  const savingRef = useRef(false);
   const availableDirsRef = useRef(availableDirs);
   availableDirsRef.current = availableDirs;
 
@@ -67,6 +68,8 @@ export function AiDocModal({
   };
 
   useEffect(() => {
+    savingRef.current = false;
+    setSaving(false);
     if (open) {
       agentRequestRef.current += 1;
       setRunning(false);
@@ -92,6 +95,8 @@ export function AiDocModal({
 
   const selectTab = (next: 'edit' | 'generate') => {
     agentRequestRef.current += 1;
+    savingRef.current = false;
+    setSaving(false);
     setRunning(false);
     setTab(next);
     setResult(null);
@@ -105,7 +110,7 @@ export function AiDocModal({
 
   const runAgent = async (customPrompt?: string) => {
     const promptToRun = (customPrompt ?? instruction).trim();
-    if (!promptToRun) return;
+    if (!promptToRun || savingRef.current) return;
     if (tab === 'edit' && !activeRelPath) return;
 
     const requestId = ++agentRequestRef.current;
@@ -141,13 +146,15 @@ export function AiDocModal({
   };
 
   const handleApply = async () => {
-    if (!result) return;
+    if (!result || savingRef.current) return;
     if (tab === 'edit') {
       onApplyEdit(result.markdown_body);
       onClose();
       return;
     }
 
+    const requestId = ++agentRequestRef.current;
+    savingRef.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -168,12 +175,16 @@ export function AiDocModal({
         body: result.markdown_body,
         frontmatter: meta,
       });
+      if (requestId !== agentRequestRef.current) return;
       onCreatedPage(relPath);
       onClose();
     } catch (e) {
-      setError(String(e));
+      if (requestId === agentRequestRef.current) setError(String(e));
     } finally {
-      setSaving(false);
+      if (requestId === agentRequestRef.current) {
+        savingRef.current = false;
+        setSaving(false);
+      }
     }
   };
 

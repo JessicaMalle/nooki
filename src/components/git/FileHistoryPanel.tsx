@@ -29,6 +29,7 @@ export function FileHistoryPanel({
   const [error, setError] = useState<string | null>(null);
   const historyRequestRef = useRef(0);
   const contentRequestRef = useRef(0);
+  const restoringRef = useRef(false);
 
   useEffect(() => {
     const requestId = ++historyRequestRef.current;
@@ -89,7 +90,8 @@ export function FileHistoryPanel({
   }, [oldContent, currentRaw]);
 
   const handleRestore = async () => {
-    if (!selected || restoring) return;
+    if (!selected || restoringRef.current) return;
+    restoringRef.current = true;
     setRestoring(true);
     setError(null);
     try {
@@ -98,6 +100,7 @@ export function FileHistoryPanel({
     } catch (e) {
       setError(String(e));
     } finally {
+      restoringRef.current = false;
       setRestoring(false);
     }
   };

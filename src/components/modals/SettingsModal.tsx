@@ -20,6 +20,7 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
   const [testOk, setTestOk] = useState<string | null>(null);
   const [testErr, setTestErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const configRef = useRef(config);
   configRef.current = config;
 
@@ -123,6 +124,8 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
   };
 
   const handleSave = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       await onSaveConfig(draft);
@@ -130,6 +133,7 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
     } catch (e) {
       setTestErr(String(e));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Check, FolderSearch, GitBranch, Sparkles } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
@@ -19,6 +19,7 @@ export function ScanFolderModal({ open, onClose, onImported }: ScanFolderModalPr
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const importingRef = useRef(false);
 
   const handlePick = async () => {
     setError(null);
@@ -53,7 +54,8 @@ export function ScanFolderModal({ open, onClose, onImported }: ScanFolderModalPr
   const selectableCount = candidates.filter((c) => !c.already_added).length;
 
   const handleImport = async () => {
-    if (selected.size === 0) return;
+    if (selected.size === 0 || importingRef.current) return;
+    importingRef.current = true;
     setImporting(true);
     setError(null);
     try {
@@ -63,6 +65,7 @@ export function ScanFolderModal({ open, onClose, onImported }: ScanFolderModalPr
     } catch (e) {
       setError(String(e));
     } finally {
+      importingRef.current = false;
       setImporting(false);
     }
   };
