@@ -12,7 +12,7 @@ use std::fs;
 use std::path::Path;
 
 use chrono::Utc;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
 use crate::config::{config_guard, find_repo_by_id, load_config, save_config};
@@ -31,6 +31,12 @@ use crate::models::{
     RepoSummary, RepoWorkspaceData, ScannedRepoCandidate, SearchHit, SyncResult,
 };
 use crate::watcher::DocWatcherState;
+
+fn allow_repo_assets(app: &AppHandle, repo_path: &Path) -> Result<(), String> {
+    app.asset_protocol_scope()
+        .allow_directory(repo_path, true)
+        .map_err(|e| format!("Impossible d'autoriser les assets du dépôt: {e}"))
+}
 
 fn build_summary(entry: &RepoEntry) -> RepoSummary {
     let root = Path::new(&entry.path);
@@ -203,6 +209,7 @@ async fn open_repo_workspace(
         save_config(&cfg)?;
         entry
     };
+    allow_repo_assets(&app, Path::new(&entry.path))?;
     let watch_id = entry.id.clone();
     let watch_path = entry.path.clone();
     let data = tokio::task::spawn_blocking(move || {
@@ -520,6 +527,14 @@ async fn ai_generate_doc_page(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let cfg = load_config().map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            for repo in cfg.repos {
+                allow_repo_assets(&app.handle(), Path::new(&repo.path))
+                    .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            }
+            Ok(())
+        })
         .manage(DocWatcherState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
