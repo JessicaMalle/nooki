@@ -43,8 +43,20 @@ export function CommitSyncModal({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const statusRequestRef = useRef(0);
+  const actionRef = useRef<ActiveAction>('idle');
 
   const busy = action !== 'idle';
+  const beginAction = (next: ActiveAction) => {
+    if (actionRef.current !== 'idle') return false;
+    actionRef.current = next;
+    setAction(next);
+    return true;
+  };
+  const updateAction = (next: ActiveAction) => {
+    actionRef.current = next;
+    setAction(next);
+  };
+  const endAction = () => updateAction('idle');
 
   const loadStatus = async (silent = false) => {
     const requestId = ++statusRequestRef.current;
@@ -76,7 +88,7 @@ export function CommitSyncModal({
     if (open) {
       setFeedback(null);
       setError(null);
-      setAction('idle');
+      updateAction('idle');
       setMessage('docs: ');
       setRemoteTarget('__all__');
       void loadStatus(false);
@@ -101,19 +113,20 @@ export function CommitSyncModal({
   };
 
   const handleCommit = async (andPush: boolean) => {
-    if (selected.size === 0 || !message.trim()) return;
+    if (selected.size === 0 || !message.trim() || !beginAction('committing')) return;
     const count = selected.size;
-    setAction('committing');
+    let commitCreated = false;
+    let notified = false;
     setError(null);
     setFeedback(null);
     try {
       await api.gitCommitDocs(repoId, Array.from(selected), message.trim());
+      commitCreated = true;
       let msg = t.gitModal.committedOk(count);
       if (andPush && status && status.remotes.length > 0) {
-        setAction('pushing');
+        updateAction('pushing');
         const res = await api.gitPushRepo(repoId, remoteTarget);
         if (!res.success) {
-          await loadStatus(true);
           throw new Error(`Commit créé, mais ${res.message}`);
         }
         msg = t.gitModal.committedAndPushed(count, res.message);
@@ -121,16 +134,23 @@ export function CommitSyncModal({
       setFeedback(msg);
       setMessage('docs: ');
       await loadStatus(true);
+      notified = true;
       onSynced(msg);
     } catch (e) {
+      if (commitCreated && !notified) {
+        await loadStatus(true);
+        onSynced();
+      }
       setError(String(e));
     } finally {
-      setAction('idle');
+      endAction();
     }
   };
 
   const handlePull = async () => {
-    setAction('pulling');
+    if (!beginAction('pulling')) return;
+    let completed = 0;
+    let notified = false;
     setError(null);
     setFeedback(null);
     try {
@@ -141,52 +161,83 @@ export function CommitSyncModal({
       for (const target of targets) {
         const res = await api.gitPullRepo(repoId, target);
         if (res.conflicts.length > 0) {
+          if (completed > 0) {
+            await loadStatus(true);
+            if (!notified) {
+              notified = true;
+              onSynced();
+            }
+          }
           onOpenConflicts(res.conflicts);
           onClose();
           return;
         }
         if (!res.success) {
+          await loadStatus(true);
+          if (completed > 0 && !notified) {
+            notified = true;
+            onSynced();
+          }
           setError(res.message);
           return;
         }
+        completed += 1;
         message = res.message;
+      }
+      if (completed === 0) {
+        setError('Aucun remote Git configuré');
+        return;
       }
       setFeedback(message);
       await loadStatus(true);
+      notified = true;
       onSynced(`Pull : ${message}`);
     } catch (e) {
+      if (completed > 0 && !notified) {
+        await loadStatus(true);
+        onSynced();
+      }
       setError(String(e));
     } finally {
-      setAction('idle');
+      endAction();
     }
   };
 
   const handlePushOnly = async () => {
-    setAction('pushing');
+    if (!beginAction('pushing')) return;
+    let notified = false;
     setError(null);
     setFeedback(null);
     try {
       const res = await api.gitPushRepo(repoId, remoteTarget);
       if (!res.success) {
+        await loadStatus(true);
+        notified = true;
+        onSynced();
         setError(res.message);
         return;
       }
       setFeedback(res.message);
       await loadStatus(true);
+      notified = true;
       onSynced(res.message);
     } catch (e) {
+      if (!notified) {
+        await loadStatus(true);
+        onSynced();
+      }
       setError(String(e));
     } finally {
-      setAction('idle');
+      endAction();
     }
   };
 
   const handleRefresh = async () => {
-    setAction('refreshing');
+    if (!beginAction('refreshing')) return;
     try {
       await loadStatus(true);
     } finally {
-      setAction('idle');
+      endAction();
     }
   };
 
