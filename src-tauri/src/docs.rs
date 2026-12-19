@@ -94,13 +94,13 @@ pub fn resolve_safe_path(repo_root: &Path, rel_path: &str) -> Result<PathBuf, St
     let normalized = normalize_relative_path(rel_path)
         .ok_or_else(|| "Chemin relatif invalide ou traversée interdite".to_string())?;
     let rel = Path::new(&normalized);
-    let canon_root = fs::canonicalize(repo_root)
-        .map_err(|e| format!("Racine du dépôt inaccessible: {e}"))?;
+    let canon_root =
+        fs::canonicalize(repo_root).map_err(|e| format!("Racine du dépôt inaccessible: {e}"))?;
     let target = canon_root.join(rel);
 
     if target.exists() {
-        let canon_target = fs::canonicalize(&target)
-            .map_err(|e| format!("Chemin cible invalide: {e}"))?;
+        let canon_target =
+            fs::canonicalize(&target).map_err(|e| format!("Chemin cible invalide: {e}"))?;
         if !canon_target.starts_with(&canon_root) {
             return Err("Échappement hors du dépôt interdit".to_string());
         }
@@ -111,8 +111,8 @@ pub fn resolve_safe_path(repo_root: &Path, rel_path: &str) -> Result<PathBuf, St
     let mut ancestor = target.parent();
     while let Some(a) = ancestor {
         if a.exists() {
-            let canon_anc = fs::canonicalize(a)
-                .map_err(|e| format!("Dossier parent invalide: {e}"))?;
+            let canon_anc =
+                fs::canonicalize(a).map_err(|e| format!("Dossier parent invalide: {e}"))?;
             if !canon_anc.starts_with(&canon_root) {
                 return Err("Échappement hors du dépôt interdit".to_string());
             }
@@ -219,7 +219,7 @@ pub fn humanize_filename(stem: &str) -> String {
     let stripped = stem.trim_start_matches(|c: char| c.is_ascii_digit() || c == '-' || c == '_');
     let base = if stripped.is_empty() { stem } else { stripped };
     let words: Vec<String> = base
-        .split(|c| c == '-' || c == '_')
+        .split(['-', '_'])
         .filter(|w| !w.is_empty())
         .map(|w| {
             let mut chars = w.chars();
@@ -617,7 +617,11 @@ fn build_dir_nodes(
     for entry in entries.flatten() {
         let path = entry.path();
         let file_name = entry.file_name().to_string_lossy().to_string();
-        if file_name.starts_with('.') || file_name == "assets" || file_name == "node_modules" || file_name == "docnook.json" {
+        if file_name.starts_with('.')
+            || file_name == "assets"
+            || file_name == "node_modules"
+            || file_name == "docnook.json"
+        {
             continue;
         }
 
@@ -630,38 +634,37 @@ fn build_dir_nodes(
             let index_path = path.join("index.md");
             let mut children = build_dir_nodes(repo_root, &path, manifest_sections, false);
 
-            let (mut title, mut icon, status, mut order, tags, rel_path) =
-                if index_path.is_file() {
-                    let raw = fs::read_to_string(&index_path).unwrap_or_default();
-                    let (fm, body) = parse_frontmatter(&raw);
-                    let idx_rel = index_path
-                        .strip_prefix(repo_root)
-                        .map(|p| p.to_string_lossy().replace('\\', "/"))
-                        .unwrap_or_default();
-                    let t = fm
-                        .as_ref()
-                        .filter(|m| !m.title.is_empty())
-                        .map(|m| m.title.clone())
-                        .or_else(|| extract_first_h1(&body))
-                        .unwrap_or_else(|| humanize_filename(&file_name));
-                    let ic = fm
-                        .as_ref()
-                        .map(|m| m.icon.clone())
-                        .unwrap_or_else(|| "📁".to_string());
-                    let st = fm.as_ref().map(|m| m.status.clone());
-                    let ord = fm.as_ref().map(|m| m.order).unwrap_or(100);
-                    let tg = fm.as_ref().map(|m| m.tags.clone()).unwrap_or_default();
-                    (t, ic, st, ord, tg, Some(idx_rel))
-                } else {
-                    (
-                        humanize_filename(&file_name),
-                        "📁".to_string(),
-                        None,
-                        100,
-                        Vec::new(),
-                        None,
-                    )
-                };
+            let (mut title, mut icon, status, mut order, tags, rel_path) = if index_path.is_file() {
+                let raw = fs::read_to_string(&index_path).unwrap_or_default();
+                let (fm, body) = parse_frontmatter(&raw);
+                let idx_rel = index_path
+                    .strip_prefix(repo_root)
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_default();
+                let t = fm
+                    .as_ref()
+                    .filter(|m| !m.title.is_empty())
+                    .map(|m| m.title.clone())
+                    .or_else(|| extract_first_h1(&body))
+                    .unwrap_or_else(|| humanize_filename(&file_name));
+                let ic = fm
+                    .as_ref()
+                    .map(|m| m.icon.clone())
+                    .unwrap_or_else(|| "📁".to_string());
+                let st = fm.as_ref().map(|m| m.status.clone());
+                let ord = fm.as_ref().map(|m| m.order).unwrap_or(100);
+                let tg = fm.as_ref().map(|m| m.tags.clone()).unwrap_or_default();
+                (t, ic, st, ord, tg, Some(idx_rel))
+            } else {
+                (
+                    humanize_filename(&file_name),
+                    "📁".to_string(),
+                    None,
+                    100,
+                    Vec::new(),
+                    None,
+                )
+            };
 
             if is_top_level {
                 if let Some((sec_idx, sec)) = manifest_sections.get(&file_name) {
@@ -678,11 +681,18 @@ fn build_dir_nodes(
             }
 
             // Keep empty top-level sections if declared in manifest; skip empty random folders otherwise
-            if rel_path.is_none() && children.is_empty() && !(is_top_level && manifest_sections.contains_key(&file_name)) {
+            if rel_path.is_none()
+                && children.is_empty()
+                && !(is_top_level && manifest_sections.contains_key(&file_name))
+            {
                 continue;
             }
 
-            children.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
+            children.sort_by(|a, b| {
+                a.order
+                    .cmp(&b.order)
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            });
 
             nodes.push(DocTreeNode {
                 id: rel_dir.clone(),
@@ -709,7 +719,10 @@ fn build_dir_nodes(
                 .strip_prefix(repo_root)
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_default();
-            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(&file_name);
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&file_name);
             let raw = fs::read_to_string(&path).unwrap_or_default();
             let (fm, body) = parse_frontmatter(&raw);
 
@@ -748,7 +761,11 @@ fn build_dir_nodes(
         }
     }
 
-    nodes.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
+    nodes.sort_by(|a, b| {
+        a.order
+            .cmp(&b.order)
+            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+    });
     nodes
 }
 
@@ -761,7 +778,10 @@ fn parse_numeric_prefix(name: &str) -> Option<i32> {
     }
 }
 
-pub fn build_repo_workspace(repo: &RepoEntry, summary: RepoSummary) -> Result<RepoWorkspaceData, String> {
+pub fn build_repo_workspace(
+    repo: &RepoEntry,
+    summary: RepoSummary,
+) -> Result<RepoWorkspaceData, String> {
     let repo_root = Path::new(&repo.path);
     if !repo_root.is_dir() {
         return Err(format!("Dossier du dépôt introuvable: {}", repo.path));
@@ -841,8 +861,7 @@ pub fn init_docnook_repo(
 
     let docs_dir = repo_root.join("docs");
     let assets_dir = docs_dir.join("assets");
-    fs::create_dir_all(&assets_dir)
-        .map_err(|e| format!("Impossible de créer docs/assets: {e}"))?;
+    fs::create_dir_all(&assets_dir).map_err(|e| format!("Impossible de créer docs/assets: {e}"))?;
 
     let all_canonical = canonical_sections();
     let wanted: HashSet<&str> = section_ids.iter().map(String::as_str).collect();
@@ -981,7 +1000,8 @@ pub fn save_doc_page(
         }
     };
 
-    write_atomic(&full, content.as_bytes(), None).map_err(|e| format!("Écriture impossible: {e}"))?;
+    write_atomic(&full, content.as_bytes(), None)
+        .map_err(|e| format!("Écriture impossible: {e}"))?;
     Ok(Utc::now().timestamp())
 }
 
@@ -1010,7 +1030,9 @@ fn prepare_doc_page(
     };
     let full = resolve_safe_path(repo_root, &rel_path)?;
     if full.exists() {
-        return Err(format!("Une page existe déjà à cet emplacement: {rel_path}"));
+        return Err(format!(
+            "Une page existe déjà à cet emplacement: {rel_path}"
+        ));
     }
     if let Some(parent) = full.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Création dossier impossible: {e}"))?;
@@ -1068,7 +1090,9 @@ pub fn create_doc_page_with_content(
 pub fn delete_doc_page(repo_root: &Path, rel_path: &str) -> Result<(), String> {
     let manifest = load_manifest(repo_root);
     if !is_doc_path(rel_path, manifest.as_ref()) {
-        return Err("Suppression autorisée uniquement sur les fichiers de documentation".to_string());
+        return Err(
+            "Suppression autorisée uniquement sur les fichiers de documentation".to_string(),
+        );
     }
     let full = resolve_safe_path(repo_root, rel_path)?;
     if !full.is_file() {
@@ -1138,7 +1162,8 @@ pub fn compute_relative_path(from_file_rel: &str, to_file_rel: &str) -> String {
     };
 
     let mut common = 0usize;
-    while common < from_dir.len() && common < to_parts.len() && from_dir[common] == to_parts[common] {
+    while common < from_dir.len() && common < to_parts.len() && from_dir[common] == to_parts[common]
+    {
         common += 1;
     }
 
@@ -1152,13 +1177,17 @@ pub fn compute_relative_path(from_file_rel: &str, to_file_rel: &str) -> String {
     rel_parts.join("/")
 }
 
-pub fn scan_parent_folder(parent_dir: &Path, existing_paths: &HashSet<String>) -> Result<Vec<ScannedRepoCandidate>, String> {
+pub fn scan_parent_folder(
+    parent_dir: &Path,
+    existing_paths: &HashSet<String>,
+) -> Result<Vec<ScannedRepoCandidate>, String> {
     if !parent_dir.is_dir() {
         return Err("Dossier parent introuvable".to_string());
     }
 
     let mut candidates = Vec::new();
-    let entries = fs::read_dir(parent_dir).map_err(|e| format!("Lecture dossier impossible: {e}"))?;
+    let entries =
+        fs::read_dir(parent_dir).map_err(|e| format!("Lecture dossier impossible: {e}"))?;
 
     for entry in entries.flatten() {
         let path = entry.path();
@@ -1195,7 +1224,7 @@ pub fn scan_parent_folder(parent_dir: &Path, existing_paths: &HashSet<String>) -
         });
     }
 
-    candidates.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    candidates.sort_by_key(|a| a.name.to_lowercase());
     Ok(candidates)
 }
 
@@ -1276,10 +1305,13 @@ pub fn search_across_repos(repos: &[RepoEntry], query: &str, limit: usize) -> Ve
                         .map(humanize_filename)
                         .unwrap_or_else(|| rel_path.clone())
                 });
-            let icon = fm
-                .as_ref()
-                .map(|m| m.icon.clone())
-                .unwrap_or_else(|| if is_root { "🏠".to_string() } else { "📄".to_string() });
+            let icon = fm.as_ref().map(|m| m.icon.clone()).unwrap_or_else(|| {
+                if is_root {
+                    "🏠".to_string()
+                } else {
+                    "📄".to_string()
+                }
+            });
 
             let title_match = title.to_lowercase().contains(&q);
             let path_match = rel_path.to_lowercase().contains(&q);
@@ -1387,7 +1419,11 @@ mod tests {
             icon: "📄".to_string(),
             status: "draft".to_string(),
             order: 7,
-            tags: vec!["a,b".to_string(), "quote\"".to_string(), "line\nbreak".to_string()],
+            tags: vec![
+                "a,b".to_string(),
+                "quote\"".to_string(),
+                "line\nbreak".to_string(),
+            ],
         };
         let serialized = serialize_frontmatter(&meta, "Body");
         let (parsed, body) = parse_frontmatter(&serialized);
@@ -1553,7 +1589,11 @@ mod tests {
     fn init_is_non_destructive() {
         let dir = tempdir().unwrap();
         fs::create_dir_all(dir.path().join("docs/01-overview")).unwrap();
-        fs::write(dir.path().join("docs/01-overview/index.md"), "Existing content").unwrap();
+        fs::write(
+            dir.path().join("docs/01-overview/index.md"),
+            "Existing content",
+        )
+        .unwrap();
 
         let manifest = init_docnook_repo(
             dir.path(),

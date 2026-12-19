@@ -23,7 +23,12 @@ pub async fn test_connection(url: &str, token: &str) -> Result<GitNookConnection
         .bearer_auth(&tok)
         .send()
         .await
-        .map_err(|e| format!("Connexion impossible à {base}: {}", redact_secrets(&e.to_string())))?;
+        .map_err(|e| {
+            format!(
+                "Connexion impossible à {base}: {}",
+                redact_secrets(&e.to_string())
+            )
+        })?;
 
     if !res.status().is_success() {
         return Err(format!("GitNook a répondu HTTP {}", res.status()));
@@ -77,7 +82,11 @@ pub async fn list_repos(cfg: &GitNookConfig) -> Result<Vec<RemoteRepoItem>, Stri
     } else {
         cfg.ssh_host.trim().to_string()
     };
-    let ssh_port = if cfg.ssh_port == 0 { 2222 } else { cfg.ssh_port };
+    let ssh_port = if cfg.ssh_port == 0 {
+        2222
+    } else {
+        cfg.ssh_port
+    };
 
     let client = http_client()?;
     let res = client
@@ -85,7 +94,12 @@ pub async fn list_repos(cfg: &GitNookConfig) -> Result<Vec<RemoteRepoItem>, Stri
         .bearer_auth(&tok)
         .send()
         .await
-        .map_err(|e| format!("Connexion impossible à GitNook: {}", redact_secrets(&e.to_string())))?;
+        .map_err(|e| {
+            format!(
+                "Connexion impossible à GitNook: {}",
+                redact_secrets(&e.to_string())
+            )
+        })?;
 
     if !res.status().is_success() {
         return Err(format!("GitNook a répondu HTTP {}", res.status()));

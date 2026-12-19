@@ -17,10 +17,9 @@ use uuid::Uuid;
 
 use crate::config::{config_guard, find_repo_by_id, load_config, save_config};
 use crate::docs::{
-    build_repo_workspace, count_docs, create_doc_page, create_doc_page_with_content, delete_doc_page,
-    init_docnook_repo,
-    load_manifest, read_doc_page, save_doc_asset, save_doc_page, scan_parent_folder,
-    search_across_repos,
+    build_repo_workspace, count_docs, create_doc_page, create_doc_page_with_content,
+    delete_doc_page, init_docnook_repo, load_manifest, read_doc_page, save_doc_asset,
+    save_doc_page, scan_parent_folder, search_across_repos,
 };
 use crate::git::{
     clone_repo, commit_doc_changes, get_doc_git_status, get_file_at_commit, get_file_history,
@@ -106,8 +105,7 @@ async fn list_repos() -> Result<Vec<RepoSummary>, String> {
 
     let mut summaries = Vec::with_capacity(tasks.len());
     while let Some(result) = tasks.join_next().await {
-        let (index, summary) = result
-            .map_err(|e| format!("Resume de dépôt interrompu: {e}"))?;
+        let (index, summary) = result.map_err(|e| format!("Resume de dépôt interrompu: {e}"))?;
         summaries.push((index, summary));
     }
     summaries.sort_by_key(|(index, _)| *index);
@@ -240,7 +238,13 @@ fn init_docnook(
         .position(|r| r.id == repo_id)
         .ok_or_else(|| "Dépôt introuvable".to_string())?;
     let repo_path = cfg.repos[idx].path.clone();
-    let manifest = init_docnook_repo(Path::new(&repo_path), &name, &icon, &description, &section_ids)?;
+    let manifest = init_docnook_repo(
+        Path::new(&repo_path),
+        &name,
+        &icon,
+        &description,
+        &section_ids,
+    )?;
 
     cfg.repos[idx].name = manifest.name.clone();
     cfg.repos[idx].icon = manifest.icon.clone();
@@ -266,7 +270,12 @@ fn save_page(
 ) -> Result<i64, String> {
     let cfg = load_config()?;
     let repo = find_repo_by_id(&cfg, &repo_id)?;
-    save_doc_page(Path::new(&repo.path), &rel_path, &body, frontmatter.as_ref())
+    save_doc_page(
+        Path::new(&repo.path),
+        &rel_path,
+        &body,
+        frontmatter.as_ref(),
+    )
 }
 
 #[tauri::command]
@@ -279,7 +288,13 @@ fn create_page(
 ) -> Result<String, String> {
     let cfg = load_config()?;
     let repo = find_repo_by_id(&cfg, &repo_id)?;
-    create_doc_page(Path::new(&repo.path), &parent_dir, &title, &icon, as_folder_index)
+    create_doc_page(
+        Path::new(&repo.path),
+        &parent_dir,
+        &title,
+        &icon,
+        as_folder_index,
+    )
 }
 
 #[tauri::command]
@@ -319,7 +334,12 @@ fn save_asset(
 ) -> Result<String, String> {
     let cfg = load_config()?;
     let repo = find_repo_by_id(&cfg, &repo_id)?;
-    save_doc_asset(Path::new(&repo.path), &page_rel_path, &filename, &base64_data)
+    save_doc_asset(
+        Path::new(&repo.path),
+        &page_rel_path,
+        &filename,
+        &base64_data,
+    )
 }
 
 #[tauri::command]
@@ -350,9 +370,11 @@ async fn git_pull_repo(repo_id: String, remote: Option<String>) -> Result<SyncRe
     let cfg = load_config()?;
     let repo = find_repo_by_id(&cfg, &repo_id)?.clone();
     let gitnook_cfg = cfg.gitnook.clone();
-    tokio::task::spawn_blocking(move || pull_repo(Path::new(&repo.path), remote.as_deref(), &gitnook_cfg))
-        .await
-        .map_err(|e| format!("Tâche interrompue: {e}"))?
+    tokio::task::spawn_blocking(move || {
+        pull_repo(Path::new(&repo.path), remote.as_deref(), &gitnook_cfg)
+    })
+    .await
+    .map_err(|e| format!("Tâche interrompue: {e}"))?
 }
 
 #[tauri::command]
@@ -360,9 +382,11 @@ async fn git_push_repo(repo_id: String, remote: Option<String>) -> Result<SyncRe
     let cfg = load_config()?;
     let repo = find_repo_by_id(&cfg, &repo_id)?.clone();
     let gitnook_cfg = cfg.gitnook.clone();
-    tokio::task::spawn_blocking(move || push_repo(Path::new(&repo.path), remote.as_deref(), &gitnook_cfg))
-        .await
-        .map_err(|e| format!("Tâche interrompue: {e}"))?
+    tokio::task::spawn_blocking(move || {
+        push_repo(Path::new(&repo.path), remote.as_deref(), &gitnook_cfg)
+    })
+    .await
+    .map_err(|e| format!("Tâche interrompue: {e}"))?
 }
 
 #[tauri::command]
@@ -380,7 +404,9 @@ async fn git_clone_and_add(url: String, target_parent_dir: String) -> Result<Rep
         Err(error) => {
             if dest.exists() {
                 if let Err(cleanup_error) = fs::remove_dir_all(&dest) {
-                    return Err(format!("{error}; nettoyage du clonage impossible: {cleanup_error}"));
+                    return Err(format!(
+                        "{error}; nettoyage du clonage impossible: {cleanup_error}"
+                    ));
                 }
             }
             Err(error)
@@ -389,14 +415,22 @@ async fn git_clone_and_add(url: String, target_parent_dir: String) -> Result<Rep
 }
 
 #[tauri::command]
-fn git_file_history(repo_id: String, rel_path: String, limit: Option<usize>) -> Result<Vec<GitCommitItem>, String> {
+fn git_file_history(
+    repo_id: String,
+    rel_path: String,
+    limit: Option<usize>,
+) -> Result<Vec<GitCommitItem>, String> {
     let cfg = load_config()?;
     let repo = find_repo_by_id(&cfg, &repo_id)?;
     get_file_history(Path::new(&repo.path), &rel_path, limit.unwrap_or(30))
 }
 
 #[tauri::command]
-fn git_file_at_commit(repo_id: String, commit_hash: String, rel_path: String) -> Result<String, String> {
+fn git_file_at_commit(
+    repo_id: String,
+    commit_hash: String,
+    rel_path: String,
+) -> Result<String, String> {
     let cfg = load_config()?;
     let repo = find_repo_by_id(&cfg, &repo_id)?;
     get_file_at_commit(Path::new(&repo.path), &commit_hash, &rel_path)
@@ -427,7 +461,10 @@ fn git_resolve_conflict(
 }
 
 #[tauri::command]
-async fn test_gitnook_connection(url: String, token: String) -> Result<GitNookConnectionInfo, String> {
+async fn test_gitnook_connection(
+    url: String,
+    token: String,
+) -> Result<GitNookConnectionInfo, String> {
     gitnook::test_connection(&url, &token).await
 }
 

@@ -32,16 +32,18 @@ fn is_relevant(path: &Path) -> bool {
     if is_ignored(path) {
         return false;
     }
-    let is_markdown = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        == Some("md");
+    let is_markdown = path.extension().and_then(|extension| extension.to_str()) == Some("md");
     let is_manifest = path.file_name().and_then(|name| name.to_str()) == Some("docnook.json");
     is_markdown || is_manifest
 }
 
 impl DocWatcherState {
-    pub fn watch_repo(&self, app: AppHandle, repo_id: String, repo_path: &Path) -> Result<(), String> {
+    pub fn watch_repo(
+        &self,
+        app: AppHandle,
+        repo_id: String,
+        repo_path: &Path,
+    ) -> Result<(), String> {
         let mut guard = self
             .watcher
             .lock()
@@ -71,17 +73,16 @@ impl DocWatcherState {
             }
         });
 
-        let mut watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
-            match res {
+        let mut watcher =
+            notify::recommended_watcher(move |res: Result<Event, notify::Error>| match res {
                 Ok(event) => {
                     if event.paths.iter().any(|path| is_relevant(path)) {
                         let _ = sender.send(());
                     }
                 }
                 Err(error) => eprintln!("Erreur du watcher DocNook: {error}"),
-            }
-        })
-        .map_err(|e| format!("Impossible d'initialiser le watcher: {e}"))?;
+            })
+            .map_err(|e| format!("Impossible d'initialiser le watcher: {e}"))?;
 
         watcher
             .watch(repo_path, RecursiveMode::NonRecursive)
@@ -89,7 +90,9 @@ impl DocWatcherState {
         if docs_dir.is_dir() {
             watcher
                 .watch(&docs_dir, RecursiveMode::Recursive)
-                .map_err(|e| format!("Impossible de surveiller le dossier de documentation: {e}"))?;
+                .map_err(|e| {
+                    format!("Impossible de surveiller le dossier de documentation: {e}")
+                })?;
         }
 
         *guard = Some(watcher);

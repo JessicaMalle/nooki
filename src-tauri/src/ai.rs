@@ -225,7 +225,14 @@ pub fn collect_repo_context(repo_root: &Path) -> String {
             let name = e.file_name().to_string_lossy();
             !matches!(
                 name.as_ref(),
-                ".git" | "node_modules" | "target" | "dist" | "build" | ".next" | ".venv" | "vendor"
+                ".git"
+                    | "node_modules"
+                    | "target"
+                    | "dist"
+                    | "build"
+                    | ".next"
+                    | ".venv"
+                    | "vendor"
             )
         })
         .flatten()
@@ -439,7 +446,12 @@ async fn invoke_gemini_api(prompt: &str, model: &str, api_key: &str) -> Result<S
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("Erreur réseau Gemini API: {}", redact_secrets(&e.to_string())))?;
+        .map_err(|e| {
+            format!(
+                "Erreur réseau Gemini API: {}",
+                redact_secrets(&e.to_string())
+            )
+        })?;
     let status = res.status();
     let val: serde_json::Value = res
         .json()
@@ -472,7 +484,12 @@ async fn invoke_anthropic_api(prompt: &str, model: &str, api_key: &str) -> Resul
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("Erreur réseau Anthropic API: {}", redact_secrets(&e.to_string())))?;
+        .map_err(|e| {
+            format!(
+                "Erreur réseau Anthropic API: {}",
+                redact_secrets(&e.to_string())
+            )
+        })?;
     let status = res.status();
     let val: serde_json::Value = res
         .json()
@@ -503,7 +520,12 @@ async fn invoke_openai_api(prompt: &str, model: &str, api_key: &str) -> Result<S
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("Erreur réseau OpenAI API: {}", redact_secrets(&e.to_string())))?;
+        .map_err(|e| {
+            format!(
+                "Erreur réseau OpenAI API: {}",
+                redact_secrets(&e.to_string())
+            )
+        })?;
     let status = res.status();
     let val: serde_json::Value = res
         .json()
@@ -523,8 +545,9 @@ async fn invoke_vibe(
     custom_model: Option<&str>,
     repo_path: &Path,
 ) -> Result<String, String> {
-    let bin = find_binary("vibe")
-        .ok_or_else(|| "CLI `vibe` (Mistral Vibe) introuvable dans ~/.local/bin ou PATH".to_string())?;
+    let bin = find_binary("vibe").ok_or_else(|| {
+        "CLI `vibe` (Mistral Vibe) introuvable dans ~/.local/bin ou PATH".to_string()
+    })?;
     let home = std::env::var("HOME").unwrap_or_default();
 
     let mut cmd = Command::new(bin);
@@ -586,7 +609,12 @@ async fn invoke_mistral_api(prompt: &str, model: &str, api_key: &str) -> Result<
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("Erreur réseau Mistral API: {}", redact_secrets(&e.to_string())))?;
+        .map_err(|e| {
+            format!(
+                "Erreur réseau Mistral API: {}",
+                redact_secrets(&e.to_string())
+            )
+        })?;
     let status = res.status();
     let val: serde_json::Value = res
         .json()
@@ -646,7 +674,10 @@ pub async fn ai_edit_page(
     }
     let page = read_doc_page(repo_root, rel_path)?;
     let body_src = current_body.unwrap_or(&page.body);
-    let is_cli = matches!(ai.provider, AiProvider::Agy | AiProvider::Claude | AiProvider::Vibe);
+    let is_cli = matches!(
+        ai.provider,
+        AiProvider::Agy | AiProvider::Claude | AiProvider::Vibe
+    );
 
     let prompt = build_edit_page_prompt(
         repo_root,
@@ -672,11 +703,20 @@ pub async fn ai_edit_page(
     Ok(AiDocResult {
         model_used: model,
         provider_used: provider_label(&ai.provider).to_string(),
-        title: maybe_fm.as_ref().map(|m| m.title.clone()).filter(|s| !s.is_empty()),
-        icon: maybe_fm.as_ref().map(|m| m.icon.clone()).filter(|s| !s.is_empty()),
+        title: maybe_fm
+            .as_ref()
+            .map(|m| m.title.clone())
+            .filter(|s| !s.is_empty()),
+        icon: maybe_fm
+            .as_ref()
+            .map(|m| m.icon.clone())
+            .filter(|s| !s.is_empty()),
         tags: maybe_fm.map(|m| m.tags).unwrap_or_default(),
         markdown_body: final_body,
-        summary: format!("Page `{rel_path}` mise à jour par {}", provider_label(&ai.provider)),
+        summary: format!(
+            "Page `{rel_path}` mise à jour par {}",
+            provider_label(&ai.provider)
+        ),
     })
 }
 
@@ -690,14 +730,12 @@ pub async fn ai_generate_page(
     if instruction.trim().is_empty() {
         return Err("Instruction IA vide".to_string());
     }
-    let is_cli = matches!(ai.provider, AiProvider::Agy | AiProvider::Claude | AiProvider::Vibe);
-    let prompt = build_generate_page_prompt(
-        repo_root,
-        section_dir,
-        instruction.trim(),
-        locale,
-        is_cli,
+    let is_cli = matches!(
+        ai.provider,
+        AiProvider::Agy | AiProvider::Claude | AiProvider::Vibe
     );
+    let prompt =
+        build_generate_page_prompt(repo_root, section_dir, instruction.trim(), locale, is_cli);
 
     let (model, raw) = dispatch_provider(ai, &prompt, repo_root).await?;
     let cleaned = strip_outer_markdown_fence(&raw);
@@ -721,7 +759,11 @@ pub async fn ai_generate_page(
         title,
         icon,
         tags,
-        markdown_body: if body.trim().is_empty() { cleaned } else { body },
+        markdown_body: if body.trim().is_empty() {
+            cleaned
+        } else {
+            body
+        },
         summary: format!(
             "Nouvelle page générée pour `{section_dir}` par {}",
             provider_label(&ai.provider)

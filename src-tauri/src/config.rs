@@ -14,10 +14,12 @@ pub fn config_guard() -> Result<MutexGuard<'static, ()>, String> {
 }
 
 pub fn config_file_path() -> Result<PathBuf, String> {
-    let base = dirs::config_dir().ok_or_else(|| "Répertoire de configuration introuvable".to_string())?;
+    let base =
+        dirs::config_dir().ok_or_else(|| "Répertoire de configuration introuvable".to_string())?;
     let dir = base.join("docnook");
     if !dir.exists() {
-        fs::create_dir_all(&dir).map_err(|e| format!("Impossible de créer le dossier config: {e}"))?;
+        fs::create_dir_all(&dir)
+            .map_err(|e| format!("Impossible de créer le dossier config: {e}"))?;
     }
     Ok(dir.join("config.json"))
 }
@@ -68,7 +70,8 @@ pub fn load_config() -> Result<AppConfig, String> {
     let mut cfg = if !path.exists() {
         AppConfig::default()
     } else {
-        let raw = fs::read_to_string(&path).map_err(|e| format!("Impossible de lire la config: {e}"))?;
+        let raw =
+            fs::read_to_string(&path).map_err(|e| format!("Impossible de lire la config: {e}"))?;
         serde_json::from_str::<AppConfig>(&raw).map_err(|e| format!("Config invalide: {e}"))?
     };
 

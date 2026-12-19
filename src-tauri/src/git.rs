@@ -31,12 +31,7 @@ pub struct QuickGitSummary {
 
 pub fn enriched_path() -> String {
     let base = std::env::var("PATH").unwrap_or_default();
-    let extras = [
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        "/usr/bin",
-        "/bin",
-    ];
+    let extras = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
     let mut parts: Vec<String> = base
         .split(':')
         .filter(|s| !s.is_empty())
@@ -125,8 +120,8 @@ fn output_with_timeout(mut command: Command, label: &str) -> Result<Output, Stri
 }
 
 pub fn redact_secrets(input: &str) -> String {
-    let re = Regex::new(r"(?i)(Authorization:\s*(?:Basic|Bearer)\s+)\S+|(gnp_[A-Za-z0-9_\-]+)")
-        .unwrap();
+    let re =
+        Regex::new(r"(?i)(Authorization:\s*(?:Basic|Bearer)\s+)\S+|(gnp_[A-Za-z0-9_\-]+)").unwrap();
     re.replace_all(input, "[REDACTED]").to_string()
 }
 
@@ -158,10 +153,9 @@ fn parse_http_origin(url: &str) -> Option<String> {
     let lower = trimmed.to_ascii_lowercase();
     let (scheme, rest) = if let Some(r) = lower.strip_prefix("https://") {
         ("https://", r)
-    } else if let Some(r) = lower.strip_prefix("http://") {
-        ("http://", r)
     } else {
-        return None;
+        let r = lower.strip_prefix("http://")?;
+        ("http://", r)
     };
     let authority = rest.split(['/', '?', '#']).next()?.trim_end_matches('/');
     let host_port = authority.rsplit('@').next()?;
@@ -176,13 +170,14 @@ pub fn gitnook_auth_env(remote_url: &str, cfg: &GitNookConfig) -> Vec<(String, S
     if tok.is_empty() {
         return Vec::new();
     }
-    let normalized_server_url = if cfg.url.trim().starts_with("http://") || cfg.url.trim().starts_with("https://") {
-        cfg.url.trim().to_string()
-    } else if !cfg.url.trim().is_empty() {
-        format!("https://{}", cfg.url.trim())
-    } else {
-        return Vec::new();
-    };
+    let normalized_server_url =
+        if cfg.url.trim().starts_with("http://") || cfg.url.trim().starts_with("https://") {
+            cfg.url.trim().to_string()
+        } else if !cfg.url.trim().is_empty() {
+            format!("https://{}", cfg.url.trim())
+        } else {
+            return Vec::new();
+        };
     let Some(server_origin) = parse_http_origin(&normalized_server_url) else {
         return Vec::new();
     };
@@ -200,7 +195,10 @@ pub fn gitnook_auth_env(remote_url: &str, cfg: &GitNookConfig) -> Vec<(String, S
     let cred = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{tok}"));
     vec![
         ("GIT_CONFIG_COUNT".to_string(), "1".to_string()),
-        ("GIT_CONFIG_KEY_0".to_string(), "http.extraHeader".to_string()),
+        (
+            "GIT_CONFIG_KEY_0".to_string(),
+            "http.extraHeader".to_string(),
+        ),
         (
             "GIT_CONFIG_VALUE_0".to_string(),
             format!("Authorization: Basic {cred}"),
@@ -270,7 +268,12 @@ fn ahead_behind_for_remote(repo_path: &Path, branch: &str, remote: &str) -> (usi
     let remote_ref = format!("{remote}/{branch}");
     let Ok(out) = run_git(
         repo_path,
-        &["rev-list", "--left-right", "--count", &format!("HEAD...{remote_ref}")],
+        &[
+            "rev-list",
+            "--left-right",
+            "--count",
+            &format!("HEAD...{remote_ref}"),
+        ],
     ) else {
         return (0, 0);
     };
@@ -598,10 +601,9 @@ pub fn push_repo(
         .to_string();
 
     let targets: Vec<(String, String)> = match remote {
-        Some(r) if !r.is_empty() && r != "__all__" => remotes
-            .into_iter()
-            .filter(|(name, _)| name == r)
-            .collect(),
+        Some(r) if !r.is_empty() && r != "__all__" => {
+            remotes.into_iter().filter(|(name, _)| name == r).collect()
+        }
         _ => remotes,
     };
 
@@ -613,7 +615,12 @@ pub fn push_repo(
     let mut failures = Vec::new();
     for (name, url) in targets {
         let auth_env = gitnook_auth_env(&url, gitnook);
-        let args = vec!["push".to_string(), "-u".to_string(), name.clone(), branch.clone()];
+        let args = vec![
+            "push".to_string(),
+            "-u".to_string(),
+            name.clone(),
+            branch.clone(),
+        ];
         match run_git_args_with_env(repo_path, &args, &auth_env) {
             Ok(_) => pushed.push(name),
             Err(err) => failures.push(format!("{name}: {err}")),
@@ -621,7 +628,11 @@ pub fn push_repo(
     }
 
     if !failures.is_empty() {
-        let kind = if pushed.is_empty() { "Push échoué" } else { "Push partiel" };
+        let kind = if pushed.is_empty() {
+            "Push échoué"
+        } else {
+            "Push partiel"
+        };
         return Ok(SyncResult {
             success: false,
             message: format!("{kind} : {}", failures.join(" | ")),
@@ -640,8 +651,7 @@ fn cleanup_failed_clone(dest: &Path) -> Result<(), String> {
     if !dest.exists() {
         return Ok(());
     }
-    fs::remove_dir_all(dest)
-        .map_err(|e| format!("Nettoyage du clonage impossible: {e}"))
+    fs::remove_dir_all(dest).map_err(|e| format!("Nettoyage du clonage impossible: {e}"))
 }
 
 pub fn clone_repo(
@@ -662,7 +672,11 @@ pub fn clone_repo(
         .next()
         .unwrap_or("repo")
         .trim_end_matches(".git");
-    let clean_name = if repo_name.is_empty() { "repo" } else { repo_name };
+    let clean_name = if repo_name.is_empty() {
+        "repo"
+    } else {
+        repo_name
+    };
     let dest = target_parent_dir.join(clean_name);
     if dest.exists() {
         return Err(format!("Le dossier {} existe déjà", dest.display()));
@@ -710,7 +724,11 @@ fn validate_doc_file(repo_path: &Path, rel_path: &str) -> Result<(), String> {
     resolve_safe_path(repo_path, rel_path).map(|_| ())
 }
 
-pub fn get_file_history(repo_path: &Path, rel_path: &str, limit: usize) -> Result<Vec<GitCommitItem>, String> {
+pub fn get_file_history(
+    repo_path: &Path,
+    rel_path: &str,
+    limit: usize,
+) -> Result<Vec<GitCommitItem>, String> {
     if !is_git_repo(repo_path) {
         return Ok(Vec::new());
     }
@@ -747,7 +765,11 @@ pub fn get_file_history(repo_path: &Path, rel_path: &str, limit: usize) -> Resul
     Ok(items)
 }
 
-pub fn get_file_at_commit(repo_path: &Path, commit_hash: &str, rel_path: &str) -> Result<String, String> {
+pub fn get_file_at_commit(
+    repo_path: &Path,
+    commit_hash: &str,
+    rel_path: &str,
+) -> Result<String, String> {
     if !commit_hash.chars().all(|c| c.is_ascii_hexdigit()) || commit_hash.len() < 6 {
         return Err("Hash de commit invalide".to_string());
     }
@@ -755,13 +777,18 @@ pub fn get_file_at_commit(repo_path: &Path, commit_hash: &str, rel_path: &str) -
     run_git(repo_path, &["show", &format!("{commit_hash}:{rel_path}")])
 }
 
-pub fn restore_file_version(repo_path: &Path, commit_hash: &str, rel_path: &str) -> Result<(), String> {
+pub fn restore_file_version(
+    repo_path: &Path,
+    commit_hash: &str,
+    rel_path: &str,
+) -> Result<(), String> {
     let content = get_file_at_commit(repo_path, commit_hash, rel_path)?;
     let full = resolve_safe_path(repo_path, rel_path)?;
     if let Some(parent) = full.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Création dossier impossible: {e}"))?;
     }
-    write_atomic(&full, content.as_bytes(), None).map_err(|e| format!("Restauration impossible: {e}"))?;
+    write_atomic(&full, content.as_bytes(), None)
+        .map_err(|e| format!("Restauration impossible: {e}"))?;
     Ok(())
 }
 
@@ -834,9 +861,8 @@ fn merge_conflict_versions(raw: &str) -> String {
             mode = 0;
             continue;
         }
-        match mode {
-            0 | 1 | 2 => merged.push(line),
-            _ => {}
+        if (0..=2).contains(&mode) {
+            merged.push(line);
         }
     }
     merged.join("\n")
@@ -850,7 +876,9 @@ pub fn resolve_doc_conflict(
 ) -> Result<(), String> {
     let manifest = load_manifest(repo_path);
     if !is_doc_path(rel_path, manifest.as_ref()) {
-        return Err("Résolution autorisée uniquement sur les fichiers de documentation".to_string());
+        return Err(
+            "Résolution autorisée uniquement sur les fichiers de documentation".to_string(),
+        );
     }
     let conflict = parse_conflict_file(repo_path, rel_path)?;
     let resolved = match choice {
@@ -946,8 +974,11 @@ mod tests {
         .unwrap();
 
         // Verify HEAD commit ONLY touched README.md and docs/guide.md
-        let committed_files =
-            run_git(root, &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]).unwrap();
+        let committed_files = run_git(
+            root,
+            &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"],
+        )
+        .unwrap();
         assert!(committed_files.contains("README.md"));
         assert!(committed_files.contains("docs/guide.md"));
         assert!(!committed_files.contains("src/main.ts"));

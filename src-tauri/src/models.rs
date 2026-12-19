@@ -56,9 +56,10 @@ fn default_repo_icon() -> String {
     "📚".to_string()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum AiProvider {
+    #[default]
     Agy,
     Claude,
     Vibe,
@@ -66,12 +67,6 @@ pub enum AiProvider {
     AnthropicApi,
     OpenAiApi,
     MistralApi,
-}
-
-impl Default for AiProvider {
-    fn default() -> Self {
-        Self::Agy
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
