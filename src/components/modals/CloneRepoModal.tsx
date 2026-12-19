@@ -34,6 +34,14 @@ export function CloneRepoModal({
   const cloneRequestRef = useRef(0);
   const cloningRef = useRef(false);
 
+  useEffect(
+    () => () => {
+      cloneRequestRef.current += 1;
+      gnRequestRef.current += 1;
+    },
+    []
+  );
+
   const hasGitNook = Boolean(config.gitnook.url.trim() && config.gitnook.token.trim());
 
   useEffect(() => {
@@ -73,8 +81,12 @@ export function CloneRepoModal({
   }, [open, tab, hasGitNook]);
 
   const handleBrowse = async () => {
-    const dir = await pickDirectory(t.cloneModal.targetDir);
-    if (dir) setTargetDir(dir);
+    try {
+      const dir = await pickDirectory(t.cloneModal.targetDir);
+      if (dir) setTargetDir(dir);
+    } catch (e) {
+      setError(String(e));
+    }
   };
 
   const doClone = async (repoUrl: string) => {

@@ -32,7 +32,17 @@ export function NewPageModal({
   const [error, setError] = useState<string | null>(null);
   const availableDirsRef = useRef(availableDirs);
   const creatingRef = useRef(false);
+  const createRequestRef = useRef(0);
   availableDirsRef.current = availableDirs;
+
+  useEffect(() => {
+    createRequestRef.current += 1;
+    creatingRef.current = false;
+    setCreating(false);
+    return () => {
+      createRequestRef.current += 1;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -61,6 +71,7 @@ export function NewPageModal({
 
   const handleCreate = async () => {
     if (!title.trim() || creatingRef.current) return;
+    const requestId = ++createRequestRef.current;
     creatingRef.current = true;
     setCreating(true);
     setError(null);
@@ -72,13 +83,16 @@ export function NewPageModal({
         icon: icon.trim() || '📄',
         asFolderIndex,
       });
+      if (requestId !== createRequestRef.current) return;
       onCreated(relPath);
       onClose();
     } catch (e) {
-      setError(String(e));
+      if (requestId === createRequestRef.current) setError(String(e));
     } finally {
-      creatingRef.current = false;
-      setCreating(false);
+      if (requestId === createRequestRef.current) {
+        creatingRef.current = false;
+        setCreating(false);
+      }
     }
   };
 

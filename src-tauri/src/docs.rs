@@ -255,8 +255,44 @@ fn split_frontmatter(raw: &str) -> Option<(String, String)> {
     None
 }
 
+fn strip_yaml_comment(raw: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (index, character) in raw.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if character == '\\' && quote == Some('"') {
+            escaped = true;
+            continue;
+        }
+        if let Some(active_quote) = quote {
+            if character == active_quote {
+                quote = None;
+            }
+            continue;
+        }
+        match character {
+            '"' | '\'' => quote = Some(character),
+            '#' => {
+                let preceded_by_space = raw[..index]
+                    .chars()
+                    .last()
+                    .map(|previous| previous.is_whitespace())
+                    .unwrap_or(false);
+                if index == 0 || preceded_by_space {
+                    return &raw[..index];
+                }
+            }
+            _ => {}
+        }
+    }
+    raw
+}
+
 fn parse_yaml_scalar(raw: &str) -> String {
-    let input = raw.trim();
+    let input = strip_yaml_comment(raw).trim();
     if let Some(inner) = input.strip_prefix('"') {
         let chars: Vec<char> = inner.chars().collect();
         let mut output = String::new();
@@ -309,19 +345,7 @@ fn parse_yaml_scalar(raw: &str) -> String {
         return output;
     }
 
-    let mut end = input.len();
-    for (index, character) in input.char_indices() {
-        let preceded_by_space = input[..index]
-            .chars()
-            .last()
-            .map(|previous| previous.is_whitespace())
-            .unwrap_or(false);
-        if character == '#' && (index == 0 || preceded_by_space) {
-            end = index;
-            break;
-        }
-    }
-    input[..end].trim().to_string()
+    input.to_string()
 }
 
 fn parse_yaml_list(raw: &str) -> Vec<String> {
@@ -425,9 +449,10 @@ pub fn parse_frontmatter(raw: &str) -> (Option<DocPageMeta>, String) {
                     }
                 }
                 "tags" => {
-                    if value.starts_with('[') && value.ends_with(']') {
-                        tags = parse_yaml_list(value);
-                    } else if value.is_empty() || value.starts_with('#') {
+                    let tags_value = strip_yaml_comment(value).trim();
+                    if tags_value.starts_with('[') && tags_value.ends_with(']') {
+                        tags = parse_yaml_list(tags_value);
+                    } else if tags_value.is_empty() {
                         in_tags = true;
                     }
                 }
@@ -1433,6 +1458,16 @@ mod tests {
         assert_eq!(parsed.order, 7);
         assert_eq!(body.trim(), "Body");
         assert!(!serialized.contains("\ninjected:"));
+    }
+
+    #[test]
+    fn yaml_comments_do_not_hide_quoted_values_or_inline_tags() {
+        let raw = "---\ntitle: \"A # title\" # comment\ntags: [\"a,b\", 'c'] # comment\n---\nBody";
+        let (parsed, body) = parse_frontmatter(raw);
+        let parsed = parsed.expect("frontmatter should parse");
+        assert_eq!(parsed.title, "A # title");
+        assert_eq!(parsed.tags, vec!["a,b", "c"]);
+        assert_eq!(body, "Body");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
@@ -30,6 +30,17 @@ export function InitDocNookModal({ open, repo, onClose, onInitialized }: InitDoc
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitRequestRef = useRef(0);
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    submitRequestRef.current += 1;
+    submittingRef.current = false;
+    setSubmitting(false);
+    return () => {
+      submitRequestRef.current += 1;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (open) {
@@ -51,6 +62,9 @@ export function InitDocNookModal({ open, repo, onClose, onInitialized }: InitDoc
   };
 
   const handleSubmit = async () => {
+    if (submittingRef.current || selected.size === 0) return;
+    const requestId = ++submitRequestRef.current;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -61,12 +75,16 @@ export function InitDocNookModal({ open, repo, onClose, onInitialized }: InitDoc
         description: description.trim(),
         sectionIds: Array.from(selected),
       });
+      if (requestId !== submitRequestRef.current) return;
       onInitialized();
       onClose();
     } catch (e) {
-      setError(String(e));
+      if (requestId === submitRequestRef.current) setError(String(e));
     } finally {
-      setSubmitting(false);
+      if (requestId === submitRequestRef.current) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
   };
 

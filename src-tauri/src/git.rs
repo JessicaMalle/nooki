@@ -67,7 +67,11 @@ fn git_raw_cmd() -> Command {
 
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 
-fn output_with_timeout(mut command: Command, label: &str) -> Result<Output, String> {
+fn output_with_timeout(
+    mut command: Command,
+    label: &str,
+    timeout: Duration,
+) -> Result<Output, String> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command
         .spawn()
@@ -97,7 +101,7 @@ fn output_with_timeout(mut command: Command, label: &str) -> Result<Output, Stri
         {
             break status;
         }
-        if started.elapsed() >= GIT_TIMEOUT {
+        if started.elapsed() >= timeout {
             let _ = child.kill();
             let _ = child.wait();
             return Err(format!("Délai dépassé pour {label}"));
@@ -121,9 +125,17 @@ fn output_with_timeout(mut command: Command, label: &str) -> Result<Output, Stri
 }
 
 pub fn redact_secrets(input: &str) -> String {
-    let re =
-        Regex::new(r"(?i)(Authorization:\s*(?:Basic|Bearer)\s+)\S+|(gnp_[A-Za-z0-9_\-]+)").unwrap();
-    re.replace_all(input, "[REDACTED]").to_string()
+    let authorization = Regex::new(r"(?i)(Authorization:\s*(?:Basic|Bearer)\s+)\S+").unwrap();
+    let with_authorization = authorization.replace_all(input, "${1}[REDACTED]");
+    let query_or_header = Regex::new(
+        r"(?i)((?:[?&](?:key|api_key|api-key|access_token|token)=|(?:x-goog-api-key|api-key|api_key|token)\s*:\s*))[^\s&]+",
+    )
+    .unwrap();
+    let with_query = query_or_header.replace_all(&with_authorization, "${1}[REDACTED]");
+    let userinfo = Regex::new(r"(?i)(https?://)[^/\s@]+:[^/\s@]+@").unwrap();
+    let with_userinfo = userinfo.replace_all(&with_query, "${1}[REDACTED]@");
+    let token = Regex::new(r"(?i)(gnp_[A-Za-z0-9_\-]+)").unwrap();
+    token.replace_all(&with_userinfo, "[REDACTED]").to_string()
 }
 
 pub fn validate_git_remote_url(url: &str) -> Result<(), String> {
@@ -217,7 +229,7 @@ fn run_git_args_with_env(
         command.env(key, value);
     }
     command.args(args);
-    let output = output_with_timeout(command, "git")?;
+    let output = output_with_timeout(command, "git", GIT_TIMEOUT)?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -432,23 +444,20 @@ pub fn get_doc_git_status(repo_path: &Path) -> Result<GitDocStatus, String> {
     let mut code_dirty_count = 0usize;
     let mut conflicts = Vec::new();
 
-    if let Ok(out) = read_status(repo_path) {
-        for record in out.split('\0').filter(|record| !record.is_empty()) {
-            if let Some((path, staged, status)) = parse_porcelain_path(record) {
-                if is_doc_path(&path, manifest.as_ref()) {
-                    if status == "conflict" {
-                        if let Ok(conflict) = parse_conflict_file(repo_path, &path) {
-                            conflicts.push(conflict);
-                        }
-                    }
-                    doc_changes.push(GitDocFileChange {
-                        path,
-                        status,
-                        staged,
-                    });
-                } else {
-                    code_dirty_count += 1;
+    let out = read_status(repo_path)?;
+    for record in out.split('\0').filter(|record| !record.is_empty()) {
+        if let Some((path, staged, status)) = parse_porcelain_path(record) {
+            if is_doc_path(&path, manifest.as_ref()) {
+                if status == "conflict" {
+                    conflicts.push(parse_conflict_file(repo_path, &path)?);
                 }
+                doc_changes.push(GitDocFileChange {
+                    path,
+                    status,
+                    staged,
+                });
+            } else {
+                code_dirty_count += 1;
             }
         }
     }
@@ -492,7 +501,7 @@ pub fn commit_doc_changes(
 
     // Track untracked doc files via intent-to-add (-N) so `git commit --only` can include them
     // without disturbing any staged source-code changes in the Git index.
-    let status_out = read_status(repo_path).unwrap_or_default();
+    let status_out = read_status(repo_path)?;
     let mut untracked_selected: Vec<String> = Vec::new();
     for record in status_out.split('\0').filter(|record| !record.is_empty()) {
         if let Some((p, _, st)) = parse_porcelain_path(record) {
@@ -695,7 +704,7 @@ pub fn clone_repo(
         command.env(key, value);
     }
     command.args(&args);
-    let output = match output_with_timeout(command, "git clone") {
+    let output = match output_with_timeout(command, "git clone", GIT_TIMEOUT) {
         Ok(output) => output,
         Err(error) => {
             if let Err(cleanup_error) = cleanup_failed_clone(&dest) {
@@ -743,8 +752,7 @@ pub fn get_file_history(
             "--",
             rel_path,
         ],
-    )
-    .unwrap_or_default();
+    )?;
 
     let items = out
         .lines()
@@ -1001,5 +1009,38 @@ mod tests {
             "docs: nope",
         );
         assert!(res.is_err());
+    }
+
+    #[test]
+    fn secrets_are_redacted_from_urls_headers_and_tokens() {
+        let redacted = redact_secrets(
+            "https://user:secret@example.com/?key=another-secret Authorization: Bearer token gnp_secret",
+        );
+        assert!(!redacted.contains("secret"));
+        assert!(!redacted.contains("another-secret"));
+        assert!(!redacted.contains("token"));
+        assert!(redacted.contains("example.com"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn command_output_captures_stdout_and_stderr() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "printf out; printf err >&2"]);
+        let output = output_with_timeout(command, "test", Duration::from_secs(2)).unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"out");
+        assert_eq!(output.stderr, b"err");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn command_output_enforces_timeout() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "sleep 5"]);
+        let started = std::time::Instant::now();
+        let result = output_with_timeout(command, "test", Duration::from_millis(50));
+        assert!(result.is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 }
