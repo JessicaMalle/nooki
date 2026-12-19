@@ -6,6 +6,7 @@ use base64::Engine;
 use regex::Regex;
 
 use crate::docs::{is_doc_path, load_manifest, resolve_safe_path};
+use crate::fsutil::write_atomic;
 use crate::models::{
     ConflictChoice, GitCommitItem, GitConflictFile, GitDocFileChange, GitDocStatus, GitNookConfig,
     RemoteStatus, SyncResult,
@@ -619,7 +620,7 @@ pub fn get_file_at_commit(repo_path: &Path, commit_hash: &str, rel_path: &str) -
 pub fn restore_file_version(repo_path: &Path, commit_hash: &str, rel_path: &str) -> Result<(), String> {
     let content = get_file_at_commit(repo_path, commit_hash, rel_path)?;
     let full = resolve_safe_path(repo_path, rel_path)?;
-    fs::write(&full, content).map_err(|e| format!("Restauration impossible: {e}"))?;
+    write_atomic(&full, content.as_bytes(), None).map_err(|e| format!("Restauration impossible: {e}"))?;
     Ok(())
 }
 
@@ -686,7 +687,7 @@ pub fn resolve_doc_conflict(
     };
 
     let full = resolve_safe_path(repo_path, rel_path)?;
-    fs::write(&full, format!("{}\n", resolved.trim_end()))
+    write_atomic(&full, format!("{}\n", resolved.trim_end()).as_bytes(), None)
         .map_err(|e| format!("Impossible d'écrire la résolution: {e}"))?;
     run_git(repo_path, &["add", "--", rel_path])?;
     Ok(())

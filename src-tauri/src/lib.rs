@@ -1,6 +1,7 @@
 mod ai;
 mod config;
 mod docs;
+mod fsutil;
 mod git;
 mod gitnook;
 mod models;
@@ -14,7 +15,7 @@ use chrono::Utc;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
-use crate::config::{find_repo_by_id, load_config, save_config};
+use crate::config::{config_guard, find_repo_by_id, load_config, save_config};
 use crate::docs::{
     build_repo_workspace, count_docs, create_doc_page, delete_doc_page, init_docnook_repo,
     load_manifest, read_doc_page, save_doc_asset, save_doc_page, scan_parent_folder,
@@ -88,6 +89,7 @@ fn get_config() -> Result<AppConfig, String> {
 
 #[tauri::command]
 fn update_config(config: AppConfig) -> Result<AppConfig, String> {
+    let _guard = config_guard()?;
     save_config(&config)?;
     Ok(config)
 }
@@ -109,6 +111,7 @@ fn add_local_repo(path: String) -> Result<RepoSummary, String> {
         .to_string_lossy()
         .to_string();
 
+    let _guard = config_guard()?;
     let mut cfg = load_config()?;
     if let Some(existing) = cfg.repos.iter().find(|r| r.path == canon) {
         return Ok(build_summary(existing));
@@ -156,6 +159,7 @@ fn add_multiple_repos(paths: Vec<String>) -> Result<Vec<RepoSummary>, String> {
 
 #[tauri::command]
 fn remove_repo(repo_id: String) -> Result<(), String> {
+    let _guard = config_guard()?;
     let mut cfg = load_config()?;
     cfg.repos.retain(|r| r.id != repo_id);
     save_config(&cfg)
@@ -174,6 +178,7 @@ fn open_repo_workspace(
     watcher: State<'_, DocWatcherState>,
     repo_id: String,
 ) -> Result<RepoWorkspaceData, String> {
+    let _guard = config_guard()?;
     let mut cfg = load_config()?;
     let idx = cfg
         .repos
@@ -182,7 +187,7 @@ fn open_repo_workspace(
         .ok_or_else(|| "Dépôt introuvable".to_string())?;
     cfg.repos[idx].last_opened_at = Some(Utc::now().timestamp());
     let entry = cfg.repos[idx].clone();
-    let _ = save_config(&cfg);
+    save_config(&cfg)?;
 
     let summary = build_summary(&entry);
     let data = build_repo_workspace(&entry, summary)?;
@@ -205,6 +210,7 @@ fn init_docnook(
     description: String,
     section_ids: Vec<String>,
 ) -> Result<DocNookManifest, String> {
+    let _guard = config_guard()?;
     let mut cfg = load_config()?;
     let idx = cfg
         .repos

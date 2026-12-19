@@ -1,7 +1,17 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
 
+use crate::fsutil::write_atomic;
 use crate::models::{AppConfig, GitNookConfig, RepoEntry};
+
+static CONFIG_LOCK: Mutex<()> = Mutex::new(());
+
+pub fn config_guard() -> Result<MutexGuard<'static, ()>, String> {
+    CONFIG_LOCK
+        .lock()
+        .map_err(|_| "Verrou de configuration corrompu".to_string())
+}
 
 pub fn config_file_path() -> Result<PathBuf, String> {
     let base = dirs::config_dir().ok_or_else(|| "Répertoire de configuration introuvable".to_string())?;
@@ -71,19 +81,13 @@ pub fn load_config() -> Result<AppConfig, String> {
     Ok(cfg)
 }
 
+/// The caller must hold `config_guard` for read-modify-write transactions.
 pub fn save_config(cfg: &AppConfig) -> Result<(), String> {
     let path = config_file_path()?;
     let json = serde_json::to_string_pretty(cfg)
         .map_err(|e| format!("Sérialisation config impossible: {e}"))?;
-    fs::write(&path, json).map_err(|e| format!("Impossible d'écrire la config: {e}"))?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
-    }
-
-    Ok(())
+    write_atomic(&path, json.as_bytes(), Some(0o600))
+        .map_err(|e| format!("Impossible d'écrire la config: {e}"))
 }
 
 pub fn find_repo_by_id<'a>(cfg: &'a AppConfig, repo_id: &str) -> Result<&'a RepoEntry, String> {

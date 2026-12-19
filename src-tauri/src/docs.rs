@@ -7,6 +7,7 @@ use base64::Engine;
 use chrono::Utc;
 use walkdir::WalkDir;
 
+use crate::fsutil::write_atomic;
 use crate::models::{
     default_assets_dir, default_docs_dir, default_root_files, DocNookManifest, DocPageContent,
     DocPageMeta, DocTreeNode, ManifestSection, RepoEntry, RepoSummary, RepoWorkspaceData,
@@ -649,7 +650,7 @@ pub fn init_docnook_repo(
                 sec.title, name
             );
             let content = serialize_frontmatter(&meta, &starter);
-            fs::write(&idx_file, content)
+            write_atomic(&idx_file, content.as_bytes(), None)
                 .map_err(|e| format!("Impossible de créer {}/index.md: {e}", sec.id))?;
         }
     }
@@ -672,7 +673,7 @@ pub fn init_docnook_repo(
     let manifest_path = docs_dir.join("docnook.json");
     let json = serde_json::to_string_pretty(&manifest)
         .map_err(|e| format!("Sérialisation manifeste impossible: {e}"))?;
-    fs::write(&manifest_path, format!("{json}\n"))
+    write_atomic(&manifest_path, format!("{json}\n").as_bytes(), None)
         .map_err(|e| format!("Impossible d'écrire docs/docnook.json: {e}"))?;
 
     Ok(manifest)
@@ -747,7 +748,7 @@ pub fn save_doc_page(
         }
     };
 
-    fs::write(&full, content).map_err(|e| format!("Écriture impossible: {e}"))?;
+    write_atomic(&full, content.as_bytes(), None).map_err(|e| format!("Écriture impossible: {e}"))?;
     Ok(Utc::now().timestamp())
 }
 
@@ -794,7 +795,8 @@ pub fn create_doc_page(
     };
 
     let content = serialize_frontmatter(&meta, "");
-    fs::write(&full, content).map_err(|e| format!("Impossible de créer la page: {e}"))?;
+    write_atomic(&full, content.as_bytes(), None)
+        .map_err(|e| format!("Impossible de créer la page: {e}"))?;
     Ok(rel_path)
 }
 
@@ -842,7 +844,7 @@ pub fn save_doc_asset(
     let ts = Utc::now().format("%Y%m%d-%H%M%S");
     let unique_name = format!("{ts}-{stem}.{ext}");
     let target = assets_dir.join(&unique_name);
-    fs::write(&target, raw_bytes).map_err(|e| format!("Écriture image impossible: {e}"))?;
+    write_atomic(&target, &raw_bytes, None).map_err(|e| format!("Écriture image impossible: {e}"))?;
 
     let asset_rel = format!("{assets_dir_rel}/{unique_name}");
     Ok(compute_relative_path(page_rel_path, &asset_rel))
