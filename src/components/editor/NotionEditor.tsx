@@ -31,6 +31,7 @@ import {
   Table as TableIcon,
   Trash2,
 } from 'lucide-react';
+import { Modal } from '@/components/ui/Modal';
 import { CalloutExtension } from '@/editor/calloutExtension';
 import { markdownBodyToTiptapHtml, tiptapJsonToMarkdown } from '@/editor/markdownBridge';
 import { useI18n } from '@/i18n';
@@ -82,6 +83,7 @@ export function NotionEditor({
   const { t } = useI18n();
   const suppressEmitRef = useRef(false);
   const lastBodyRef = useRef(initialBody);
+  const previousPageKeyRef = useRef(pageKey);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Slash command popup state
@@ -94,6 +96,8 @@ export function NotionEditor({
   // Floating selection bubble menu state
   const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null);
   const [inTable, setInTable] = useState(false);
+  const [linkDialogOpen, setLinkDialogOpen] = useState(false);
+  const [linkValue, setLinkValue] = useState('');
 
   const resolveAsset = (rel: string) => resolveLocalAssetUrl(repoPath, relPath, rel);
 
@@ -132,7 +136,7 @@ export function NotionEditor({
     extensions: [
       StarterKit.configure({
         codeBlock: false,
-        heading: { levels: [1, 2, 3, 4] },
+        heading: { levels: [1, 2, 3, 4, 5, 6] },
       }),
       CodeBlockLowlight.configure({ lowlight }),
       Table.configure({ resizable: false }),
@@ -161,12 +165,12 @@ export function NotionEditor({
               event.preventDefault();
               void uploadImageFile(file).then((saved) => {
                 if (saved && editor) {
-                  editor
-                    .chain()
-                    .focus()
-                    .setImage({ src: saved.src, alt: file.name || 'image' })
-                    .updateAttributes('image', { relSrc: saved.relSrc })
-                    .run();
+                  const imageAttrs = {
+                    src: saved.src,
+                    alt: file.name || 'image',
+                    relSrc: saved.relSrc,
+                  };
+                  editor.chain().focus().setImage(imageAttrs).run();
                 }
               });
               return true;
@@ -184,12 +188,12 @@ export function NotionEditor({
         event.preventDefault();
         void uploadImageFile(imgFile).then((saved) => {
           if (saved && editor) {
-            editor
-              .chain()
-              .focus()
-              .setImage({ src: saved.src, alt: imgFile.name || 'image' })
-              .updateAttributes('image', { relSrc: saved.relSrc })
-              .run();
+            const imageAttrs = {
+              src: saved.src,
+              alt: imgFile.name || 'image',
+              relSrc: saved.relSrc,
+            };
+            editor.chain().focus().setImage(imageAttrs).run();
           }
         });
         return true;
@@ -239,6 +243,7 @@ export function NotionEditor({
           return;
         }
       }
+      setSlashRange(null);
       setSlashOpen(false);
     },
   });
@@ -255,7 +260,9 @@ export function NotionEditor({
   // Sync external updates (e.g. file watcher or history restore or page switch)
   useEffect(() => {
     if (!editor) return;
-    if (initialBody === lastBodyRef.current) return;
+    const pageChanged = previousPageKeyRef.current !== pageKey;
+    previousPageKeyRef.current = pageKey;
+    if (!pageChanged && initialBody === lastBodyRef.current) return;
     lastBodyRef.current = initialBody;
     suppressEmitRef.current = true;
     const html = markdownBodyToTiptapHtml(initialBody, resolveAsset);
@@ -270,6 +277,7 @@ export function NotionEditor({
       if (slashRange) {
         editor.chain().focus().deleteRange(slashRange).run();
       }
+      setSlashRange(null);
       setSlashOpen(false);
     };
 
@@ -455,7 +463,17 @@ export function NotionEditor({
 
   // Keyboard capture for slash menu
   useEffect(() => {
-    if (!slashOpen) return;
+    const target = editor?.view.dom;
+    if (!slashOpen || !target || !editor) return;
+    const removeRange = (focus: boolean) => {
+      if (slashRange) {
+        const chain = editor.chain();
+        if (focus) chain.focus();
+        chain.deleteRange(slashRange).run();
+      }
+      setSlashRange(null);
+      setSlashOpen(false);
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -472,24 +490,33 @@ export function NotionEditor({
         filteredSlash[slashIdx].run();
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        setSlashOpen(false);
+        removeRange(true);
       }
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [slashOpen, filteredSlash, slashIdx]);
+    const onBlur = () => removeRange(false);
+    target.addEventListener('keydown', onKeyDown, true);
+    target.addEventListener('blur', onBlur);
+    return () => {
+      target.removeEventListener('keydown', onKeyDown, true);
+      target.removeEventListener('blur', onBlur);
+    };
+  }, [editor, slashOpen, filteredSlash, slashIdx, slashRange]);
 
   if (!editor) return null;
 
   const setLink = () => {
-    const prev = editor.getAttributes('link').href ?? '';
-    const next = window.prompt('URL du lien :', prev);
-    if (next === null) return;
-    if (next.trim() === '') {
+    setLinkValue(editor.getAttributes('link').href ?? '');
+    setLinkDialogOpen(true);
+  };
+
+  const applyLink = () => {
+    const next = linkValue.trim();
+    if (next === '') {
       editor.chain().focus().unsetLink().run();
     } else {
-      editor.chain().focus().setLink({ href: next.trim() }).run();
+      editor.chain().focus().setLink({ href: next }).run();
     }
+    setLinkDialogOpen(false);
   };
 
   return (
@@ -642,6 +669,46 @@ export function NotionEditor({
       )}
 
       <EditorContent editor={editor} />
+      <Modal
+        open={linkDialogOpen}
+        onClose={() => setLinkDialogOpen(false)}
+        title="Lien"
+        maxWidthClass="w-[480px]"
+      >
+        <div className="p-6 space-y-4">
+          <input
+            autoFocus
+            type="url"
+            aria-label="URL du lien"
+            placeholder="https://…"
+            value={linkValue}
+            onChange={(event) => setLinkValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') applyLink();
+              if (event.key === 'Escape') setLinkDialogOpen(false);
+            }}
+            className="w-full px-3 py-2 rounded-xl border bg-[var(--bg-canvas)] text-sm outline-none"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setLinkDialogOpen(false)}
+              className="px-4 py-2 rounded-xl text-sm bg-[var(--bg-elevated)]"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="button"
+              onClick={applyLink}
+              className="px-4 py-2 rounded-xl text-sm font-medium text-white"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              {t.common.save}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

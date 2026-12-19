@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import {
   Check,
   GitBranch,
@@ -315,7 +316,7 @@ export function WorkspaceLayout({
   const handleDeletePage = async () => {
     if (!activeRelPath || !workspace) return;
     const title = meta?.title || activeRelPath;
-    if (!window.confirm(t.workspace.deletePageConfirm(title))) return;
+    if (!(await confirmDialog(t.workspace.deletePageConfirm(title)))) return;
     await flushPendingSave();
     await api.deletePage(activeRepoId, activeRelPath);
     const updated = await api.openRepoWorkspace(activeRepoId);
@@ -333,7 +334,9 @@ export function WorkspaceLayout({
   const jumpToHeading = (index: number) => {
     const container = editorScrollRef.current;
     if (!container) return;
-    const nodes = container.querySelectorAll('.ProseMirror h1, .ProseMirror h2, .ProseMirror h3');
+    const nodes = container.querySelectorAll(
+      '.ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6'
+    );
     const target = nodes[index];
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });

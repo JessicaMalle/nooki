@@ -106,14 +106,51 @@ export function markdownBodyToTiptapHtml(
     .replace(/(href|src)\s*=\s*(["'])\s*(?:javascript|vbscript):[^"']*\2/gi, '$1=$2#$2');
 }
 
+function escapeLinkLabel(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+}
+
+function escapeDestination(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/</g, '\\<')
+    .replace(/>/g, '\\>')
+    .replace(/[\r\n]/g, '');
+}
+
+function serializeCodeSpan(text: string): string {
+  if (!text) return '';
+  const runs = text.match(/`+/g) ?? [];
+  const delimiter = '`'.repeat(Math.max(0, ...runs.map((run) => run.length)) + 1);
+  const padding = /^[\s`]|[\s`]$/.test(text) ? ' ' : '';
+  return `${delimiter}${padding}${text}${padding}${delimiter}`;
+}
+
+function portableImageSource(value: string): boolean {
+  const isAbsolute = value.startsWith('/') || value.startsWith('\\\\') || /^[a-z]:/i.test(value);
+  if (!value || /^(asset|blob):/i.test(value) || isAbsolute) {
+    return false;
+  }
+  if (/^data:/i.test(value)) return /^data:image\//i.test(value);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return /^https?:/i.test(value);
+  return true;
+}
+
+function serializeImageNode(node: JSONContent): string {
+  const alt = escapeLinkLabel(String(node.attrs?.alt ?? ''));
+  const rel = node.attrs?.relSrc ? String(node.attrs.relSrc) : '';
+  const source = rel || String(node.attrs?.src ?? '');
+  if (!portableImageSource(source)) return alt;
+  return `![${alt}](<${escapeDestination(source)}>)`;
+}
+
 function serializeMarks(text: string, marks: JSONContent['marks']): string {
   if (!marks || marks.length === 0) return text;
   let out = text;
 
   const hasCode = marks.some((m) => m.type === 'code');
   if (hasCode) {
-    const backticks = out.includes('`') ? '``' : '`';
-    out = `${backticks}${out}${backticks}`;
+    out = serializeCodeSpan(out);
   }
 
   for (const mark of marks) {
@@ -124,8 +161,8 @@ function serializeMarks(text: string, marks: JSONContent['marks']): string {
     } else if (mark.type === 'strike') {
       out = `~~${out}~~`;
     } else if (mark.type === 'link') {
-      const href = String(mark.attrs?.href ?? '');
-      out = `[${out}](${href})`;
+      const href = escapeDestination(String(mark.attrs?.href ?? ''));
+      out = `[${escapeLinkLabel(out)}](<${href}>)`;
     }
   }
   return out;
@@ -142,31 +179,29 @@ function serializeInline(nodes: JSONContent[] | undefined): string {
         return '  \n';
       }
       if (node.type === 'image') {
-        const alt = String(node.attrs?.alt ?? '');
-        const rel = node.attrs?.relSrc ? String(node.attrs.relSrc) : '';
-        const src = rel || String(node.attrs?.src ?? '');
-        return `![${alt}](${src})`;
+        return serializeImageNode(node);
       }
       return '';
     })
     .join('');
 }
 
-function serializeList(listNode: JSONContent, depth: number): string {
+function serializeList(listNode: JSONContent, indent = ''): string {
   const items = listNode.content ?? [];
   const isOrdered = listNode.type === 'orderedList';
   const isTaskList = listNode.type === 'taskList';
-  const start = Number(listNode.attrs?.start ?? 1);
-  const indent = '  '.repeat(depth);
+  const parsedStart = Number(listNode.attrs?.start ?? 1);
+  const start = Number.isFinite(parsedStart) ? parsedStart : 1;
 
   return items
     .map((item, idx) => {
-      const prefix = isTaskList
-        ? `${indent}- [${item.attrs?.checked ? 'x' : ' '}] `
+      const marker = isTaskList
+        ? `- [${item.attrs?.checked ? 'x' : ' '}] `
         : isOrdered
-          ? `${indent}${start + idx}. `
-          : `${indent}- `;
-
+          ? `${start + idx}. `
+          : '- ';
+      const prefix = `${indent}${marker}`;
+      const contentIndent = `${indent}${' '.repeat(marker.length)}`;
       const children = item.content ?? [];
       if (children.length === 0) {
         return prefix.trimEnd();
@@ -179,16 +214,16 @@ function serializeList(listNode: JSONContent, depth: number): string {
           child.type === 'orderedList' ||
           child.type === 'taskList'
         ) {
-          lines.push(serializeList(child, depth + 1));
+          lines.push(serializeList(child, contentIndent));
         } else {
-          const rendered = serializeBlock(child, depth);
+          const rendered = serializeBlock(child, 0);
           if (cIdx === 0) {
             lines.push(`${prefix}${rendered}`);
           } else {
             lines.push(
               rendered
                 .split('\n')
-                .map((l) => `${indent}  ${l}`)
+                .map((line) => `${contentIndent}${line}`)
                 .join('\n')
             );
           }
@@ -200,20 +235,25 @@ function serializeList(listNode: JSONContent, depth: number): string {
     .join('\n');
 }
 
+function serializeTableCell(cell: JSONContent): string {
+  const text = (cell.content ?? [])
+    .map((block) => {
+      if (block.type === 'codeBlock') {
+        const code = (block.content ?? []).map((node) => node.text ?? '').join('');
+        return serializeCodeSpan(code);
+      }
+      return serializeBlock(block, 0);
+    })
+    .join(' ');
+  return text.replace(/\n+/g, ' ').replace(/\|/g, '\\|').trim();
+}
+
 function serializeTable(tableNode: JSONContent): string {
   const rows = tableNode.content ?? [];
   if (rows.length === 0) return '';
 
   const matrix: string[][] = rows.map((row) =>
-    (row.content ?? []).map((cell) => {
-      const text = (cell.content ?? [])
-        .map((b) => serializeBlock(b, 0))
-        .join(' ')
-        .replace(/\n+/g, ' ')
-        .replace(/\|/g, '\\|')
-        .trim();
-      return text;
-    })
+    (row.content ?? []).map(serializeTableCell)
   );
 
   const colCount = Math.max(1, ...matrix.map((r) => r.length));
@@ -254,25 +294,29 @@ function serializeBlock(node: JSONContent, depth = 0): string {
         .join('\n');
     }
     case 'codeBlock': {
-      const lang = String(node.attrs?.language ?? '');
+      const lang = String(node.attrs?.language ?? '').replace(/[\r\n`]/g, '');
       const code = (node.content ?? []).map((n) => n.text ?? '').join('');
-      const fence = code.includes('```') ? '~~~~' : '```';
-      return `${fence}${lang}\n${code}\n${fence}`;
+      const backtickRuns = code.match(/`+/g) ?? [];
+      const tildeRuns = code.match(/~+/g) ?? [];
+      const backtickMax = Math.max(0, ...backtickRuns.map((run) => run.length));
+      const tildeMax = Math.max(0, ...tildeRuns.map((run) => run.length));
+      const useTilde = backtickMax >= 3;
+      const fenceChar = useTilde ? '~' : '`';
+      const fenceLength = Math.max(3, (useTilde ? tildeMax : backtickMax) + 1);
+      const fence = fenceChar.repeat(fenceLength);
+      const separator = code.endsWith('\n') ? '' : '\n';
+      return `${fence}${lang}\n${code}${separator}${fence}`;
     }
     case 'table':
       return serializeTable(node);
     case 'horizontalRule':
       return '---';
-    case 'image': {
-      const alt = String(node.attrs?.alt ?? '');
-      const rel = node.attrs?.relSrc ? String(node.attrs.relSrc) : '';
-      const src = rel || String(node.attrs?.src ?? '');
-      return `![${alt}](${src})`;
-    }
+    case 'image':
+      return serializeImageNode(node);
     case 'bulletList':
     case 'orderedList':
     case 'taskList':
-      return serializeList(node, depth);
+      return serializeList(node, '  '.repeat(depth));
     default:
       return serializeInline(node.content);
   }
@@ -280,30 +324,65 @@ function serializeBlock(node: JSONContent, depth = 0): string {
 
 export function tiptapJsonToMarkdown(doc: JSONContent): string {
   const blocks = (doc.content ?? []).map((node) => serializeBlock(node, 0));
-  const body = blocks.join('\n\n').replace(/\n{3,}/g, '\n\n').trimEnd();
+  const body = blocks.join('\n\n').trimEnd();
   return body ? `${body}\n` : '';
+}
+
+function cleanHeadingText(value: string): string {
+  return value
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[`*_~]/g, '')
+    .trim();
+}
+
+function parseAtxHeading(line: string): { level: number; text: string } | null {
+  const match = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+  if (!match) return null;
+  const text = cleanHeadingText(match[2]);
+  return text ? { level: match[1].length, text } : null;
 }
 
 export function extractHeadingsFromMarkdown(body: string): TocHeading[] {
   const headings: TocHeading[] = [];
   const lines = body.replace(/\r\n/g, '\n').split('\n');
-  let inCodeFence = false;
-  let idx = 0;
+  let fence: { marker: string; length: number } | null = null;
 
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-      inCodeFence = !inCodeFence;
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const trimmed = lines[lineIndex].trim();
+    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (fence) {
+      if (fenceMatch && fenceMatch[1][0] === fence.marker && fenceMatch[1].length >= fence.length) {
+        if (trimmed.slice(fenceMatch[1].length).trim() === '') fence = null;
+      }
       continue;
     }
-    if (inCodeFence) continue;
+    if (fenceMatch) {
+      fence = { marker: fenceMatch[1][0], length: fenceMatch[1].length };
+      continue;
+    }
 
-    const match = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(trimmed);
-    if (match) {
-      const level = match[1].length;
-      const text = match[2].replace(/[`*_~]/g, '').trim();
-      if (text) {
-        headings.push({ level, text, index: idx++ });
+    const content = trimmed.replace(/^(?:>\s?)+/, '');
+    if (!content || content.startsWith('[!')) continue;
+    const atx = parseAtxHeading(content);
+    if (atx) {
+      headings.push({ level: atx.level, text: atx.text, index: headings.length });
+      continue;
+    }
+
+    if (lineIndex + 1 < lines.length) {
+      const nextContent = lines[lineIndex + 1].trim().replace(/^(?:>\s?)+/, '');
+      const underline = /^(=+|-+)\s*$/.exec(nextContent);
+      if (underline && !content.startsWith('#')) {
+        const text = cleanHeadingText(content);
+        if (text) {
+          headings.push({
+            level: underline[1][0] === '=' ? 1 : 2,
+            text,
+            index: headings.length,
+          });
+          lineIndex += 1;
+        }
       }
     }
   }
