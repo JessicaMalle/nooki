@@ -1,0 +1,751 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use base64::Engine;
+use regex::Regex;
+
+use crate::docs::{is_doc_path, load_manifest, resolve_safe_path};
+use crate::models::{
+    ConflictChoice, GitCommitItem, GitConflictFile, GitDocFileChange, GitDocStatus, GitNookConfig,
+    RemoteStatus, SyncResult,
+};
+
+#[derive(Debug, Clone, Default)]
+pub struct QuickGitSummary {
+    pub is_git_repo: bool,
+    pub branch: Option<String>,
+    pub doc_dirty_count: usize,
+    pub code_dirty_count: usize,
+    pub ahead: usize,
+    pub behind: usize,
+    pub has_remote: bool,
+    pub remotes: Vec<String>,
+    pub last_commit_message: Option<String>,
+    pub last_commit_timestamp: Option<i64>,
+}
+
+pub fn enriched_path() -> String {
+    let base = std::env::var("PATH").unwrap_or_default();
+    let extras = [
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+    ];
+    let mut parts: Vec<String> = base
+        .split(':')
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    for extra in extras {
+        if !parts.iter().any(|p| p == extra) {
+            parts.push(extra.to_string());
+        }
+    }
+    parts.join(":")
+}
+
+fn git_cmd(repo_path: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.args(["-c", "protocol.ext.allow=never"])
+        .current_dir(repo_path)
+        .env("PATH", enriched_path())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never");
+    cmd
+}
+
+fn git_raw_cmd() -> Command {
+    let mut cmd = Command::new("git");
+    cmd.args(["-c", "protocol.ext.allow=never"])
+        .env("PATH", enriched_path())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never");
+    cmd
+}
+
+pub fn redact_secrets(input: &str) -> String {
+    let re = Regex::new(r"(?i)(Authorization:\s*(?:Basic|Bearer)\s+)\S+|(gnp_[A-Za-z0-9_\-]+)")
+        .unwrap();
+    re.replace_all(input, "[REDACTED]").to_string()
+}
+
+pub fn validate_git_remote_url(url: &str) -> Result<(), String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err("URL Git invalide".to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("ext::") || lower.starts_with("fd::") {
+        return Err("Protocole Git interdit".to_string());
+    }
+    let is_scheme = lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("ssh://");
+    let is_scp = trimmed.contains('@') && trimmed.contains(':') && !trimmed.contains("://");
+    let is_local = Path::new(trimmed).is_absolute() && Path::new(trimmed).is_dir();
+    if !is_scheme && !is_scp && !is_local {
+        return Err("URL de dépôt Git non autorisée".to_string());
+    }
+    Ok(())
+}
+
+fn parse_http_origin(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let (scheme, rest) = if let Some(r) = lower.strip_prefix("https://") {
+        ("https://", r)
+    } else if let Some(r) = lower.strip_prefix("http://") {
+        ("http://", r)
+    } else {
+        return None;
+    };
+    let authority = rest.split(['/', '?', '#']).next()?.trim_end_matches('/');
+    let host_port = authority.rsplit('@').next()?;
+    if host_port.is_empty() {
+        return None;
+    }
+    Some(format!("{scheme}{host_port}"))
+}
+
+pub fn gitnook_auth_args(remote_url: &str, cfg: &GitNookConfig) -> Vec<String> {
+    let tok = cfg.token.trim();
+    if tok.is_empty() {
+        return Vec::new();
+    }
+    let normalized_server_url = if cfg.url.trim().starts_with("http://") || cfg.url.trim().starts_with("https://") {
+        cfg.url.trim().to_string()
+    } else if !cfg.url.trim().is_empty() {
+        format!("https://{}", cfg.url.trim())
+    } else {
+        return Vec::new();
+    };
+    let Some(server_origin) = parse_http_origin(&normalized_server_url) else {
+        return Vec::new();
+    };
+    let Some(remote_origin) = parse_http_origin(remote_url) else {
+        return Vec::new();
+    };
+    if remote_origin != server_origin {
+        return Vec::new();
+    }
+    let user = if cfg.username.trim().is_empty() {
+        "gitnook"
+    } else {
+        cfg.username.trim()
+    };
+    let cred = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{tok}"));
+    vec![
+        "-c".to_string(),
+        format!("http.extraHeader=Authorization: Basic {cred}"),
+    ]
+}
+
+fn run_git_args(repo_path: &Path, args: &[String]) -> Result<String, String> {
+    let output = git_cmd(repo_path)
+        .args(args)
+        .output()
+        .map_err(|e| format!("Impossible de lancer git: {e}"))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    if output.status.success() {
+        Ok(stdout)
+    } else {
+        let msg = if stderr.trim().is_empty() {
+            stdout.trim().to_string()
+        } else {
+            stderr.trim().to_string()
+        };
+        Err(redact_secrets(&msg))
+    }
+}
+
+fn run_git(repo_path: &Path, args: &[&str]) -> Result<String, String> {
+    let owned: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+    run_git_args(repo_path, &owned)
+}
+
+pub fn is_git_repo(repo_path: &Path) -> bool {
+    run_git(repo_path, &["rev-parse", "--is-inside-work-tree"])
+        .map(|s| s.trim() == "true")
+        .unwrap_or(false)
+}
+
+fn list_remotes_with_urls(repo_path: &Path) -> Vec<(String, String)> {
+    let Ok(out) = run_git(repo_path, &["remote"]) else {
+        return Vec::new();
+    };
+    out.lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|name| {
+            let url = run_git(repo_path, &["remote", "get-url", name])
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            (name.to_string(), url)
+        })
+        .collect()
+}
+
+fn ahead_behind_for_remote(repo_path: &Path, branch: &str, remote: &str) -> (usize, usize) {
+    let remote_ref = format!("{remote}/{branch}");
+    let Ok(out) = run_git(
+        repo_path,
+        &["rev-list", "--left-right", "--count", &format!("HEAD...{remote_ref}")],
+    ) else {
+        return (0, 0);
+    };
+    let parts: Vec<&str> = out.split_whitespace().collect();
+    if parts.len() == 2 {
+        let ahead = parts[0].parse::<usize>().unwrap_or(0);
+        let behind = parts[1].parse::<usize>().unwrap_or(0);
+        (ahead, behind)
+    } else {
+        (0, 0)
+    }
+}
+
+fn parse_porcelain_path(line: &str) -> Option<(String, bool, String)> {
+    if line.len() < 4 {
+        return None;
+    }
+    let x = line.chars().next()?;
+    let y = line.chars().nth(1)?;
+    let raw_path = line[3..].trim();
+    // Handle renames: "old -> new"
+    let path_part = if let Some((_, after)) = raw_path.split_once(" -> ") {
+        after
+    } else {
+        raw_path
+    };
+    let cleaned = path_part.trim_matches('"').to_string();
+    let status = match (x, y) {
+        ('?', '?') => "untracked",
+        ('U', _) | (_, 'U') | ('A', 'A') | ('D', 'D') => "conflict",
+        ('D', _) | (_, 'D') => "deleted",
+        ('A', _) => "added",
+        ('R', _) => "renamed",
+        _ => "modified",
+    }
+    .to_string();
+    let staged = x != ' ' && x != '?';
+    Some((cleaned, staged, status))
+}
+
+pub fn quick_git_summary(repo_path: &Path) -> QuickGitSummary {
+    if !is_git_repo(repo_path) {
+        return QuickGitSummary::default();
+    }
+
+    let manifest = load_manifest(repo_path);
+    let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let remotes_full = list_remotes_with_urls(repo_path);
+    let remotes: Vec<String> = remotes_full.iter().map(|(n, _)| n.clone()).collect();
+    let has_remote = !remotes.is_empty();
+
+    let (mut ahead, mut behind) = (0usize, 0usize);
+    if let (Some(br), Some((first_remote, _))) = (branch.as_deref(), remotes_full.first()) {
+        let (a, b) = ahead_behind_for_remote(repo_path, br, first_remote);
+        ahead = a;
+        behind = b;
+    }
+
+    let mut doc_dirty_count = 0usize;
+    let mut code_dirty_count = 0usize;
+    if let Ok(out) = run_git(repo_path, &["status", "--porcelain=v1", "-uall"]) {
+        for line in out.lines() {
+            if let Some((p, _, _)) = parse_porcelain_path(line) {
+                if is_doc_path(&p, manifest.as_ref()) {
+                    doc_dirty_count += 1;
+                } else {
+                    code_dirty_count += 1;
+                }
+            }
+        }
+    }
+
+    let last_commit = run_git(repo_path, &["log", "-1", "--format=%s%x1f%ct"]).ok();
+    let (last_commit_message, last_commit_timestamp) = match last_commit {
+        Some(line) => {
+            let mut parts = line.trim().split('\u{1f}');
+            let msg = parts.next().map(String::from).filter(|s| !s.is_empty());
+            let ts = parts.next().and_then(|s| s.parse::<i64>().ok());
+            (msg, ts)
+        }
+        None => (None, None),
+    };
+
+    QuickGitSummary {
+        is_git_repo: true,
+        branch,
+        doc_dirty_count,
+        code_dirty_count,
+        ahead,
+        behind,
+        has_remote,
+        remotes,
+        last_commit_message,
+        last_commit_timestamp,
+    }
+}
+
+pub fn get_doc_git_status(repo_path: &Path) -> Result<GitDocStatus, String> {
+    if !is_git_repo(repo_path) {
+        return Ok(GitDocStatus {
+            is_git_repo: false,
+            branch: None,
+            remotes: Vec::new(),
+            doc_changes: Vec::new(),
+            code_dirty_count: 0,
+            conflicts: Vec::new(),
+        });
+    }
+
+    let manifest = load_manifest(repo_path);
+    let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let remotes_raw = list_remotes_with_urls(repo_path);
+    let remotes = remotes_raw
+        .into_iter()
+        .map(|(name, url)| {
+            let (ahead, behind) = match branch.as_deref() {
+                Some(br) => ahead_behind_for_remote(repo_path, br, &name),
+                None => (0, 0),
+            };
+            RemoteStatus {
+                name,
+                url,
+                ahead,
+                behind,
+            }
+        })
+        .collect();
+
+    let mut doc_changes = Vec::new();
+    let mut code_dirty_count = 0usize;
+    let mut conflicts = Vec::new();
+
+    if let Ok(out) = run_git(repo_path, &["status", "--porcelain=v1", "-uall"]) {
+        for line in out.lines() {
+            if let Some((path, staged, status)) = parse_porcelain_path(line) {
+                if is_doc_path(&path, manifest.as_ref()) {
+                    if status == "conflict" {
+                        if let Ok(conflict) = parse_conflict_file(repo_path, &path) {
+                            conflicts.push(conflict);
+                        }
+                    }
+                    doc_changes.push(GitDocFileChange {
+                        path,
+                        status,
+                        staged,
+                    });
+                } else {
+                    code_dirty_count += 1;
+                }
+            }
+        }
+    }
+
+    Ok(GitDocStatus {
+        is_git_repo: true,
+        branch,
+        remotes,
+        doc_changes,
+        code_dirty_count,
+        conflicts,
+    })
+}
+
+/// Strictly commits ONLY the chosen documentation files without touching any staged/unstaged source code.
+pub fn commit_doc_changes(
+    repo_path: &Path,
+    files: &[String],
+    message: &str,
+) -> Result<String, String> {
+    if !is_git_repo(repo_path) {
+        return Err("Ce dossier n'est pas un dépôt Git".to_string());
+    }
+    let msg = message.trim();
+    if msg.is_empty() {
+        return Err("Le message de commit ne peut pas être vide".to_string());
+    }
+    if files.is_empty() {
+        return Err("Aucun fichier de documentation sélectionné".to_string());
+    }
+
+    let manifest = load_manifest(repo_path);
+    for f in files {
+        if !is_doc_path(f, manifest.as_ref()) {
+            return Err(format!(
+                "Sécurité DocNook: '{f}' est hors documentation et ne peut pas être committé ici"
+            ));
+        }
+    }
+
+    // Track untracked doc files via intent-to-add (-N) so `git commit --only` can include them
+    // without disturbing any staged source-code changes in the Git index.
+    let status_out = run_git(repo_path, &["status", "--porcelain=v1", "-uall"]).unwrap_or_default();
+    let mut untracked_selected: Vec<String> = Vec::new();
+    for line in status_out.lines() {
+        if let Some((p, _, st)) = parse_porcelain_path(line) {
+            if st == "untracked" && files.iter().any(|f| f == &p) {
+                untracked_selected.push(p);
+            }
+        }
+    }
+
+    if !untracked_selected.is_empty() {
+        let mut add_args = vec!["add".to_string(), "-N".to_string(), "--".to_string()];
+        add_args.extend(untracked_selected);
+        run_git_args(repo_path, &add_args)?;
+    }
+
+    let mut commit_args = vec![
+        "commit".to_string(),
+        "--only".to_string(),
+        "-m".to_string(),
+        msg.to_string(),
+        "--".to_string(),
+    ];
+    commit_args.extend(files.iter().cloned());
+
+    let out = run_git_args(repo_path, &commit_args)?;
+    Ok(out)
+}
+
+pub fn pull_repo(
+    repo_path: &Path,
+    remote: Option<&str>,
+    gitnook: &GitNookConfig,
+) -> Result<SyncResult, String> {
+    if !is_git_repo(repo_path) {
+        return Err("Ce dossier n'est pas un dépôt Git".to_string());
+    }
+    let remotes = list_remotes_with_urls(repo_path);
+    let target_remote = remote
+        .map(String::from)
+        .or_else(|| remotes.first().map(|(n, _)| n.clone()))
+        .ok_or_else(|| "Aucun remote Git configuré".to_string())?;
+    let remote_url = remotes
+        .iter()
+        .find(|(n, _)| n == &target_remote)
+        .map(|(_, u)| u.clone())
+        .unwrap_or_default();
+    let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .unwrap_or_else(|_| "main".to_string())
+        .trim()
+        .to_string();
+
+    let mut args = gitnook_auth_args(&remote_url, gitnook);
+    args.extend([
+        "pull".to_string(),
+        "--rebase".to_string(),
+        "--autostash".to_string(),
+        target_remote,
+        branch,
+    ]);
+
+    match run_git_args(repo_path, &args) {
+        Ok(out) => Ok(SyncResult {
+            success: true,
+            message: if out.trim().is_empty() {
+                "À jour".to_string()
+            } else {
+                out.trim().to_string()
+            },
+            conflicts: Vec::new(),
+        }),
+        Err(err) => {
+            let status = get_doc_git_status(repo_path)?;
+            if !status.conflicts.is_empty() {
+                Ok(SyncResult {
+                    success: false,
+                    message: "Conflits détectés dans la documentation".to_string(),
+                    conflicts: status.conflicts,
+                })
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+pub fn push_repo(
+    repo_path: &Path,
+    remote: Option<&str>,
+    gitnook: &GitNookConfig,
+) -> Result<SyncResult, String> {
+    if !is_git_repo(repo_path) {
+        return Err("Ce dossier n'est pas un dépôt Git".to_string());
+    }
+    let remotes = list_remotes_with_urls(repo_path);
+    if remotes.is_empty() {
+        return Err("Aucun remote Git configuré".to_string());
+    }
+    let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .unwrap_or_else(|_| "main".to_string())
+        .trim()
+        .to_string();
+
+    let targets: Vec<(String, String)> = match remote {
+        Some(r) if !r.is_empty() && r != "__all__" => remotes
+            .into_iter()
+            .filter(|(name, _)| name == r)
+            .collect(),
+        _ => remotes,
+    };
+
+    if targets.is_empty() {
+        return Err("Remote introuvable".to_string());
+    }
+
+    let mut pushed = Vec::new();
+    for (name, url) in targets {
+        let mut args = gitnook_auth_args(&url, gitnook);
+        args.extend(["push".to_string(), "-u".to_string(), name.clone(), branch.clone()]);
+        run_git_args(repo_path, &args)?;
+        pushed.push(name);
+    }
+
+    Ok(SyncResult {
+        success: true,
+        message: format!("Push réussi vers {}", pushed.join(", ")),
+        conflicts: Vec::new(),
+    })
+}
+
+pub fn clone_repo(
+    url: &str,
+    target_parent_dir: &Path,
+    gitnook: &GitNookConfig,
+) -> Result<PathBuf, String> {
+    validate_git_remote_url(url)?;
+    if !target_parent_dir.is_dir() {
+        fs::create_dir_all(target_parent_dir)
+            .map_err(|e| format!("Impossible de créer le dossier cible: {e}"))?;
+    }
+
+    let repo_name = url
+        .trim()
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("repo")
+        .trim_end_matches(".git");
+    let clean_name = if repo_name.is_empty() { "repo" } else { repo_name };
+    let dest = target_parent_dir.join(clean_name);
+    if dest.exists() {
+        return Err(format!("Le dossier {} existe déjà", dest.display()));
+    }
+
+    let mut args = gitnook_auth_args(url, gitnook);
+    args.extend([
+        "clone".to_string(),
+        url.trim().to_string(),
+        dest.to_string_lossy().to_string(),
+    ]);
+
+    let output = git_raw_cmd()
+        .args(&args)
+        .output()
+        .map_err(|e| format!("Impossible de lancer git clone: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(redact_secrets(stderr.trim()));
+    }
+
+    Ok(dest)
+}
+
+pub fn get_file_history(repo_path: &Path, rel_path: &str, limit: usize) -> Result<Vec<GitCommitItem>, String> {
+    if !is_git_repo(repo_path) {
+        return Ok(Vec::new());
+    }
+    let _ = resolve_safe_path(repo_path, rel_path)?;
+    let out = run_git(
+        repo_path,
+        &[
+            "log",
+            &format!("-n{limit}"),
+            "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ct",
+            "--",
+            rel_path,
+        ],
+    )
+    .unwrap_or_default();
+
+    let items = out
+        .lines()
+        .filter_map(|line| {
+            let parts: Vec<&str> = line.split('\u{1f}').collect();
+            if parts.len() < 5 {
+                return None;
+            }
+            Some(GitCommitItem {
+                hash: parts[0].to_string(),
+                short_hash: parts[1].to_string(),
+                message: parts[2].to_string(),
+                author: parts[3].to_string(),
+                timestamp: parts[4].parse::<i64>().unwrap_or(0),
+            })
+        })
+        .collect();
+
+    Ok(items)
+}
+
+pub fn get_file_at_commit(repo_path: &Path, commit_hash: &str, rel_path: &str) -> Result<String, String> {
+    if !commit_hash.chars().all(|c| c.is_ascii_hexdigit()) || commit_hash.len() < 6 {
+        return Err("Hash de commit invalide".to_string());
+    }
+    let _ = resolve_safe_path(repo_path, rel_path)?;
+    run_git(repo_path, &["show", &format!("{commit_hash}:{rel_path}")])
+}
+
+pub fn restore_file_version(repo_path: &Path, commit_hash: &str, rel_path: &str) -> Result<(), String> {
+    let content = get_file_at_commit(repo_path, commit_hash, rel_path)?;
+    let full = resolve_safe_path(repo_path, rel_path)?;
+    fs::write(&full, content).map_err(|e| format!("Restauration impossible: {e}"))?;
+    Ok(())
+}
+
+pub fn parse_conflict_file(repo_path: &Path, rel_path: &str) -> Result<GitConflictFile, String> {
+    let full = resolve_safe_path(repo_path, rel_path)?;
+    let raw = fs::read_to_string(&full).map_err(|e| format!("Lecture conflit impossible: {e}"))?;
+    let (ours, theirs) = split_conflict_markers(&raw);
+    Ok(GitConflictFile {
+        path: rel_path.to_string(),
+        ours,
+        theirs,
+        raw,
+    })
+}
+
+fn split_conflict_markers(raw: &str) -> (String, String) {
+    let mut ours = Vec::new();
+    let mut theirs = Vec::new();
+    let mut mode = 0u8; // 0 = both, 1 = ours, 2 = theirs
+
+    for line in raw.lines() {
+        if line.starts_with("<<<<<<<") {
+            mode = 1;
+            continue;
+        }
+        if line.starts_with("=======") && mode == 1 {
+            mode = 2;
+            continue;
+        }
+        if line.starts_with(">>>>>>>") && mode == 2 {
+            mode = 0;
+            continue;
+        }
+        match mode {
+            0 => {
+                ours.push(line);
+                theirs.push(line);
+            }
+            1 => ours.push(line),
+            2 => theirs.push(line),
+            _ => {}
+        }
+    }
+
+    (ours.join("\n"), theirs.join("\n"))
+}
+
+pub fn resolve_doc_conflict(
+    repo_path: &Path,
+    rel_path: &str,
+    choice: ConflictChoice,
+    custom_content: Option<&str>,
+) -> Result<(), String> {
+    let manifest = load_manifest(repo_path);
+    if !is_doc_path(rel_path, manifest.as_ref()) {
+        return Err("Résolution autorisée uniquement sur les fichiers de documentation".to_string());
+    }
+    let conflict = parse_conflict_file(repo_path, rel_path)?;
+    let resolved = match choice {
+        ConflictChoice::Ours => conflict.ours,
+        ConflictChoice::Theirs => conflict.theirs,
+        ConflictChoice::Both => format!("{}\n\n{}", conflict.ours.trim_end(), conflict.theirs.trim_start()),
+        ConflictChoice::Custom => custom_content.unwrap_or(&conflict.ours).to_string(),
+    };
+
+    let full = resolve_safe_path(repo_path, rel_path)?;
+    fs::write(&full, format!("{}\n", resolved.trim_end()))
+        .map_err(|e| format!("Impossible d'écrire la résolution: {e}"))?;
+    run_git(repo_path, &["add", "--", rel_path])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn commit_doc_changes_never_commits_staged_source_code() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+
+        run_git(root, &["init"]).unwrap();
+        run_git(root, &["config", "user.email", "test@docnook.dev"]).unwrap();
+        run_git(root, &["config", "user.name", "DocNook Test"]).unwrap();
+
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("README.md"), "# Initial\n").unwrap();
+        fs::write(root.join("src/main.ts"), "console.log('v1');\n").unwrap();
+        run_git(root, &["add", "."]).unwrap();
+        run_git(root, &["commit", "-m", "initial"]).unwrap();
+
+        // Developer modifies and stages code in src/main.ts
+        fs::write(root.join("src/main.ts"), "console.log('wip broken');\n").unwrap();
+        run_git(root, &["add", "src/main.ts"]).unwrap();
+
+        // Developer edits README.md and creates a new doc page
+        fs::write(root.join("README.md"), "# Updated\n").unwrap();
+        fs::write(root.join("docs/guide.md"), "# Guide\n").unwrap();
+
+        // Commit strictly docs via DocNook
+        commit_doc_changes(
+            root,
+            &["README.md".to_string(), "docs/guide.md".to_string()],
+            "docs: update readme and add guide",
+        )
+        .unwrap();
+
+        // Verify HEAD commit ONLY touched README.md and docs/guide.md
+        let committed_files =
+            run_git(root, &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"]).unwrap();
+        assert!(committed_files.contains("README.md"));
+        assert!(committed_files.contains("docs/guide.md"));
+        assert!(!committed_files.contains("src/main.ts"));
+
+        // Verify src/main.ts is STILL staged and untouched!
+        let status = run_git(root, &["status", "--porcelain=v1"]).unwrap();
+        assert!(status.contains("M  src/main.ts"));
+    }
+
+    #[test]
+    fn commit_doc_changes_rejects_code_paths() {
+        let dir = tempdir().unwrap();
+        run_git(dir.path(), &["init"]).unwrap();
+        let res = commit_doc_changes(dir.path(), &["src/app.ts".to_string()], "docs: nope");
+        assert!(res.is_err());
+    }
+}

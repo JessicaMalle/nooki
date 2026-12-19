@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "DocNook",
+  "icon": "📚",
+  "description": "Local-first Notion-like documentation studio for Git repositories in the Nook suite.",
+  "rootFiles": ["README.md", "CHANGELOG.md", "SECURITY.md"],
+  "docsDir": "docs",
+  "assetsDir": "docs/assets",
+  "sections": [
+    { "id": "01-overview", "title": "Overview", "icon": "✨" },
+    { "id": "02-architecture", "title": "Architecture", "icon": "🏗️" },
+    { "id": "03-guides", "title": "Guides", "icon": "🧭" },
+    { "id": "04-decisions", "title": "Decisions (ADR)", "icon": "⚖️" },
+    { "id": "05-reference", "title": "Reference", "icon": "📖" }
+  ]
+}
