@@ -1,6 +1,9 @@
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use regex::Regex;
@@ -64,6 +67,61 @@ fn git_raw_cmd() -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "never");
     cmd
+}
+
+const GIT_TIMEOUT: Duration = Duration::from_secs(120);
+
+fn output_with_timeout(mut command: Command, label: &str) -> Result<Output, String> {
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("Impossible de lancer {label}: {e}"))?;
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("Flux stdout indisponible pour {label}"))?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| format!("Flux stderr indisponible pour {label}"))?;
+    let stdout_reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout.read_to_end(&mut bytes).map(|_| bytes)
+    });
+    let stderr_reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stderr.read_to_end(&mut bytes).map(|_| bytes)
+    });
+
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|e| format!("Impossible d'attendre {label}: {e}"))?
+        {
+            break status;
+        }
+        if started.elapsed() >= GIT_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("Délai dépassé pour {label}"));
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    let _ = child.wait();
+    let stdout = stdout_reader
+        .join()
+        .map_err(|_| format!("Lecture stdout interrompue pour {label}"))?
+        .map_err(|e| format!("Lecture stdout impossible pour {label}: {e}"))?;
+    let stderr = stderr_reader
+        .join()
+        .map_err(|_| format!("Lecture stderr interrompue pour {label}"))?
+        .map_err(|e| format!("Lecture stderr impossible pour {label}: {e}"))?;
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
 pub fn redact_secrets(input: &str) -> String {
@@ -147,10 +205,9 @@ pub fn gitnook_auth_args(remote_url: &str, cfg: &GitNookConfig) -> Vec<String> {
 }
 
 fn run_git_args(repo_path: &Path, args: &[String]) -> Result<String, String> {
-    let output = git_cmd(repo_path)
-        .args(args)
-        .output()
-        .map_err(|e| format!("Impossible de lancer git: {e}"))?;
+    let mut command = git_cmd(repo_path);
+    command.args(args);
+    let output = output_with_timeout(command, "git")?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -564,6 +621,14 @@ pub fn push_repo(
     })
 }
 
+fn cleanup_failed_clone(dest: &Path) -> Result<(), String> {
+    if !dest.exists() {
+        return Ok(());
+    }
+    fs::remove_dir_all(dest)
+        .map_err(|e| format!("Nettoyage du clonage impossible: {e}"))
+}
+
 pub fn clone_repo(
     url: &str,
     target_parent_dir: &Path,
@@ -595,14 +660,25 @@ pub fn clone_repo(
         dest.to_string_lossy().to_string(),
     ]);
 
-    let output = git_raw_cmd()
-        .args(&args)
-        .output()
-        .map_err(|e| format!("Impossible de lancer git clone: {e}"))?;
+    let mut command = git_raw_cmd();
+    command.args(&args);
+    let output = match output_with_timeout(command, "git clone") {
+        Ok(output) => output,
+        Err(error) => {
+            if let Err(cleanup_error) = cleanup_failed_clone(&dest) {
+                return Err(format!("{error}; {cleanup_error}"));
+            }
+            return Err(error);
+        }
+    };
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(redact_secrets(stderr.trim()));
+        let error = redact_secrets(stderr.trim());
+        if let Err(cleanup_error) = cleanup_failed_clone(&dest) {
+            return Err(format!("{error}; {cleanup_error}"));
+        }
+        return Err(error);
     }
 
     Ok(dest)

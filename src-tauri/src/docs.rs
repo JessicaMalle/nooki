@@ -5,9 +5,10 @@ use std::time::UNIX_EPOCH;
 
 use base64::Engine;
 use chrono::Utc;
+use uuid::Uuid;
 use walkdir::WalkDir;
 
-use crate::fsutil::write_atomic;
+use crate::fsutil::{write_atomic, write_new};
 use crate::models::{
     default_assets_dir, default_docs_dir, default_root_files, DocNookManifest, DocPageContent,
     DocPageMeta, DocTreeNode, ManifestSection, RepoEntry, RepoSummary, RepoWorkspaceData,
@@ -235,23 +236,146 @@ pub fn humanize_filename(stem: &str) -> String {
     }
 }
 
+fn split_frontmatter(raw: &str) -> Option<(String, String)> {
+    let normalized = raw.replace("\r\n", "\n");
+    let content = normalized.strip_prefix('\u{feff}').unwrap_or(&normalized);
+    let rest = content.strip_prefix("---\n")?;
+    let mut offset = 0;
+    for segment in rest.split_inclusive('\n') {
+        let line = segment.strip_suffix('\n').unwrap_or(segment);
+        if line.trim_end() == "---" {
+            let frontmatter = rest[..offset].to_string();
+            let body = rest[offset + segment.len()..]
+                .trim_start_matches('\n')
+                .to_string();
+            return Some((frontmatter, body));
+        }
+        offset += segment.len();
+    }
+    None
+}
+
+fn parse_yaml_scalar(raw: &str) -> String {
+    let input = raw.trim();
+    if let Some(inner) = input.strip_prefix('"') {
+        let chars: Vec<char> = inner.chars().collect();
+        let mut output = String::new();
+        let mut index = 0;
+        while index < chars.len() {
+            match chars[index] {
+                '"' => break,
+                '\\' if index + 1 < chars.len() => {
+                    index += 1;
+                    match chars[index] {
+                        'n' => output.push('\n'),
+                        'r' => output.push('\r'),
+                        't' => output.push('\t'),
+                        '\\' => output.push('\\'),
+                        '"' => output.push('"'),
+                        'u' if index + 4 < chars.len() => {
+                            let hex: String = chars[index + 1..=index + 4].iter().collect();
+                            if let Ok(code) = u32::from_str_radix(&hex, 16) {
+                                if let Some(decoded) = char::from_u32(code) {
+                                    output.push(decoded);
+                                }
+                            }
+                            index += 4;
+                        }
+                        other => output.push(other),
+                    }
+                }
+                other => output.push(other),
+            }
+            index += 1;
+        }
+        return output;
+    }
+    if let Some(inner) = input.strip_prefix('\'') {
+        let chars: Vec<char> = inner.chars().collect();
+        let mut output = String::new();
+        let mut index = 0;
+        while index < chars.len() {
+            if chars[index] == '\'' {
+                if index + 1 < chars.len() && chars[index + 1] == '\'' {
+                    output.push('\'');
+                    index += 2;
+                    continue;
+                }
+                break;
+            }
+            output.push(chars[index]);
+            index += 1;
+        }
+        return output;
+    }
+
+    let mut end = input.len();
+    for (index, character) in input.char_indices() {
+        let preceded_by_space = input[..index]
+            .chars()
+            .last()
+            .map(|previous| previous.is_whitespace())
+            .unwrap_or(false);
+        if character == '#' && (index == 0 || preceded_by_space) {
+            end = index;
+            break;
+        }
+    }
+    input[..end].trim().to_string()
+}
+
+fn parse_yaml_list(raw: &str) -> Vec<String> {
+    let inner = raw.trim();
+    let inner = inner
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(inner);
+    let mut parts = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for character in inner.chars() {
+        if escaped {
+            current.push(character);
+            escaped = false;
+            continue;
+        }
+        if character == '\\' && quote == Some('"') {
+            current.push(character);
+            escaped = true;
+            continue;
+        }
+        if let Some(active_quote) = quote {
+            current.push(character);
+            if character == active_quote {
+                quote = None;
+            }
+            continue;
+        }
+        match character {
+            '"' | '\'' => {
+                quote = Some(character);
+                current.push(character);
+            }
+            ',' => {
+                parts.push(current.trim().to_string());
+                current.clear();
+            }
+            _ => current.push(character),
+        }
+    }
+    parts.push(current.trim().to_string());
+    parts
+        .into_iter()
+        .map(|part| parse_yaml_scalar(&part))
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
 pub fn parse_frontmatter(raw: &str) -> (Option<DocPageMeta>, String) {
     let normalized = raw.replace("\r\n", "\n");
     let content = normalized.strip_prefix('\u{feff}').unwrap_or(&normalized);
-
-    if !content.starts_with("---\n") {
-        return (None, content.to_string());
-    }
-    let rest = &content[4..];
-    let (fm_block, body) = if let Some(idx) = rest.find("\n---\n") {
-        (&rest[..idx], rest[idx + 5..].trim_start_matches('\n').to_string())
-    } else if let Some(idx) = rest.find("\n---") {
-        if idx + 4 == rest.len() {
-            (&rest[..idx], String::new())
-        } else {
-            return (None, content.to_string());
-        }
-    } else {
+    let Some((fm_block, body)) = split_frontmatter(content) else {
         return (None, content.to_string());
     };
 
@@ -267,44 +391,43 @@ pub fn parse_frontmatter(raw: &str) -> (Option<DocPageMeta>, String) {
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        if in_tags && trimmed.starts_with("- ") {
-            let tag = trimmed[2..].trim().trim_matches(|c| c == '"' || c == '\'').to_string();
-            if !tag.is_empty() {
-                tags.push(tag);
+        if in_tags {
+            if let Some(item) = trimmed.strip_prefix("- ") {
+                let tag = parse_yaml_scalar(item);
+                if !tag.is_empty() {
+                    tags.push(tag);
+                }
+                continue;
             }
-            continue;
+            in_tags = false;
         }
-        in_tags = false;
 
-        if let Some((k, v)) = trimmed.split_once(':') {
-            let key = k.trim();
-            let val = v.trim().trim_matches(|c| c == '"' || c == '\'');
+        if let Some((key, value)) = trimmed.split_once(':') {
+            let key = key.trim();
+            let value = value.trim();
             match key {
-                "title" => title = val.to_string(),
+                "title" => title = parse_yaml_scalar(value),
                 "icon" => {
-                    if !val.is_empty() {
-                        icon = val.to_string();
+                    let parsed = parse_yaml_scalar(value);
+                    if !parsed.is_empty() {
+                        icon = parsed;
                     }
                 }
                 "status" => {
-                    if matches!(val, "draft" | "review" | "done") {
-                        status = val.to_string();
+                    let parsed = parse_yaml_scalar(value);
+                    if matches!(parsed.as_str(), "draft" | "review" | "done") {
+                        status = parsed;
                     }
                 }
                 "order" => {
-                    if let Ok(n) = val.parse::<i32>() {
-                        order = n;
+                    if let Ok(parsed) = parse_yaml_scalar(value).parse::<i32>() {
+                        order = parsed;
                     }
                 }
                 "tags" => {
-                    if val.starts_with('[') && val.ends_with(']') {
-                        for item in val[1..val.len() - 1].split(',') {
-                            let t = item.trim().trim_matches(|c| c == '"' || c == '\'');
-                            if !t.is_empty() {
-                                tags.push(t.to_string());
-                            }
-                        }
-                    } else if val.is_empty() {
+                    if value.starts_with('[') && value.ends_with(']') {
+                        tags = parse_yaml_list(value);
+                    } else if value.is_empty() || value.starts_with('#') {
                         in_tags = true;
                     }
                 }
@@ -325,12 +448,29 @@ pub fn parse_frontmatter(raw: &str) -> (Option<DocPageMeta>, String) {
     )
 }
 
-pub fn serialize_frontmatter(meta: &DocPageMeta, body: &str) -> String {
-    let mut lines = Vec::new();
-    lines.push("---".to_string());
+fn yaml_scalar(value: &str) -> String {
+    let mut escaped = String::new();
+    for character in value.chars() {
+        match character {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            character if character.is_control() => {
+                escaped.push_str(&format!("\\u{:04X}", character as u32));
+            }
+            character => escaped.push(character),
+        }
+    }
+    format!("\"{escaped}\"")
+}
+
+fn frontmatter_lines(meta: &DocPageMeta) -> Vec<String> {
+    let mut lines = vec!["---".to_string()];
     lines.push(format!("title: {}", yaml_scalar(&meta.title)));
     if !meta.icon.trim().is_empty() {
-        lines.push(format!("icon: {}", meta.icon.trim()));
+        lines.push(format!("icon: {}", yaml_scalar(meta.icon.trim())));
     }
     let status = match meta.status.as_str() {
         "draft" | "review" | "done" => meta.status.as_str(),
@@ -338,17 +478,23 @@ pub fn serialize_frontmatter(meta: &DocPageMeta, body: &str) -> String {
     };
     lines.push(format!("status: {status}"));
     lines.push(format!("order: {}", meta.order));
-    if !meta.tags.is_empty() {
+    let tags: Vec<&str> = meta
+        .tags
+        .iter()
+        .map(|tag| tag.trim())
+        .filter(|tag| !tag.is_empty())
+        .collect();
+    if !tags.is_empty() {
         lines.push("tags:".to_string());
-        for tag in &meta.tags {
-            let cleaned = tag.trim();
-            if !cleaned.is_empty() {
-                lines.push(format!("  - {}", yaml_scalar(cleaned)));
-            }
+        for tag in tags {
+            lines.push(format!("  - {}", yaml_scalar(tag)));
         }
     }
     lines.push("---".to_string());
+    lines
+}
 
+fn serialize_frontmatter_lines(lines: &[String], body: &str) -> String {
     let clean_body = body.trim_start_matches('\n');
     if clean_body.is_empty() {
         format!("{}\n", lines.join("\n"))
@@ -359,12 +505,56 @@ pub fn serialize_frontmatter(meta: &DocPageMeta, body: &str) -> String {
     }
 }
 
-fn yaml_scalar(val: &str) -> String {
-    if val.contains(':') || val.contains('#') || val.contains('"') || val.starts_with('[') || val.starts_with('{') {
-        format!("\"{}\"", val.replace('\\', "\\\\").replace('"', "\\\""))
-    } else {
-        val.to_string()
+pub fn serialize_frontmatter(meta: &DocPageMeta, body: &str) -> String {
+    serialize_frontmatter_lines(&frontmatter_lines(meta), body)
+}
+
+fn merge_frontmatter(existing: &str, meta: &DocPageMeta, body: &str) -> String {
+    let Some((existing_block, _)) = split_frontmatter(existing) else {
+        return serialize_frontmatter(meta, body);
+    };
+    let generated = frontmatter_lines(meta);
+    let known_lines = &generated[1..generated.len() - 1];
+    let mut merged = Vec::new();
+    let mut inserted = false;
+    let mut skip_indented_value = false;
+
+    for line in existing_block.lines() {
+        let top_level = !line.starts_with(' ') && !line.starts_with('\t');
+        let key = if top_level {
+            line.split_once(':').map(|(key, _)| key.trim())
+        } else {
+            None
+        };
+        if let Some(key) = key {
+            if matches!(key, "title" | "icon" | "status" | "order" | "tags") {
+                if !inserted {
+                    merged.extend(known_lines.iter().cloned());
+                    inserted = true;
+                }
+                skip_indented_value = true;
+                continue;
+            }
+        }
+        if top_level {
+            skip_indented_value = false;
+        }
+        if skip_indented_value && !top_level {
+            if line.trim().is_empty() || line.trim_start().starts_with('#') {
+                merged.push(line.to_string());
+            }
+            continue;
+        }
+        merged.push(line.to_string());
     }
+    if !inserted {
+        merged.extend(known_lines.iter().cloned());
+    }
+
+    let mut lines = vec!["---".to_string()];
+    lines.extend(merged);
+    lines.push("---".to_string());
+    serialize_frontmatter_lines(&lines, body)
 }
 
 fn extract_first_h1(body: &str) -> Option<String> {
@@ -758,6 +948,7 @@ pub fn save_doc_page(
         fs::create_dir_all(parent).map_err(|e| format!("Création dossier impossible: {e}"))?;
     }
     let root_file = is_root_doc_file(rel_path, manifest.as_ref());
+    let existing = fs::read_to_string(&full).ok();
 
     let content = if root_file {
         // Never inject YAML frontmatter into root files (README.md, CHANGELOG.md, SECURITY.md)
@@ -768,7 +959,11 @@ pub fn save_doc_page(
             format!("{normalized}\n")
         }
     } else if let Some(meta) = frontmatter {
-        serialize_frontmatter(meta, body)
+        if let Some(existing_raw) = existing.as_deref() {
+            merge_frontmatter(existing_raw, meta, body)
+        } else {
+            serialize_frontmatter(meta, body)
+        }
     } else {
         let normalized = body.replace("\r\n", "\n");
         if normalized.ends_with('\n') || normalized.is_empty() {
@@ -782,13 +977,12 @@ pub fn save_doc_page(
     Ok(Utc::now().timestamp())
 }
 
-pub fn create_doc_page(
+fn prepare_doc_page(
     repo_root: &Path,
     parent_dir: &str,
     title: &str,
-    icon: &str,
     as_folder_index: bool,
-) -> Result<String, String> {
+) -> Result<(String, PathBuf), String> {
     let slug = slugify(title);
     let clean_parent = parent_dir.trim().trim_matches('/').replace('\\', "/");
     let base_dir = if clean_parent.is_empty() {
@@ -806,17 +1000,18 @@ pub fn create_doc_page(
     } else {
         format!("{base_dir}/{slug}.md")
     };
-
     let full = resolve_safe_path(repo_root, &rel_path)?;
     if full.exists() {
         return Err(format!("Une page existe déjà à cet emplacement: {rel_path}"));
     }
-
     if let Some(parent) = full.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Création dossier impossible: {e}"))?;
     }
+    Ok((rel_path, full))
+}
 
-    let meta = DocPageMeta {
+fn new_page_meta(title: &str, icon: &str, order: i32) -> DocPageMeta {
+    DocPageMeta {
         title: title.trim().to_string(),
         icon: if icon.trim().is_empty() {
             "📄".to_string()
@@ -824,12 +1019,40 @@ pub fn create_doc_page(
             icon.trim().to_string()
         },
         status: "draft".to_string(),
-        order: 50,
+        order,
         tags: Vec::new(),
-    };
+    }
+}
 
+pub fn create_doc_page(
+    repo_root: &Path,
+    parent_dir: &str,
+    title: &str,
+    icon: &str,
+    as_folder_index: bool,
+) -> Result<String, String> {
+    let (rel_path, full) = prepare_doc_page(repo_root, parent_dir, title, as_folder_index)?;
+    let meta = new_page_meta(title, icon, 50);
     let content = serialize_frontmatter(&meta, "");
-    write_atomic(&full, content.as_bytes(), None)
+    write_new(&full, content.as_bytes())
+        .map_err(|e| format!("Impossible de créer la page: {e}"))?;
+    Ok(rel_path)
+}
+
+pub fn create_doc_page_with_content(
+    repo_root: &Path,
+    parent_dir: &str,
+    title: &str,
+    icon: &str,
+    body: &str,
+    frontmatter: Option<&DocPageMeta>,
+) -> Result<String, String> {
+    let (rel_path, full) = prepare_doc_page(repo_root, parent_dir, title, false)?;
+    let meta = frontmatter
+        .cloned()
+        .unwrap_or_else(|| new_page_meta(title, icon, 20));
+    let content = serialize_frontmatter(&meta, body);
+    write_new(&full, content.as_bytes())
         .map_err(|e| format!("Impossible de créer la page: {e}"))?;
     Ok(rel_path)
 }
@@ -879,9 +1102,9 @@ pub fn save_doc_asset(
         .unwrap_or_else(|| "image".to_string());
 
     let ts = Utc::now().format("%Y%m%d-%H%M%S");
-    let unique_name = format!("{ts}-{stem}.{ext}");
+    let unique_name = format!("{ts}-{stem}-{}.{ext}", Uuid::new_v4().simple());
     let target = assets_dir.join(&unique_name);
-    write_atomic(&target, &raw_bytes, None).map_err(|e| format!("Écriture image impossible: {e}"))?;
+    write_new(&target, &raw_bytes).map_err(|e| format!("Écriture image impossible: {e}"))?;
 
     let asset_rel = format!("{assets_dir_rel}/{unique_name}");
     Ok(compute_relative_path(page_rel_path, &asset_rel))
@@ -1147,6 +1370,98 @@ mod tests {
         assert_eq!(parsed.order, 2);
         assert_eq!(parsed.tags, vec!["rust", "tauri"]);
         assert!(body.starts_with("## Hello"));
+    }
+
+    #[test]
+    fn yaml_values_roundtrip_without_injection() {
+        let meta = DocPageMeta {
+            title: "Line 1\nLine 2: \"quoted\" \\ path".to_string(),
+            icon: "📄".to_string(),
+            status: "draft".to_string(),
+            order: 7,
+            tags: vec!["a,b".to_string(), "quote\"".to_string(), "line\nbreak".to_string()],
+        };
+        let serialized = serialize_frontmatter(&meta, "Body");
+        let (parsed, body) = parse_frontmatter(&serialized);
+        let parsed = parsed.expect("frontmatter should parse");
+        assert_eq!(parsed.title, meta.title);
+        assert_eq!(parsed.tags, meta.tags);
+        assert_eq!(parsed.order, 7);
+        assert_eq!(body.trim(), "Body");
+        assert!(!serialized.contains("\ninjected:"));
+    }
+
+    #[test]
+    fn saving_metadata_preserves_unknown_yaml() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        let path = dir.path().join("docs/page.md");
+        fs::write(
+            &path,
+            "---\n# keep this comment\ncustom_key: keep\ntitle: old\ntags:\n  - old\n---\nold body\n",
+        )
+        .unwrap();
+        let meta = DocPageMeta {
+            title: "New title".to_string(),
+            icon: "📄".to_string(),
+            status: "review".to_string(),
+            order: 3,
+            tags: vec!["new".to_string()],
+        };
+        save_doc_page(dir.path(), "docs/page.md", "new body", Some(&meta)).unwrap();
+        let raw = fs::read_to_string(path).unwrap();
+        assert!(raw.contains("# keep this comment"));
+        assert!(raw.contains("custom_key: keep"));
+        let (parsed, body) = parse_frontmatter(&raw);
+        assert_eq!(parsed.expect("frontmatter should parse").title, "New title");
+        assert_eq!(body.trim(), "new body");
+    }
+
+    #[test]
+    fn creates_complete_pages_without_overwriting() {
+        let dir = tempdir().unwrap();
+        let meta = DocPageMeta {
+            title: "Generated".to_string(),
+            icon: "📄".to_string(),
+            status: "draft".to_string(),
+            order: 20,
+            tags: vec!["ai".to_string()],
+        };
+        let rel_path = create_doc_page_with_content(
+            dir.path(),
+            "docs",
+            "Generated",
+            "📄",
+            "# Generated body",
+            Some(&meta),
+        )
+        .unwrap();
+        let path = dir.path().join(&rel_path);
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(raw.contains("# Generated body"));
+        assert!(create_doc_page_with_content(
+            dir.path(),
+            "docs",
+            "Generated",
+            "📄",
+            "replacement",
+            Some(&meta),
+        )
+        .is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), raw);
+    }
+
+    #[test]
+    fn asset_uploads_do_not_collide() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        let first = save_doc_asset(dir.path(), "docs/page.md", "photo.png", "Zmlyc3Q=").unwrap();
+        let second = save_doc_asset(dir.path(), "docs/page.md", "photo.png", "c2Vjb25k").unwrap();
+        assert_ne!(first, second);
+        let assets = fs::read_dir(dir.path().join("docs/assets"))
+            .unwrap()
+            .count();
+        assert_eq!(assets, 2);
     }
 
     #[test]

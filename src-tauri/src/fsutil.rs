@@ -51,6 +51,27 @@ pub fn write_atomic(path: &Path, contents: &[u8], unix_mode: Option<u32>) -> Res
     result
 }
 
+/// Creates a new file without ever replacing an existing destination.
+pub fn write_new(path: &Path, contents: &[u8]) -> Result<(), String> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("Impossible de créer le fichier: {e}"))?;
+    let result = file
+        .write_all(contents)
+        .map_err(|e| format!("Impossible d'écrire le fichier: {e}"))
+        .and_then(|_| {
+            file.sync_all()
+                .map_err(|e| format!("Impossible de synchroniser le fichier: {e}"))
+        });
+    drop(file);
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,5 +85,14 @@ mod tests {
         write_atomic(&path, b"new\n", None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "new\n");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn new_files_never_overwrite_existing_content() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("asset.png");
+        write_new(&path, b"first").unwrap();
+        assert!(write_new(&path, b"second").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"first");
     }
 }

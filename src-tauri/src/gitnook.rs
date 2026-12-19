@@ -1,5 +1,14 @@
+use std::time::Duration;
+
 use crate::git::redact_secrets;
 use crate::models::{GitNookConfig, GitNookConnectionInfo, RemoteRepoItem};
+
+fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| format!("Impossible de configurer le client GitNook: {e}"))
+}
 
 pub async fn test_connection(url: &str, token: &str) -> Result<GitNookConnectionInfo, String> {
     let base = url.trim().trim_end_matches('/').to_string();
@@ -8,7 +17,7 @@ pub async fn test_connection(url: &str, token: &str) -> Result<GitNookConnection
         return Err("URL du serveur GitNook et token requis".to_string());
     }
 
-    let client = reqwest::Client::new();
+    let client = http_client()?;
     let res = client
         .get(format!("{base}/api/auth/me"))
         .bearer_auth(&tok)
@@ -70,7 +79,7 @@ pub async fn list_repos(cfg: &GitNookConfig) -> Result<Vec<RemoteRepoItem>, Stri
     };
     let ssh_port = if cfg.ssh_port == 0 { 2222 } else { cfg.ssh_port };
 
-    let client = reqwest::Client::new();
+    let client = http_client()?;
     let res = client
         .get(format!("{base}/api/repos"))
         .bearer_auth(&tok)

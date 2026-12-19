@@ -17,7 +17,8 @@ use uuid::Uuid;
 
 use crate::config::{config_guard, find_repo_by_id, load_config, save_config};
 use crate::docs::{
-    build_repo_workspace, count_docs, create_doc_page, delete_doc_page, init_docnook_repo,
+    build_repo_workspace, count_docs, create_doc_page, create_doc_page_with_content, delete_doc_page,
+    init_docnook_repo,
     load_manifest, read_doc_page, save_doc_asset, save_doc_page, scan_parent_folder,
     search_across_repos,
 };
@@ -149,10 +150,8 @@ fn add_local_repo(path: String) -> Result<RepoSummary, String> {
 #[tauri::command]
 fn add_multiple_repos(paths: Vec<String>) -> Result<Vec<RepoSummary>, String> {
     let mut added = Vec::new();
-    for p in paths {
-        if let Ok(sum) = add_local_repo(p) {
-            added.push(sum);
-        }
+    for path in paths {
+        added.push(add_local_repo(path)?);
     }
     Ok(added)
 }
@@ -261,6 +260,27 @@ fn create_page(
 }
 
 #[tauri::command]
+fn create_page_with_content(
+    repo_id: String,
+    parent_dir: String,
+    title: String,
+    icon: String,
+    body: String,
+    frontmatter: Option<DocPageMeta>,
+) -> Result<String, String> {
+    let cfg = load_config()?;
+    let repo = find_repo_by_id(&cfg, &repo_id)?;
+    create_doc_page_with_content(
+        Path::new(&repo.path),
+        &parent_dir,
+        &title,
+        &icon,
+        &body,
+        frontmatter.as_ref(),
+    )
+}
+
+#[tauri::command]
 fn delete_page(repo_id: String, rel_path: String) -> Result<(), String> {
     let cfg = load_config()?;
     let repo = find_repo_by_id(&cfg, &repo_id)?;
@@ -329,7 +349,17 @@ async fn git_clone_and_add(url: String, target_parent_dir: String) -> Result<Rep
     .await
     .map_err(|e| format!("Clonage interrompu: {e}"))??;
 
-    add_local_repo(dest.to_string_lossy().to_string())
+    match add_local_repo(dest.to_string_lossy().to_string()) {
+        Ok(summary) => Ok(summary),
+        Err(error) => {
+            if dest.exists() {
+                if let Err(cleanup_error) = fs::remove_dir_all(&dest) {
+                    return Err(format!("{error}; nettoyage du clonage impossible: {cleanup_error}"));
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 #[tauri::command]
@@ -444,6 +474,7 @@ pub fn run() {
             read_page,
             save_page,
             create_page,
+            create_page_with_content,
             delete_page,
             save_asset,
             search_docs,

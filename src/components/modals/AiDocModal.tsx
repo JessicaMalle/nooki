@@ -148,19 +148,11 @@ export function AiDocModal({
       return;
     }
 
-    // Create new page in target section & write generated Markdown + frontmatter
     setSaving(true);
     setError(null);
     try {
       const title = genTitle.trim() || result.title || 'Documentation';
       const icon = genIcon.trim() || result.icon || '📄';
-      const relPath = await api.createPage({
-        repoId,
-        parentDir: sectionDir,
-        title,
-        icon,
-        asFolderIndex: false,
-      });
       const meta: DocPageMeta = {
         title,
         icon,
@@ -168,16 +160,14 @@ export function AiDocModal({
         order: 20,
         tags: result.tags ?? [],
       };
-      try {
-        await api.savePage(repoId, relPath, result.markdown_body, meta);
-      } catch (saveError) {
-        try {
-          await api.deletePage(repoId, relPath);
-        } catch (cleanupError) {
-          throw new Error(`${String(saveError)}; suppression de la page temporaire impossible: ${String(cleanupError)}`);
-        }
-        throw saveError;
-      }
+      const relPath = await api.createPageWithContent({
+        repoId,
+        parentDir: sectionDir,
+        title,
+        icon,
+        body: result.markdown_body,
+        frontmatter: meta,
+      });
       onCreatedPage(relPath);
       onClose();
     } catch (e) {

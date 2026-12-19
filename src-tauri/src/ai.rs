@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Output, Stdio};
+use std::time::Duration;
 
 use tokio::process::Command;
 use walkdir::WalkDir;
@@ -8,6 +9,23 @@ use walkdir::WalkDir;
 use crate::docs::{load_manifest, parse_frontmatter, read_doc_page};
 use crate::git::{enriched_path, redact_secrets};
 use crate::models::{AiConfig, AiDocResult, AiProvider, CliAvailability};
+
+const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+const CLI_TIMEOUT: Duration = Duration::from_secs(120);
+
+async fn command_output(command: &mut Command, label: &str) -> Result<Output, String> {
+    tokio::time::timeout(CLI_TIMEOUT, command.output())
+        .await
+        .map_err(|_| format!("Délai dépassé pour {label}"))?
+        .map_err(|e| format!("Échec exécution {label}: {e}"))
+}
+
+fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(HTTP_TIMEOUT)
+        .build()
+        .map_err(|e| format!("Impossible de configurer le client HTTP: {e}"))
+}
 
 fn find_binary(name: &str) -> Option<String> {
     let home = std::env::var("HOME").unwrap_or_default();
@@ -90,12 +108,12 @@ pub async fn detect_agy_default_model() -> String {
         return "gemini-4-hydrogen-low".to_string();
     };
     let home = std::env::var("HOME").unwrap_or_default();
-    let out = Command::new(bin)
+    let mut command = Command::new(bin);
+    command
         .arg("models")
         .env("HOME", &home)
-        .env("PATH", enriched_path())
-        .output()
-        .await;
+        .env("PATH", enriched_path());
+    let out = command_output(&mut command, "agy models").await;
 
     if let Ok(output) = out {
         if output.status.success() {
@@ -332,16 +350,22 @@ fn build_generate_page_prompt(
 
 pub fn strip_outer_markdown_fence(raw: &str) -> String {
     let trimmed = raw.trim();
-    if let Some(rest) = trimmed
-        .strip_prefix("```markdown")
-        .or_else(|| trimmed.strip_prefix("```md"))
-        .or_else(|| trimmed.strip_prefix("```"))
-    {
-        if let Some(without_end) = rest.trim_end().strip_suffix("```") {
-            return without_end.trim().to_string();
-        }
+    let mut lines = trimmed.lines();
+    let Some(opening) = lines.next().map(str::trim) else {
+        return String::new();
+    };
+    let Some(language) = opening.strip_prefix("```") else {
+        return trimmed.to_string();
+    };
+    if language.starts_with('`') || language.contains('`') {
+        return trimmed.to_string();
     }
-    trimmed.to_string()
+
+    let content: Vec<&str> = lines.collect();
+    if content.last().map(|line| line.trim()) != Some("```") {
+        return trimmed.to_string();
+    }
+    content[..content.len() - 1].join("\n").trim().to_string()
 }
 
 async fn invoke_agy(prompt: &str, model: &str, repo_path: &Path) -> Result<String, String> {
@@ -349,14 +373,13 @@ async fn invoke_agy(prompt: &str, model: &str, repo_path: &Path) -> Result<Strin
         .ok_or_else(|| "CLI `agy` introuvable dans ~/.local/bin ou PATH".to_string())?;
     let home = std::env::var("HOME").unwrap_or_default();
 
-    let output = Command::new(bin)
+    let mut command = Command::new(bin);
+    command
         .current_dir(repo_path)
         .args(["--model", model, "-p", prompt])
         .env("HOME", home)
-        .env("PATH", enriched_path())
-        .output()
-        .await
-        .map_err(|e| format!("Échec exécution agy: {e}"))?;
+        .env("PATH", enriched_path());
+    let output = command_output(&mut command, "agy").await?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -376,14 +399,13 @@ async fn invoke_claude(prompt: &str, model: &str, repo_path: &Path) -> Result<St
         .ok_or_else(|| "CLI `claude` introuvable dans ~/.local/bin ou PATH".to_string())?;
     let home = std::env::var("HOME").unwrap_or_default();
 
-    let output = Command::new(bin)
+    let mut command = Command::new(bin);
+    command
         .current_dir(repo_path)
         .args(["--model", model, "-p", prompt])
         .env("HOME", home)
-        .env("PATH", enriched_path())
-        .output()
-        .await
-        .map_err(|e| format!("Échec exécution claude: {e}"))?;
+        .env("PATH", enriched_path());
+    let output = command_output(&mut command, "claude").await?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -411,7 +433,7 @@ async fn invoke_gemini_api(prompt: &str, model: &str, api_key: &str) -> Result<S
         "contents": [{ "parts": [{ "text": prompt }] }],
         "generationConfig": { "temperature": 0.25 }
     });
-    let client = reqwest::Client::new();
+    let client = http_client()?;
     let res = client
         .post(&url)
         .json(&body)
@@ -442,7 +464,7 @@ async fn invoke_anthropic_api(prompt: &str, model: &str, api_key: &str) -> Resul
         "temperature": 0.25,
         "messages": [{ "role": "user", "content": prompt }]
     });
-    let client = reqwest::Client::new();
+    let client = http_client()?;
     let res = client
         .post("https://api.anthropic.com/v1/messages")
         .header("x-api-key", api_key.trim())
@@ -474,7 +496,7 @@ async fn invoke_openai_api(prompt: &str, model: &str, api_key: &str) -> Result<S
         "temperature": 0.25,
         "messages": [{ "role": "user", "content": prompt }]
     });
-    let client = reqwest::Client::new();
+    let client = http_client()?;
     let res = client
         .post("https://api.openai.com/v1/chat/completions")
         .bearer_auth(api_key.trim())
@@ -533,10 +555,7 @@ async fn invoke_vibe(
         }
     }
 
-    let output = cmd
-        .output()
-        .await
-        .map_err(|e| format!("Échec exécution vibe: {e}"))?;
+    let output = command_output(&mut cmd, "vibe").await?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -560,7 +579,7 @@ async fn invoke_mistral_api(prompt: &str, model: &str, api_key: &str) -> Result<
         "temperature": 0.25,
         "messages": [{ "role": "user", "content": prompt }]
     });
-    let client = reqwest::Client::new();
+    let client = http_client()?;
     let res = client
         .post("https://api.mistral.ai/v1/chat/completions")
         .bearer_auth(api_key.trim())
@@ -718,7 +737,19 @@ mod tests {
     fn strips_outer_markdown_code_fence() {
         let fenced = "```markdown\n## Title\n\nHello\n```";
         assert_eq!(strip_outer_markdown_fence(fenced), "## Title\n\nHello");
+        assert_eq!(
+            strip_outer_markdown_fence("```typescript\nconst x = 1;\n```"),
+            "const x = 1;"
+        );
+        assert_eq!(
+            strip_outer_markdown_fence("``` md\n# Title\n```"),
+            "# Title"
+        );
         assert_eq!(strip_outer_markdown_fence("## Plain"), "## Plain");
+        assert_eq!(
+            strip_outer_markdown_fence("```markdown\n# Title"),
+            "```markdown\n# Title"
+        );
     }
 
     #[test]

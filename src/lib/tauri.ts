@@ -49,6 +49,14 @@ export const api = {
     icon: string;
     asFolderIndex: boolean;
   }) => invoke<string>('create_page', params),
+  createPageWithContent: (params: {
+    repoId: string;
+    parentDir: string;
+    title: string;
+    icon: string;
+    body: string;
+    frontmatter: DocPageMeta | null;
+  }) => invoke<string>('create_page_with_content', params),
   deletePage: (repoId: string, relPath: string) =>
     invoke<void>('delete_page', { repoId, relPath }),
   saveAsset: (repoId: string, pageRelPath: string, filename: string, base64Data: string) =>
