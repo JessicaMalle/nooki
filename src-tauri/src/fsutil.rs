@@ -51,25 +51,35 @@ pub fn write_atomic(path: &Path, contents: &[u8], unix_mode: Option<u32>) -> Res
     result
 }
 
+/// Creates a complete new file without replacing an existing destination.
+pub fn write_new_atomic(
+    path: &Path,
+    contents: &[u8],
+    unix_mode: Option<u32>,
+) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("Chemin sans dossier parent: {}", path.display()))?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| format!("Nom de fichier invalide: {}", path.display()))?;
+    let temp_path = parent.join(format!(".{file_name}.{}.tmp", Uuid::new_v4()));
+
+    write_atomic(&temp_path, contents, unix_mode)?;
+    if let Err(error) = fs::hard_link(&temp_path, path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!(
+            "Impossible de créer le fichier sans écrasement: {error}"
+        ));
+    }
+    fs::remove_file(&temp_path)
+        .map_err(|e| format!("Impossible de nettoyer le fichier temporaire: {e}"))
+}
+
 /// Creates a new file without ever replacing an existing destination.
 pub fn write_new(path: &Path, contents: &[u8]) -> Result<(), String> {
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| format!("Impossible de créer le fichier: {e}"))?;
-    let result = file
-        .write_all(contents)
-        .map_err(|e| format!("Impossible d'écrire le fichier: {e}"))
-        .and_then(|_| {
-            file.sync_all()
-                .map_err(|e| format!("Impossible de synchroniser le fichier: {e}"))
-        });
-    drop(file);
-    if result.is_err() {
-        let _ = fs::remove_file(path);
-    }
-    result
+    write_new_atomic(path, contents, None)
 }
 
 #[cfg(test)]
@@ -94,5 +104,6 @@ mod tests {
         write_new(&path, b"first").unwrap();
         assert!(write_new(&path, b"second").is_err());
         assert_eq!(fs::read(&path).unwrap(), b"first");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }
