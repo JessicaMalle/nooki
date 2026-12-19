@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -52,6 +52,9 @@ export function AiDocModal({
   const [genIcon, setGenIcon] = useState('📄');
   const [error, setError] = useState<string | null>(null);
   const [copiedRules, setCopiedRules] = useState(false);
+  const agentRequestRef = useRef(0);
+  const availableDirsRef = useRef(availableDirs);
+  availableDirsRef.current = availableDirs;
 
   const handleCopyRules = async () => {
     try {
@@ -65,13 +68,35 @@ export function AiDocModal({
 
   useEffect(() => {
     if (open) {
+      agentRequestRef.current += 1;
+      setRunning(false);
       setTab(activeRelPath ? 'edit' : 'generate');
       setInstruction('');
-      setSectionDir(availableDirs[0]?.path || 'docs');
+      setSectionDir(availableDirsRef.current[0]?.path || 'docs');
       setResult(null);
       setError(null);
+    } else {
+      agentRequestRef.current += 1;
+      setRunning(false);
     }
-  }, [open, activeRelPath, availableDirs]);
+  }, [open, activeRelPath]);
+
+  useEffect(() => {
+    if (!open) return;
+    setSectionDir((current) =>
+      availableDirs.some((dir) => dir.path === current)
+        ? current
+        : availableDirs[0]?.path || 'docs'
+    );
+  }, [availableDirs, open]);
+
+  const selectTab = (next: 'edit' | 'generate') => {
+    agentRequestRef.current += 1;
+    setRunning(false);
+    setTab(next);
+    setResult(null);
+    setError(null);
+  };
 
   const diffLines = useMemo(() => {
     if (!result || tab !== 'edit') return [];
@@ -83,6 +108,7 @@ export function AiDocModal({
     if (!promptToRun) return;
     if (tab === 'edit' && !activeRelPath) return;
 
+    const requestId = ++agentRequestRef.current;
     setRunning(true);
     setError(null);
     setResult(null);
@@ -94,6 +120,7 @@ export function AiDocModal({
           currentBody,
           instruction: promptToRun,
         });
+        if (requestId !== agentRequestRef.current) return;
         setResult(res);
       } else {
         const res = await api.aiGenerateDocPage({
@@ -101,14 +128,15 @@ export function AiDocModal({
           sectionDir,
           instruction: promptToRun,
         });
+        if (requestId !== agentRequestRef.current) return;
         setResult(res);
         setGenTitle(res.title || 'Documentation');
         setGenIcon(res.icon || '📄');
       }
     } catch (e) {
-      setError(String(e));
+      if (requestId === agentRequestRef.current) setError(String(e));
     } finally {
-      setRunning(false);
+      if (requestId === agentRequestRef.current) setRunning(false);
     }
   };
 
@@ -140,7 +168,16 @@ export function AiDocModal({
         order: 20,
         tags: result.tags ?? [],
       };
-      await api.savePage(repoId, relPath, result.markdown_body, meta);
+      try {
+        await api.savePage(repoId, relPath, result.markdown_body, meta);
+      } catch (saveError) {
+        try {
+          await api.deletePage(repoId, relPath);
+        } catch (cleanupError) {
+          throw new Error(`${String(saveError)}; suppression de la page temporaire impossible: ${String(cleanupError)}`);
+        }
+        throw saveError;
+      }
       onCreatedPage(relPath);
       onClose();
     } catch (e) {
@@ -172,11 +209,7 @@ export function AiDocModal({
           <div className="flex gap-1 p-1 rounded-xl bg-[var(--bg-elevated)] flex-1">
             <button
               type="button"
-              onClick={() => {
-                setTab('edit');
-                setResult(null);
-                setError(null);
-              }}
+              onClick={() => selectTab('edit')}
               className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 tab === 'edit'
                   ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
@@ -193,11 +226,7 @@ export function AiDocModal({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setTab('generate');
-                setResult(null);
-                setError(null);
-              }}
+              onClick={() => selectTab('generate')}
               className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 tab === 'generate'
                   ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'

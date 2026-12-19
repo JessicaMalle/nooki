@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, Search } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
@@ -17,6 +17,7 @@ export function GlobalSearchModal({ open, onClose, onSelectHit }: GlobalSearchMo
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [searching, setSearching] = useState(false);
+  const searchRequestRef = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -26,30 +27,45 @@ export function GlobalSearchModal({ open, onClose, onSelectHit }: GlobalSearchMo
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setHits([]);
+    if (!open) {
+      searchRequestRef.current += 1;
+      setSearching(false);
       return;
     }
+    const trimmed = query.trim();
+    if (!trimmed) {
+      searchRequestRef.current += 1;
+      setHits([]);
+      setSearching(false);
+      return;
+    }
+    const requestId = ++searchRequestRef.current;
     const timer = window.setTimeout(() => {
       setSearching(true);
       api
         .searchDocs(trimmed, 30)
         .then((res) => {
+          if (requestId !== searchRequestRef.current) return;
           setHits(res);
           setActiveIdx(0);
         })
-        .catch(() => setHits([]))
-        .finally(() => setSearching(false));
+        .catch(() => {
+          if (requestId === searchRequestRef.current) setHits([]);
+        })
+        .finally(() => {
+          if (requestId === searchRequestRef.current) setSearching(false);
+        });
     }, 140);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (requestId === searchRequestRef.current) searchRequestRef.current += 1;
+    };
   }, [open, query]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIdx((i) => Math.min(hits.length - 1, i + 1));
+      setActiveIdx((i) => Math.max(0, Math.min(hits.length - 1, i + 1)));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActiveIdx((i) => Math.max(0, i - 1));
