@@ -1,4 +1,4 @@
-import type { TocHeading } from '@/editor/markdownBridge';
+import type { TocHeading } from '@/editor/headings';
 import { useI18n } from '@/i18n';
 
 interface TableOfContentsProps {

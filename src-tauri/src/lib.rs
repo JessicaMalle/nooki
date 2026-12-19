@@ -96,9 +96,22 @@ fn update_config(config: AppConfig) -> Result<AppConfig, String> {
 }
 
 #[tauri::command]
-fn list_repos() -> Result<Vec<RepoSummary>, String> {
+async fn list_repos() -> Result<Vec<RepoSummary>, String> {
     let cfg = load_config()?;
-    Ok(cfg.repos.iter().map(build_summary).collect())
+    let repos = cfg.repos.clone();
+    let mut tasks = tokio::task::JoinSet::new();
+    for (index, entry) in repos.into_iter().enumerate() {
+        tasks.spawn_blocking(move || (index, build_summary(&entry)));
+    }
+
+    let mut summaries = Vec::with_capacity(tasks.len());
+    while let Some(result) = tasks.join_next().await {
+        let (index, summary) = result
+            .map_err(|e| format!("Resume de dépôt interrompu: {e}"))?;
+        summaries.push((index, summary));
+    }
+    summaries.sort_by_key(|(index, _)| *index);
+    Ok(summaries.into_iter().map(|(_, summary)| summary).collect())
 }
 
 #[tauri::command]
@@ -165,32 +178,42 @@ fn remove_repo(repo_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn scan_folder(parent_path: String) -> Result<Vec<ScannedRepoCandidate>, String> {
+async fn scan_folder(parent_path: String) -> Result<Vec<ScannedRepoCandidate>, String> {
     let cfg = load_config()?;
     let existing: HashSet<String> = cfg.repos.iter().map(|r| r.path.clone()).collect();
-    scan_parent_folder(Path::new(&parent_path), &existing)
+    tokio::task::spawn_blocking(move || scan_parent_folder(Path::new(&parent_path), &existing))
+        .await
+        .map_err(|e| format!("Scan de dossier interrompu: {e}"))?
 }
 
 #[tauri::command]
-fn open_repo_workspace(
+async fn open_repo_workspace(
     app: AppHandle,
     watcher: State<'_, DocWatcherState>,
     repo_id: String,
 ) -> Result<RepoWorkspaceData, String> {
-    let _guard = config_guard()?;
-    let mut cfg = load_config()?;
-    let idx = cfg
-        .repos
-        .iter()
-        .position(|r| r.id == repo_id)
-        .ok_or_else(|| "Dépôt introuvable".to_string())?;
-    cfg.repos[idx].last_opened_at = Some(Utc::now().timestamp());
-    let entry = cfg.repos[idx].clone();
-    save_config(&cfg)?;
-
-    let summary = build_summary(&entry);
-    let data = build_repo_workspace(&entry, summary)?;
-    watcher.watch_repo(app, entry.id.clone(), Path::new(&entry.path))?;
+    let entry = {
+        let _guard = config_guard()?;
+        let mut cfg = load_config()?;
+        let idx = cfg
+            .repos
+            .iter()
+            .position(|r| r.id == repo_id)
+            .ok_or_else(|| "Dépôt introuvable".to_string())?;
+        cfg.repos[idx].last_opened_at = Some(Utc::now().timestamp());
+        let entry = cfg.repos[idx].clone();
+        save_config(&cfg)?;
+        entry
+    };
+    let watch_id = entry.id.clone();
+    let watch_path = entry.path.clone();
+    let data = tokio::task::spawn_blocking(move || {
+        let summary = build_summary(&entry);
+        build_repo_workspace(&entry, summary)
+    })
+    .await
+    .map_err(|e| format!("Ouverture du workspace interrompue: {e}"))??;
+    watcher.watch_repo(app, watch_id, Path::new(&watch_path))?;
     Ok(data)
 }
 
@@ -300,9 +323,12 @@ fn save_asset(
 }
 
 #[tauri::command]
-fn search_docs(query: String, limit: Option<usize>) -> Result<Vec<SearchHit>, String> {
+async fn search_docs(query: String, limit: Option<usize>) -> Result<Vec<SearchHit>, String> {
     let cfg = load_config()?;
-    Ok(search_across_repos(&cfg.repos, &query, limit.unwrap_or(40)))
+    let repos = cfg.repos.clone();
+    tokio::task::spawn_blocking(move || search_across_repos(&repos, &query, limit.unwrap_or(40)))
+        .await
+        .map_err(|e| format!("Recherche interrompue: {e}"))
 }
 
 #[tauri::command]

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import {
@@ -12,7 +12,6 @@ import {
   Sparkles,
   Unlock,
 } from 'lucide-react';
-import { NotionEditor } from '@/components/editor/NotionEditor';
 import { PageHeader } from '@/components/editor/PageHeader';
 import { TableOfContents } from '@/components/editor/TableOfContents';
 import { CommitSyncModal } from '@/components/git/CommitSyncModal';
@@ -22,7 +21,7 @@ import { AiDocModal } from '@/components/modals/AiDocModal';
 import { InitDocNookModal } from '@/components/modals/InitDocNookModal';
 import { NewPageModal } from '@/components/modals/NewPageModal';
 import { Sidebar } from '@/components/workspace/Sidebar';
-import { extractHeadingsFromMarkdown } from '@/editor/markdownBridge';
+import { extractHeadingsFromMarkdown } from '@/editor/headings';
 import { useI18n } from '@/i18n';
 import { api } from '@/lib/tauri';
 import type {
@@ -33,6 +32,12 @@ import type {
   RepoSummary,
   RepoWorkspaceData,
 } from '@/types';
+
+const NotionEditor = lazy(() =>
+  import('@/components/editor/NotionEditor').then((module) => ({
+    default: module.NotionEditor,
+  }))
+);
 
 interface WorkspaceLayoutProps {
   repos: RepoSummary[];
@@ -684,15 +689,23 @@ export function WorkspaceLayout({
                   onDeletePage={!page.is_root_file ? () => void handleDeletePage() : undefined}
                 />
 
-                <NotionEditor
-                  repoId={activeRepoId}
-                  repoPath={workspace.repo.path}
-                  relPath={activeRelPath}
-                  initialBody={body}
-                  pageKey={`${activeRepoId}:${activeRelPath}:${pageVersion}`}
-                  readOnly={readOnly}
-                  onBodyChange={handleBodyChange}
-                />
+                <Suspense
+                  fallback={
+                    <div className="py-10 text-center text-sm text-[var(--text-muted)]">
+                      {t.common.loading}
+                    </div>
+                  }
+                >
+                  <NotionEditor
+                    repoId={activeRepoId}
+                    repoPath={workspace.repo.path}
+                    relPath={activeRelPath}
+                    initialBody={body}
+                    pageKey={`${activeRepoId}:${activeRelPath}:${pageVersion}`}
+                    readOnly={readOnly}
+                    onBodyChange={handleBodyChange}
+                  />
+                </Suspense>
               </div>
             )}
           </div>

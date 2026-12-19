@@ -171,7 +171,7 @@ fn parse_http_origin(url: &str) -> Option<String> {
     Some(format!("{scheme}{host_port}"))
 }
 
-pub fn gitnook_auth_args(remote_url: &str, cfg: &GitNookConfig) -> Vec<String> {
+pub fn gitnook_auth_env(remote_url: &str, cfg: &GitNookConfig) -> Vec<(String, String)> {
     let tok = cfg.token.trim();
     if tok.is_empty() {
         return Vec::new();
@@ -199,13 +199,24 @@ pub fn gitnook_auth_args(remote_url: &str, cfg: &GitNookConfig) -> Vec<String> {
     };
     let cred = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{tok}"));
     vec![
-        "-c".to_string(),
-        format!("http.extraHeader=Authorization: Basic {cred}"),
+        ("GIT_CONFIG_COUNT".to_string(), "1".to_string()),
+        ("GIT_CONFIG_KEY_0".to_string(), "http.extraHeader".to_string()),
+        (
+            "GIT_CONFIG_VALUE_0".to_string(),
+            format!("Authorization: Basic {cred}"),
+        ),
     ]
 }
 
-fn run_git_args(repo_path: &Path, args: &[String]) -> Result<String, String> {
+fn run_git_args_with_env(
+    repo_path: &Path,
+    args: &[String],
+    env: &[(String, String)],
+) -> Result<String, String> {
     let mut command = git_cmd(repo_path);
+    for (key, value) in env {
+        command.env(key, value);
+    }
     command.args(args);
     let output = output_with_timeout(command, "git")?;
 
@@ -221,6 +232,10 @@ fn run_git_args(repo_path: &Path, args: &[String]) -> Result<String, String> {
         };
         Err(redact_secrets(&msg))
     }
+}
+
+fn run_git_args(repo_path: &Path, args: &[String]) -> Result<String, String> {
+    run_git_args_with_env(repo_path, args, &[])
 }
 
 fn run_git(repo_path: &Path, args: &[&str]) -> Result<String, String> {
@@ -527,16 +542,16 @@ pub fn pull_repo(
         .trim()
         .to_string();
 
-    let mut args = gitnook_auth_args(&remote_url, gitnook);
-    args.extend([
+    let auth_env = gitnook_auth_env(&remote_url, gitnook);
+    let args = vec![
         "pull".to_string(),
         "--rebase".to_string(),
         "--autostash".to_string(),
         target_remote,
         branch,
-    ]);
+    ];
 
-    match run_git_args(repo_path, &args) {
+    match run_git_args_with_env(repo_path, &args, &auth_env) {
         Ok(out) => Ok(SyncResult {
             success: true,
             message: if out.trim().is_empty() {
@@ -597,9 +612,9 @@ pub fn push_repo(
     let mut pushed = Vec::new();
     let mut failures = Vec::new();
     for (name, url) in targets {
-        let mut args = gitnook_auth_args(&url, gitnook);
-        args.extend(["push".to_string(), "-u".to_string(), name.clone(), branch.clone()]);
-        match run_git_args(repo_path, &args) {
+        let auth_env = gitnook_auth_env(&url, gitnook);
+        let args = vec!["push".to_string(), "-u".to_string(), name.clone(), branch.clone()];
+        match run_git_args_with_env(repo_path, &args, &auth_env) {
             Ok(_) => pushed.push(name),
             Err(err) => failures.push(format!("{name}: {err}")),
         }
@@ -653,14 +668,17 @@ pub fn clone_repo(
         return Err(format!("Le dossier {} existe déjà", dest.display()));
     }
 
-    let mut args = gitnook_auth_args(url, gitnook);
-    args.extend([
+    let auth_env = gitnook_auth_env(url, gitnook);
+    let args = vec![
         "clone".to_string(),
         url.trim().to_string(),
         dest.to_string_lossy().to_string(),
-    ]);
+    ];
 
     let mut command = git_raw_cmd();
+    for (key, value) in auth_env {
+        command.env(key, value);
+    }
     command.args(&args);
     let output = match output_with_timeout(command, "git clone") {
         Ok(output) => output,

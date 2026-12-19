@@ -18,6 +18,20 @@ export default defineConfig({
     },
   },
   clearScreen: false,
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('highlight.js') || id.includes('lowlight')) return 'highlight';
+          if (id.includes('@tiptap') || id.includes('prosemirror')) return 'editor-engine';
+          if (id.includes('marked') || id.includes('dompurify')) return 'markdown';
+          if (id.includes('react') || id.includes('scheduler')) return 'react-vendor';
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 1424,
     strictPort: true,

@@ -425,9 +425,8 @@ async fn invoke_gemini_api(prompt: &str, model: &str, api_key: &str) -> Result<S
         return Err("Clé API Gemini manquante dans les réglages".to_string());
     }
     let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-        model,
-        api_key.trim()
+        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+        model
     );
     let body = serde_json::json!({
         "contents": [{ "parts": [{ "text": prompt }] }],
@@ -436,6 +435,7 @@ async fn invoke_gemini_api(prompt: &str, model: &str, api_key: &str) -> Result<S
     let client = http_client()?;
     let res = client
         .post(&url)
+        .header("x-goog-api-key", api_key.trim())
         .json(&body)
         .send()
         .await
