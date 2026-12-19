@@ -128,7 +128,14 @@ export function WorkspaceLayout({
   const mountedRef = useRef(true);
   const activeRepoIdRef = useRef(activeRepoId);
   const activeRelPathRef = useRef(activeRelPath);
+  const pageRef = useRef(page);
+  const bodyRef = useRef(body);
+  const metaRef = useRef(meta);
   const onReposChangedRef = useRef(onReposChanged);
+
+  pageRef.current = page;
+  bodyRef.current = body;
+  metaRef.current = meta;
   const pageRequestRef = useRef(0);
   const workspaceRequestRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
@@ -147,15 +154,21 @@ export function WorkspaceLayout({
   const loadWorkspace = useCallback(
     async (preservePage = true) => {
       const requestId = ++workspaceRequestRef.current;
-      const data = await api.openRepoWorkspace(activeRepoId);
-      if (requestId !== workspaceRequestRef.current || activeRepoIdRef.current !== activeRepoId) {
-        return;
+      try {
+        const data = await api.openRepoWorkspace(activeRepoId);
+        if (requestId !== workspaceRequestRef.current || activeRepoIdRef.current !== activeRepoId) {
+          return;
+        }
+        setWorkspace(data);
+        setActiveRelPath((prev) => {
+          if (preservePage && prev) return prev;
+          return initialRelPath ?? findFirstPage(data);
+        });
+      } catch (e) {
+        if (requestId === workspaceRequestRef.current && activeRepoIdRef.current === activeRepoId) {
+          setSaveError(String(e));
+        }
       }
-      setWorkspace(data);
-      setActiveRelPath((prev) => {
-        if (preservePage && prev) return prev;
-        return initialRelPath ?? findFirstPage(data);
-      });
     },
     [activeRepoId, initialRelPath]
   );
@@ -173,7 +186,7 @@ export function WorkspaceLayout({
   }, [activeRepoId, initialRelPath, loadWorkspace]);
 
   const loadPage = useCallback(
-    async (relPath: string) => {
+    async (relPath: string, preserveIfUnchanged = false) => {
       const requestId = ++pageRequestRef.current;
       try {
         const content = await api.readPage(activeRepoId, relPath);
@@ -182,6 +195,19 @@ export function WorkspaceLayout({
           activeRepoIdRef.current !== activeRepoId ||
           activeRelPathRef.current !== relPath
         ) {
+          return;
+        }
+        if (
+          preserveIfUnchanged &&
+          pageRef.current?.rel_path === relPath &&
+          bodyRef.current === content.body &&
+          JSON.stringify(metaRef.current) === JSON.stringify(content.frontmatter)
+        ) {
+          setPage((current) =>
+            current
+              ? { ...current, raw_content: content.raw_content, updated_at: content.updated_at }
+              : current
+          );
           return;
         }
         setPage(content);
@@ -233,7 +259,7 @@ export function WorkspaceLayout({
       void loadWorkspace(true);
       onReposChanged();
       if (activeRelPath && !dirty) {
-        void loadPage(activeRelPath);
+        void loadPage(activeRelPath, true);
       }
     });
     return () => {

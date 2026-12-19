@@ -18,8 +18,9 @@ use uuid::Uuid;
 use crate::config::{config_guard, find_repo_by_id, load_config, save_config};
 use crate::docs::{
     build_repo_workspace, count_docs, create_doc_page, create_doc_page_with_content,
-    delete_doc_page, init_docnook_repo, load_manifest, read_doc_page, save_doc_asset,
-    save_doc_page, scan_parent_folder, search_across_repos,
+    delete_doc_page, effective_assets_dir, effective_docs_dir, effective_root_files,
+    init_docnook_repo, load_manifest, read_doc_page, save_doc_asset, save_doc_page,
+    scan_parent_folder, search_across_repos,
 };
 use crate::git::{
     clone_repo, commit_doc_changes, get_doc_git_status, get_file_at_commit, get_file_history,
@@ -33,9 +34,29 @@ use crate::models::{
 use crate::watcher::DocWatcherState;
 
 fn allow_repo_assets(app: &AppHandle, repo_path: &Path) -> Result<(), String> {
-    app.asset_protocol_scope()
-        .allow_directory(repo_path, true)
-        .map_err(|e| format!("Impossible d'autoriser les assets du dépôt: {e}"))
+    let manifest = load_manifest(repo_path);
+    let docs_dir = repo_path.join(effective_docs_dir(manifest.as_ref()));
+    let assets_dir = repo_path.join(effective_assets_dir(manifest.as_ref()));
+    let mut directories = vec![docs_dir.clone()];
+    if assets_dir != docs_dir {
+        directories.push(assets_dir);
+    }
+    for directory in directories {
+        if directory.is_dir() {
+            app.asset_protocol_scope()
+                .allow_directory(&directory, true)
+                .map_err(|e| format!("Impossible d'autoriser les assets du dépôt: {e}"))?;
+        }
+    }
+    for root_file in effective_root_files(manifest.as_ref()) {
+        let path = repo_path.join(root_file);
+        if path.is_file() {
+            app.asset_protocol_scope()
+                .allow_file(&path)
+                .map_err(|e| format!("Impossible d'autoriser un fichier racine: {e}"))?;
+        }
+    }
+    Ok(())
 }
 
 fn build_summary(entry: &RepoEntry) -> RepoSummary {
