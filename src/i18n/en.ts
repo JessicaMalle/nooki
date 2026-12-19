@@ -39,6 +39,7 @@ export const en: Translations = {
     docChanges: (n: number) => `${n} doc change${n === 1 ? '' : 's'}`,
     codeDirtyHint: (n: number) => `${n} code file${n === 1 ? '' : 's'} untouched`,
     removeFromLibrary: 'Remove from library (keeps all files on disk)',
+    removeRepoConfirm: (name: string) => `Remove “${name}” from the library? Files will remain on disk.`,
     noGit: 'No Git',
   },
   workspace: {

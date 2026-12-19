@@ -3,6 +3,7 @@ import { FilePlus } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
 import { api } from '@/lib/tauri';
+import { slugify as previewSlug } from '@/lib/slug';
 
 interface NewPageModalProps {
   open: boolean;
@@ -13,17 +14,6 @@ interface NewPageModalProps {
   onCreated: (relPath: string) => void;
 }
 
-function previewSlug(title: string): string {
-  return (
-    title
-      .trim()
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'untitled'
-  );
-}
 
 export function NewPageModal({
   open,

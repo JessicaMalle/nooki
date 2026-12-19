@@ -32,17 +32,18 @@ pub struct QuickGitSummary {
 pub fn enriched_path() -> String {
     let base = std::env::var("PATH").unwrap_or_default();
     let extras = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
-    let mut parts: Vec<String> = base
-        .split(':')
-        .filter(|s| !s.is_empty())
-        .map(String::from)
+    let mut parts: Vec<PathBuf> = std::env::split_paths(&base)
+        .filter(|path| !path.as_os_str().is_empty())
         .collect();
     for extra in extras {
-        if !parts.iter().any(|p| p == extra) {
-            parts.push(extra.to_string());
+        let path = PathBuf::from(extra);
+        if !parts.contains(&path) {
+            parts.push(path);
         }
     }
-    parts.join(":")
+    std::env::join_paths(parts)
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or(base)
 }
 
 fn git_cmd(repo_path: &Path) -> Command {

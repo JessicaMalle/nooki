@@ -29,22 +29,22 @@ fn http_client() -> Result<reqwest::Client, String> {
 
 fn find_binary(name: &str) -> Option<String> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let local_bin = format!("{home}/.local/bin/{name}");
-    if Path::new(&local_bin).is_file() {
-        return Some(local_bin);
+    let local_bin = Path::new(&home).join(".local").join("bin").join(name);
+    if local_bin.is_file() {
+        return Some(local_bin.to_string_lossy().to_string());
     }
     for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-        let candidate = format!("{dir}/{name}");
-        if Path::new(&candidate).is_file() {
-            return Some(candidate);
+        let candidate = Path::new(dir).join(name);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().to_string());
         }
     }
     let path_var = std::env::var("PATH").unwrap_or_default();
-    for dir in path_var.split(':') {
-        if dir.is_empty() {
+    for dir in std::env::split_paths(&path_var) {
+        if dir.as_os_str().is_empty() {
             continue;
         }
-        let candidate = Path::new(dir).join(name);
+        let candidate = dir.join(name);
         if candidate.is_file() {
             return Some(candidate.to_string_lossy().to_string());
         }

@@ -37,6 +37,7 @@ export const fr = {
     docChanges: (n: number) => `${n} modif${n > 1 ? 's' : ''} doc`,
     codeDirtyHint: (n: number) => `${n} fichier${n > 1 ? 's' : ''} code ignoré${n > 1 ? 's' : ''}`,
     removeFromLibrary: 'Retirer de la bibliothèque (ne supprime rien sur disque)',
+    removeRepoConfirm: (name: string) => `Retirer « ${name} » de la bibliothèque ? Les fichiers resteront sur le disque.`,
     noGit: 'Hors Git',
   },
   workspace: {

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import {
   BookOpen,
   Download,
@@ -36,6 +38,17 @@ export function HomeScreen({
   onRemoveRepo,
 }: HomeScreenProps) {
   const { t } = useI18n();
+  const [error, setError] = useState<string | null>(null);
+
+  const handleRemoveRepo = async (repo: RepoSummary) => {
+    try {
+      if (await confirmDialog(t.home.removeRepoConfirm(repo.name))) {
+        onRemoveRepo(repo.id);
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  };
 
   return (
     <div className="h-full flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -175,7 +188,16 @@ export function HomeScreen({
                   key={repo.id}
                   className="group relative rounded-2xl border p-5 bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] transition-all flex flex-col justify-between shadow-xs hover:shadow-md cursor-pointer"
                   style={{ borderColor: 'var(--border-subtle)' }}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onOpenRepo(repo.id)}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onOpenRepo(repo.id);
+                    }
+                  }}
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -192,11 +214,12 @@ export function HomeScreen({
                       <button
                         type="button"
                         title={t.home.removeFromLibrary}
+                        aria-label={t.home.removeFromLibrary}
                         onClick={(e) => {
                           e.stopPropagation();
-                          onRemoveRepo(repo.id);
+                          void handleRemoveRepo(repo);
                         }}
-                        className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg transition-all text-[var(--text-muted)] hover:text-[var(--status-danger)] hover:bg-[var(--bg-surface)]"
+                        className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg transition-all text-[var(--text-muted)] hover:text-[var(--status-danger)] hover:bg-[var(--bg-surface)]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -255,6 +278,16 @@ export function HomeScreen({
           )}
         </div>
       </main>
+
+      {error && (
+        <div
+          role="alert"
+          className="mx-8 mb-4 px-4 py-2 rounded-xl border text-xs text-[var(--status-danger)]"
+          style={{ borderColor: 'var(--status-danger)' }}
+        >
+          {error}
+        </div>
+      )}
     </div>
   );
 }

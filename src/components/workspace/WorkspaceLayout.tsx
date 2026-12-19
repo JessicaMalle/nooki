@@ -519,6 +519,7 @@ export function WorkspaceLayout({
       {/* Doc Tree Sidebar */}
       {workspace && (
         <Sidebar
+          key={activeRepoId}
           repoName={workspace.repo.name}
           repoIcon={workspace.repo.icon}
           rootFiles={workspace.root_files}

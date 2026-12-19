@@ -44,6 +44,10 @@ export function App() {
 
   useTheme(config.theme);
 
+  useEffect(() => {
+    document.documentElement.lang = config.locale;
+  }, [config.locale]);
+
   const refreshRequestRef = useRef(0);
   const refreshRepos = useCallback(async () => {
     const requestId = ++refreshRequestRef.current;

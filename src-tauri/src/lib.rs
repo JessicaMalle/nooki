@@ -530,7 +530,7 @@ pub fn run() {
         .setup(|app| {
             let cfg = load_config().map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             for repo in cfg.repos {
-                allow_repo_assets(&app.handle(), Path::new(&repo.path))
+                allow_repo_assets(app.handle(), Path::new(&repo.path))
                     .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             }
             Ok(())
