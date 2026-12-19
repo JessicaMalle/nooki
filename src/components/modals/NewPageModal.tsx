@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FilePlus } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
@@ -40,16 +40,28 @@ export function NewPageModal({
   const [asFolderIndex, setAsFolderIndex] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const availableDirsRef = useRef(availableDirs);
+  const creatingRef = useRef(false);
+  availableDirsRef.current = availableDirs;
 
   useEffect(() => {
     if (open) {
       setTitle('');
       setIcon('📄');
-      setParentDir(defaultParentDir || availableDirs[0]?.path || 'docs');
+      setParentDir(defaultParentDir || availableDirsRef.current[0]?.path || 'docs');
       setAsFolderIndex(false);
       setError(null);
     }
-  }, [open, defaultParentDir, availableDirs]);
+  }, [open, defaultParentDir]);
+
+  useEffect(() => {
+    if (!open) return;
+    setParentDir((current) =>
+      availableDirs.some((dir) => dir.path === current)
+        ? current
+        : defaultParentDir || availableDirs[0]?.path || 'docs'
+    );
+  }, [availableDirs, defaultParentDir, open]);
 
   const generatedPath = useMemo(() => {
     const slug = previewSlug(title);
@@ -58,7 +70,8 @@ export function NewPageModal({
   }, [title, parentDir, asFolderIndex]);
 
   const handleCreate = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(true);
     setError(null);
     try {
@@ -74,6 +87,7 @@ export function NewPageModal({
     } catch (e) {
       setError(String(e));
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   };

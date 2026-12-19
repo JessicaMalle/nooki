@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, Folder, Globe, Lock, Server } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
@@ -30,6 +30,9 @@ export function CloneRepoModal({
   const [gnRepos, setGnRepos] = useState<RemoteRepoItem[]>([]);
   const [gnLoading, setGnLoading] = useState(false);
   const [gnFilter, setGnFilter] = useState('');
+  const gnRequestRef = useRef(0);
+  const cloneRequestRef = useRef(0);
+  const cloningRef = useRef(false);
 
   const hasGitNook = Boolean(config.gitnook.url.trim() && config.gitnook.token.trim());
 
@@ -37,18 +40,36 @@ export function CloneRepoModal({
     if (open) {
       setTargetDir(config.default_clone_dir || '');
       setError(null);
+    } else {
+      cloneRequestRef.current += 1;
+      cloningRef.current = false;
+      setCloning(false);
     }
   }, [open, config.default_clone_dir]);
 
   useEffect(() => {
-    if (!open || tab !== 'gitnook' || !hasGitNook) return;
+    if (!open || tab !== 'gitnook' || !hasGitNook) {
+      gnRequestRef.current += 1;
+      setGnLoading(false);
+      return;
+    }
+    const requestId = ++gnRequestRef.current;
     setGnLoading(true);
     setError(null);
     api
       .listGitNookRepos()
-      .then(setGnRepos)
-      .catch((e) => setError(String(e)))
-      .finally(() => setGnLoading(false));
+      .then((repos) => {
+        if (requestId === gnRequestRef.current) setGnRepos(repos);
+      })
+      .catch((e) => {
+        if (requestId === gnRequestRef.current) setError(String(e));
+      })
+      .finally(() => {
+        if (requestId === gnRequestRef.current) setGnLoading(false);
+      });
+    return () => {
+      if (requestId === gnRequestRef.current) gnRequestRef.current += 1;
+    };
   }, [open, tab, hasGitNook]);
 
   const handleBrowse = async () => {
@@ -57,17 +78,23 @@ export function CloneRepoModal({
   };
 
   const doClone = async (repoUrl: string) => {
-    if (!repoUrl.trim() || !targetDir.trim()) return;
+    if (!repoUrl.trim() || !targetDir.trim() || cloningRef.current) return;
+    const requestId = ++cloneRequestRef.current;
+    cloningRef.current = true;
     setCloning(true);
     setError(null);
     try {
       const summary = await api.gitCloneAndAdd(repoUrl.trim(), targetDir.trim());
+      if (requestId !== cloneRequestRef.current) return;
       onCloned(summary.id);
       onClose();
     } catch (e) {
-      setError(String(e));
+      if (requestId === cloneRequestRef.current) setError(String(e));
     } finally {
-      setCloning(false);
+      if (requestId === cloneRequestRef.current) {
+        cloningRef.current = false;
+        setCloning(false);
+      }
     }
   };
 

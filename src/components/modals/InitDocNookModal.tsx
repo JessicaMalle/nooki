@@ -39,7 +39,7 @@ export function InitDocNookModal({ open, repo, onClose, onInitialized }: InitDoc
       setSelected(new Set(CANONICAL_SECTIONS.map((s) => s.id)));
       setError(null);
     }
-  }, [open, repo]);
+  }, [open, repo.id, repo.name, repo.icon, repo.description]);
 
   const toggle = (id: string) => {
     setSelected((prev) => {

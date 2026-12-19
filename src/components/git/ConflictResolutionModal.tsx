@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
@@ -25,7 +25,15 @@ export function ConflictResolutionModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const list = remaining.length > 0 ? remaining : conflicts;
+  useEffect(() => {
+    if (open) {
+      setRemaining(conflicts);
+      setBusy(false);
+      setError(null);
+    }
+  }, [open, repoId, conflicts]);
+
+  const list = remaining;
   const active = list[0];
 
   const resolveCurrent = async (choice: ConflictChoice) => {

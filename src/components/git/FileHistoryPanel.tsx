@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { History, RotateCcw, X } from 'lucide-react';
 import { useI18n } from '@/i18n';
 import { computeLineDiff } from '@/lib/diff';
@@ -26,32 +26,61 @@ export function FileHistoryPanel({
   const [selected, setSelected] = useState<GitCommitItem | null>(null);
   const [oldContent, setOldContent] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const historyRequestRef = useRef(0);
+  const contentRequestRef = useRef(0);
 
   useEffect(() => {
+    const requestId = ++historyRequestRef.current;
+    contentRequestRef.current += 1;
     setLoading(true);
+    setCommits([]);
     setSelected(null);
     setOldContent(null);
+    setError(null);
     api
       .gitFileHistory(repoId, relPath, 30)
       .then((list) => {
+        if (requestId !== historyRequestRef.current) return;
         setCommits(list);
-        if (list.length > 0) {
-          setSelected(list[0]);
-        }
+        setSelected(list[0] ?? null);
       })
-      .catch(() => setCommits([]))
-      .finally(() => setLoading(false));
+      .catch((e) => {
+        if (requestId !== historyRequestRef.current) return;
+        setCommits([]);
+        setSelected(null);
+        setError(String(e));
+      })
+      .finally(() => {
+        if (requestId === historyRequestRef.current) setLoading(false);
+      });
+    return () => {
+      if (requestId === historyRequestRef.current) historyRequestRef.current += 1;
+    };
   }, [repoId, relPath]);
 
   useEffect(() => {
     if (!selected) {
+      contentRequestRef.current += 1;
       setOldContent(null);
       return;
     }
+    const requestId = ++contentRequestRef.current;
+    setOldContent(null);
     api
       .gitFileAtCommit(repoId, selected.hash, relPath)
-      .then(setOldContent)
-      .catch(() => setOldContent(null));
+      .then((content) => {
+        if (requestId === contentRequestRef.current) setOldContent(content);
+      })
+      .catch((e) => {
+        if (requestId === contentRequestRef.current) {
+          setOldContent(null);
+          setError(String(e));
+        }
+      });
+    return () => {
+      if (requestId === contentRequestRef.current) contentRequestRef.current += 1;
+    };
   }, [repoId, relPath, selected]);
 
   const diffLines = useMemo(() => {
@@ -60,11 +89,14 @@ export function FileHistoryPanel({
   }, [oldContent, currentRaw]);
 
   const handleRestore = async () => {
-    if (!selected) return;
+    if (!selected || restoring) return;
     setRestoring(true);
+    setError(null);
     try {
       await api.gitRestoreFile(repoId, selected.hash, relPath);
       onRestored();
+    } catch (e) {
+      setError(String(e));
     } finally {
       setRestoring(false);
     }
@@ -91,6 +123,16 @@ export function FileHistoryPanel({
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {error && (
+        <div
+          className="mx-3 mt-3 px-3 py-2 rounded-lg border text-xs text-[var(--status-danger)]"
+          style={{ borderColor: 'var(--status-danger)' }}
+          role="alert"
+        >
+          {error}
+        </div>
+      )}
 
       {loading ? (
         <div className="p-6 text-center text-xs text-[var(--text-muted)]">{t.common.loading}</div>

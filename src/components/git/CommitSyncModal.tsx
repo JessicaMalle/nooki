@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -42,14 +42,20 @@ export function CommitSyncModal({
   const [action, setAction] = useState<ActiveAction>('idle');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const statusRequestRef = useRef(0);
 
   const busy = action !== 'idle';
 
   const loadStatus = async (silent = false) => {
-    if (!silent) setLoading(true);
+    const requestId = ++statusRequestRef.current;
+    if (!silent) {
+      setLoading(true);
+      setStatus(null);
+    }
     setError(null);
     try {
       const st = await api.gitDocStatus(repoId);
+      if (requestId !== statusRequestRef.current) return;
       setStatus(st);
       const selectable = new Set(
         st.doc_changes.filter((c) => c.status !== 'conflict').map((c) => c.path)
@@ -60,9 +66,9 @@ export function CommitSyncModal({
         setSelected((previous) => new Set([...previous].filter((path) => selectable.has(path))));
       }
     } catch (e) {
-      setError(String(e));
+      if (requestId === statusRequestRef.current) setError(String(e));
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && requestId === statusRequestRef.current) setLoading(false);
     }
   };
 
@@ -74,7 +80,14 @@ export function CommitSyncModal({
       setMessage('docs: ');
       setRemoteTarget('__all__');
       void loadStatus(false);
+    } else {
+      statusRequestRef.current += 1;
+      setLoading(false);
+      setStatus(null);
     }
+    return () => {
+      statusRequestRef.current += 1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, repoId]);
 
@@ -189,10 +202,22 @@ export function CommitSyncModal({
   return (
     <Modal open={open} onClose={onClose} title={t.gitModal.title} maxWidthClass="w-[640px]">
       <div className="p-6 space-y-4 overflow-y-auto scroller">
-        {loading || !status ? (
+        {loading || (!status && !error) ? (
           <div className="py-10 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
             <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
             {t.common.loading}
+          </div>
+        ) : !status ? (
+          <div className="py-8 text-center space-y-3" role="alert">
+            <p className="text-sm text-[var(--status-danger)] break-words">{error}</p>
+            <button
+              type="button"
+              onClick={() => void loadStatus(false)}
+              className="px-3 py-1.5 rounded-lg text-xs border bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              {t.common.refresh}
+            </button>
           </div>
         ) : !status.is_git_repo ? (
           <div className="py-8 text-center text-sm text-[var(--text-secondary)]">
