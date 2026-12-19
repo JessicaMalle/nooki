@@ -212,20 +212,16 @@ fn ahead_behind_for_remote(repo_path: &Path, branch: &str, remote: &str) -> (usi
     }
 }
 
-fn parse_porcelain_path(line: &str) -> Option<(String, bool, String)> {
-    if line.len() < 4 {
+fn parse_porcelain_path(record: &str) -> Option<(String, bool, String)> {
+    if record.len() < 4 {
         return None;
     }
-    let x = line.chars().next()?;
-    let y = line.chars().nth(1)?;
-    let raw_path = line[3..].trim();
-    // Handle renames: "old -> new"
-    let path_part = if let Some((_, after)) = raw_path.split_once(" -> ") {
-        after
-    } else {
-        raw_path
-    };
-    let cleaned = path_part.trim_matches('"').to_string();
+    let x = record.chars().next()?;
+    let y = record.chars().nth(1)?;
+    let path = record.get(3..)?.to_string();
+    if path.is_empty() {
+        return None;
+    }
     let status = match (x, y) {
         ('?', '?') => "untracked",
         ('U', _) | (_, 'U') | ('A', 'A') | ('D', 'D') => "conflict",
@@ -236,7 +232,28 @@ fn parse_porcelain_path(line: &str) -> Option<(String, bool, String)> {
     }
     .to_string();
     let staged = x != ' ' && x != '?';
-    Some((cleaned, staged, status))
+    Some((path, staged, status))
+}
+
+fn read_status(repo_path: &Path) -> Result<String, String> {
+    run_git(
+        repo_path,
+        &["status", "--porcelain=v1", "-z", "-uall", "--no-renames"],
+    )
+}
+
+fn has_non_doc_conflicts(repo_path: &Path) -> bool {
+    let manifest = load_manifest(repo_path);
+    read_status(repo_path)
+        .map(|output| {
+            output
+                .split('\0')
+                .filter_map(parse_porcelain_path)
+                .any(|(path, _, status)| {
+                    status == "conflict" && !is_doc_path(&path, manifest.as_ref())
+                })
+        })
+        .unwrap_or(false)
 }
 
 pub fn quick_git_summary(repo_path: &Path) -> QuickGitSummary {
@@ -263,9 +280,9 @@ pub fn quick_git_summary(repo_path: &Path) -> QuickGitSummary {
 
     let mut doc_dirty_count = 0usize;
     let mut code_dirty_count = 0usize;
-    if let Ok(out) = run_git(repo_path, &["status", "--porcelain=v1", "-uall"]) {
-        for line in out.lines() {
-            if let Some((p, _, _)) = parse_porcelain_path(line) {
+    if let Ok(out) = read_status(repo_path) {
+        for record in out.split('\0').filter(|record| !record.is_empty()) {
+            if let Some((p, _, _)) = parse_porcelain_path(record) {
                 if is_doc_path(&p, manifest.as_ref()) {
                     doc_dirty_count += 1;
                 } else {
@@ -339,9 +356,9 @@ pub fn get_doc_git_status(repo_path: &Path) -> Result<GitDocStatus, String> {
     let mut code_dirty_count = 0usize;
     let mut conflicts = Vec::new();
 
-    if let Ok(out) = run_git(repo_path, &["status", "--porcelain=v1", "-uall"]) {
-        for line in out.lines() {
-            if let Some((path, staged, status)) = parse_porcelain_path(line) {
+    if let Ok(out) = read_status(repo_path) {
+        for record in out.split('\0').filter(|record| !record.is_empty()) {
+            if let Some((path, staged, status)) = parse_porcelain_path(record) {
                 if is_doc_path(&path, manifest.as_ref()) {
                     if status == "conflict" {
                         if let Ok(conflict) = parse_conflict_file(repo_path, &path) {
@@ -394,14 +411,15 @@ pub fn commit_doc_changes(
                 "Sécurité DocNook: '{f}' est hors documentation et ne peut pas être committé ici"
             ));
         }
+        resolve_safe_path(repo_path, f)?;
     }
 
     // Track untracked doc files via intent-to-add (-N) so `git commit --only` can include them
     // without disturbing any staged source-code changes in the Git index.
-    let status_out = run_git(repo_path, &["status", "--porcelain=v1", "-uall"]).unwrap_or_default();
+    let status_out = read_status(repo_path).unwrap_or_default();
     let mut untracked_selected: Vec<String> = Vec::new();
-    for line in status_out.lines() {
-        if let Some((p, _, st)) = parse_porcelain_path(line) {
+    for record in status_out.split('\0').filter(|record| !record.is_empty()) {
+        if let Some((p, _, st)) = parse_porcelain_path(record) {
             if st == "untracked" && files.iter().any(|f| f == &p) {
                 untracked_selected.push(p);
             }
@@ -440,13 +458,15 @@ pub fn pull_repo(
         .map(String::from)
         .or_else(|| remotes.first().map(|(n, _)| n.clone()))
         .ok_or_else(|| "Aucun remote Git configuré".to_string())?;
+    if !remotes.iter().any(|(name, _)| name == &target_remote) {
+        return Err("Remote introuvable".to_string());
+    }
     let remote_url = remotes
         .iter()
         .find(|(n, _)| n == &target_remote)
         .map(|(_, u)| u.clone())
         .unwrap_or_default();
-    let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"])
-        .unwrap_or_else(|_| "main".to_string())
+    let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"])?
         .trim()
         .to_string();
 
@@ -471,10 +491,15 @@ pub fn pull_repo(
         }),
         Err(err) => {
             let status = get_doc_git_status(repo_path)?;
-            if !status.conflicts.is_empty() {
+            let non_doc_conflicts = has_non_doc_conflicts(repo_path);
+            if !status.conflicts.is_empty() || non_doc_conflicts {
                 Ok(SyncResult {
                     success: false,
-                    message: "Conflits détectés dans la documentation".to_string(),
+                    message: if non_doc_conflicts {
+                        "Conflits Git détectés, dont hors documentation. Résolvez-les avec Git ou annulez l'opération.".to_string()
+                    } else {
+                        "Conflits détectés dans la documentation".to_string()
+                    },
                     conflicts: status.conflicts,
                 })
             } else {
@@ -496,8 +521,7 @@ pub fn push_repo(
     if remotes.is_empty() {
         return Err("Aucun remote Git configuré".to_string());
     }
-    let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"])
-        .unwrap_or_else(|_| "main".to_string())
+    let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"])?
         .trim()
         .to_string();
 
@@ -514,11 +538,23 @@ pub fn push_repo(
     }
 
     let mut pushed = Vec::new();
+    let mut failures = Vec::new();
     for (name, url) in targets {
         let mut args = gitnook_auth_args(&url, gitnook);
         args.extend(["push".to_string(), "-u".to_string(), name.clone(), branch.clone()]);
-        run_git_args(repo_path, &args)?;
-        pushed.push(name);
+        match run_git_args(repo_path, &args) {
+            Ok(_) => pushed.push(name),
+            Err(err) => failures.push(format!("{name}: {err}")),
+        }
+    }
+
+    if !failures.is_empty() {
+        let kind = if pushed.is_empty() { "Push échoué" } else { "Push partiel" };
+        return Ok(SyncResult {
+            success: false,
+            message: format!("{kind} : {}", failures.join(" | ")),
+            conflicts: Vec::new(),
+        });
     }
 
     Ok(SyncResult {
@@ -572,11 +608,19 @@ pub fn clone_repo(
     Ok(dest)
 }
 
+fn validate_doc_file(repo_path: &Path, rel_path: &str) -> Result<(), String> {
+    let manifest = load_manifest(repo_path);
+    if !is_doc_path(rel_path, manifest.as_ref()) {
+        return Err("Opération autorisée uniquement sur les fichiers de documentation".to_string());
+    }
+    resolve_safe_path(repo_path, rel_path).map(|_| ())
+}
+
 pub fn get_file_history(repo_path: &Path, rel_path: &str, limit: usize) -> Result<Vec<GitCommitItem>, String> {
     if !is_git_repo(repo_path) {
         return Ok(Vec::new());
     }
-    let _ = resolve_safe_path(repo_path, rel_path)?;
+    validate_doc_file(repo_path, rel_path)?;
     let out = run_git(
         repo_path,
         &[
@@ -613,18 +657,22 @@ pub fn get_file_at_commit(repo_path: &Path, commit_hash: &str, rel_path: &str) -
     if !commit_hash.chars().all(|c| c.is_ascii_hexdigit()) || commit_hash.len() < 6 {
         return Err("Hash de commit invalide".to_string());
     }
-    let _ = resolve_safe_path(repo_path, rel_path)?;
+    validate_doc_file(repo_path, rel_path)?;
     run_git(repo_path, &["show", &format!("{commit_hash}:{rel_path}")])
 }
 
 pub fn restore_file_version(repo_path: &Path, commit_hash: &str, rel_path: &str) -> Result<(), String> {
     let content = get_file_at_commit(repo_path, commit_hash, rel_path)?;
     let full = resolve_safe_path(repo_path, rel_path)?;
+    if let Some(parent) = full.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Création dossier impossible: {e}"))?;
+    }
     write_atomic(&full, content.as_bytes(), None).map_err(|e| format!("Restauration impossible: {e}"))?;
     Ok(())
 }
 
 pub fn parse_conflict_file(repo_path: &Path, rel_path: &str) -> Result<GitConflictFile, String> {
+    validate_doc_file(repo_path, rel_path)?;
     let full = resolve_safe_path(repo_path, rel_path)?;
     let raw = fs::read_to_string(&full).map_err(|e| format!("Lecture conflit impossible: {e}"))?;
     let (ours, theirs) = split_conflict_markers(&raw);
@@ -639,14 +687,18 @@ pub fn parse_conflict_file(repo_path: &Path, rel_path: &str) -> Result<GitConfli
 fn split_conflict_markers(raw: &str) -> (String, String) {
     let mut ours = Vec::new();
     let mut theirs = Vec::new();
-    let mut mode = 0u8; // 0 = both, 1 = ours, 2 = theirs
+    let mut mode = 0u8; // 0 = common, 1 = ours, 2 = theirs, 3 = diff3 base
 
     for line in raw.lines() {
         if line.starts_with("<<<<<<<") {
             mode = 1;
             continue;
         }
-        if line.starts_with("=======") && mode == 1 {
+        if line.starts_with("|||||||") && mode == 1 {
+            mode = 3;
+            continue;
+        }
+        if line.starts_with("=======") && (mode == 1 || mode == 3) {
             mode = 2;
             continue;
         }
@@ -668,6 +720,34 @@ fn split_conflict_markers(raw: &str) -> (String, String) {
     (ours.join("\n"), theirs.join("\n"))
 }
 
+fn merge_conflict_versions(raw: &str) -> String {
+    let mut merged = Vec::new();
+    let mut mode = 0u8;
+    for line in raw.lines() {
+        if line.starts_with("<<<<<<<") {
+            mode = 1;
+            continue;
+        }
+        if line.starts_with("|||||||") && mode == 1 {
+            mode = 3;
+            continue;
+        }
+        if line.starts_with("=======") && (mode == 1 || mode == 3) {
+            mode = 2;
+            continue;
+        }
+        if line.starts_with(">>>>>>>") && mode == 2 {
+            mode = 0;
+            continue;
+        }
+        match mode {
+            0 | 1 | 2 => merged.push(line),
+            _ => {}
+        }
+    }
+    merged.join("\n")
+}
+
 pub fn resolve_doc_conflict(
     repo_path: &Path,
     rel_path: &str,
@@ -682,8 +762,10 @@ pub fn resolve_doc_conflict(
     let resolved = match choice {
         ConflictChoice::Ours => conflict.ours,
         ConflictChoice::Theirs => conflict.theirs,
-        ConflictChoice::Both => format!("{}\n\n{}", conflict.ours.trim_end(), conflict.theirs.trim_start()),
-        ConflictChoice::Custom => custom_content.unwrap_or(&conflict.ours).to_string(),
+        ConflictChoice::Both => merge_conflict_versions(&conflict.raw),
+        ConflictChoice::Custom => custom_content
+            .map(str::to_string)
+            .ok_or_else(|| "Contenu personnalisé requis".to_string())?,
     };
 
     let full = resolve_safe_path(repo_path, rel_path)?;
@@ -697,6 +779,45 @@ pub fn resolve_doc_conflict(
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn porcelain_nul_records_preserve_special_paths() {
+        let (path, staged, status) = parse_porcelain_path(" M docs/café.md").unwrap();
+        assert_eq!(path, "docs/café.md");
+        assert!(!staged);
+        assert_eq!(status, "modified");
+
+        let (path, _, _) = parse_porcelain_path("?? docs/a -> b.md").unwrap();
+        assert_eq!(path, "docs/a -> b.md");
+        let (path, _, _) = parse_porcelain_path("?? docs/a b.md").unwrap();
+        assert_eq!(path, "docs/a b.md");
+    }
+
+    #[test]
+    fn conflict_both_keeps_common_context_once() {
+        let raw = "common\n<<<<<<< HEAD\nours\n||||||| base\nbase\n=======\ntheirs\n>>>>>>> branch\ncommon2\n";
+        let (ours, theirs) = split_conflict_markers(raw);
+        assert_eq!(ours, "common\nours\ncommon2");
+        assert_eq!(theirs, "common\ntheirs\ncommon2");
+        assert_eq!(
+            merge_conflict_versions(raw),
+            "common\nours\ntheirs\ncommon2"
+        );
+    }
+
+    #[test]
+    fn status_nul_preserves_unicode_and_arrow_paths() {
+        let dir = tempdir().unwrap();
+        run_git(dir.path(), &["init"]).unwrap();
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        fs::write(dir.path().join("docs/café.md"), "# Café\n").unwrap();
+        fs::write(dir.path().join("docs/a -> b.md"), "# Arrow\n").unwrap();
+
+        let output = read_status(dir.path()).unwrap();
+        assert!(output.contains("docs/café.md"));
+        assert!(output.contains("docs/a -> b.md"));
+        assert!(!output.contains("\\303"));
+    }
 
     #[test]
     fn commit_doc_changes_never_commits_staged_source_code() {
@@ -747,6 +868,12 @@ mod tests {
         let dir = tempdir().unwrap();
         run_git(dir.path(), &["init"]).unwrap();
         let res = commit_doc_changes(dir.path(), &["src/app.ts".to_string()], "docs: nope");
+        assert!(res.is_err());
+        let res = commit_doc_changes(
+            dir.path(),
+            &["docs/../src/app.ts".to_string()],
+            "docs: nope",
+        );
         assert!(res.is_err());
     }
 }

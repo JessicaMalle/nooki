@@ -44,25 +44,55 @@ pub fn canonical_sections() -> Vec<ManifestSection> {
     ]
 }
 
-/// Strictly resolves a relative path inside a repository root, blocking traversal and symlink escapes.
-pub fn resolve_safe_path(repo_root: &Path, rel_path: &str) -> Result<PathBuf, String> {
-    let normalized = rel_path.trim().replace('\\', "/");
-    if normalized.is_empty() {
-        return Err("Chemin relatif vide".to_string());
+fn normalize_relative_path(value: &str) -> Option<String> {
+    let value = value.trim().replace('\\', "/");
+    if value.is_empty() {
+        return None;
     }
-    let rel = Path::new(&normalized);
-    if rel.is_absolute() {
-        return Err("Chemin absolu interdit".to_string());
-    }
-    for comp in rel.components() {
-        match comp {
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err("Traversée de chemin interdite".to_string());
-            }
-            _ => {}
-        }
+    let path = Path::new(&value);
+    if path.is_absolute() {
+        return None;
     }
 
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => parts.push(part.to_string_lossy().to_string()),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
+fn safe_directory_within(value: &str, root: &str) -> Option<String> {
+    let normalized = normalize_relative_path(value)?;
+    if normalized != root && !normalized.starts_with(&format!("{root}/")) {
+        return None;
+    }
+    if normalized.split('/').any(|part| part == ".git") {
+        return None;
+    }
+    Some(normalized)
+}
+
+fn safe_root_file(value: &str) -> Option<String> {
+    let normalized = normalize_relative_path(value)?;
+    if normalized.contains('/') || !normalized.to_ascii_lowercase().ends_with(".md") {
+        return None;
+    }
+    Some(normalized)
+}
+
+/// Strictly resolves a relative path inside a repository root, blocking traversal and symlink escapes.
+pub fn resolve_safe_path(repo_root: &Path, rel_path: &str) -> Result<PathBuf, String> {
+    let normalized = normalize_relative_path(rel_path)
+        .ok_or_else(|| "Chemin relatif invalide ou traversée interdite".to_string())?;
+    let rel = Path::new(&normalized);
     let canon_root = fs::canonicalize(repo_root)
         .map_err(|e| format!("Racine du dépôt inaccessible: {e}"))?;
     let target = canon_root.join(rel);
@@ -103,45 +133,37 @@ pub fn load_manifest(repo_root: &Path) -> Option<DocNookManifest> {
 }
 
 pub fn effective_root_files(manifest: Option<&DocNookManifest>) -> Vec<String> {
-    manifest
+    let files = manifest
         .map(|m| {
-            if m.root_files.is_empty() {
-                default_root_files()
-            } else {
-                m.root_files.clone()
-            }
+            m.root_files
+                .iter()
+                .filter_map(|file| safe_root_file(file))
+                .collect::<Vec<_>>()
         })
-        .unwrap_or_else(default_root_files)
+        .unwrap_or_default();
+    if files.is_empty() {
+        default_root_files()
+    } else {
+        files
+    }
 }
 
 pub fn effective_docs_dir(manifest: Option<&DocNookManifest>) -> String {
     manifest
-        .map(|m| {
-            let d = m.docs_dir.trim().trim_matches('/');
-            if d.is_empty() {
-                default_docs_dir()
-            } else {
-                d.to_string()
-            }
-        })
+        .and_then(|m| safe_directory_within(&m.docs_dir, "docs"))
         .unwrap_or_else(default_docs_dir)
 }
 
 pub fn effective_assets_dir(manifest: Option<&DocNookManifest>) -> String {
     manifest
-        .map(|m| {
-            let d = m.assets_dir.trim().trim_matches('/');
-            if d.is_empty() {
-                default_assets_dir()
-            } else {
-                d.to_string()
-            }
-        })
+        .and_then(|m| safe_directory_within(&m.assets_dir, "docs"))
         .unwrap_or_else(default_assets_dir)
 }
 
 pub fn is_doc_path(rel_path: &str, manifest: Option<&DocNookManifest>) -> bool {
-    let norm = rel_path.trim().trim_start_matches("./").replace('\\', "/");
+    let Some(norm) = normalize_relative_path(rel_path) else {
+        return false;
+    };
     let docs_dir = effective_docs_dir(manifest);
     if norm == docs_dir || norm.starts_with(&format!("{docs_dir}/")) {
         return true;
@@ -151,7 +173,9 @@ pub fn is_doc_path(rel_path: &str, manifest: Option<&DocNookManifest>) -> bool {
 }
 
 pub fn is_root_doc_file(rel_path: &str, manifest: Option<&DocNookManifest>) -> bool {
-    let norm = rel_path.trim().trim_start_matches("./").replace('\\', "/");
+    let Some(norm) = normalize_relative_path(rel_path) else {
+        return false;
+    };
     if norm.contains('/') {
         return false;
     }
@@ -680,11 +704,14 @@ pub fn init_docnook_repo(
 }
 
 pub fn read_doc_page(repo_root: &Path, rel_path: &str) -> Result<DocPageContent, String> {
+    let manifest = load_manifest(repo_root);
+    if !is_doc_path(rel_path, manifest.as_ref()) {
+        return Err("Lecture autorisée uniquement sur les fichiers de documentation".to_string());
+    }
     let full = resolve_safe_path(repo_root, rel_path)?;
     if !full.is_file() {
         return Err(format!("Page introuvable: {rel_path}"));
     }
-    let manifest = load_manifest(repo_root);
     let root_file = is_root_doc_file(rel_path, manifest.as_ref());
     let raw = fs::read_to_string(&full).map_err(|e| format!("Lecture impossible: {e}"))?;
     let updated_at = fs::metadata(&full)
@@ -722,11 +749,14 @@ pub fn save_doc_page(
     body: &str,
     frontmatter: Option<&DocPageMeta>,
 ) -> Result<i64, String> {
+    let manifest = load_manifest(repo_root);
+    if !is_doc_path(rel_path, manifest.as_ref()) {
+        return Err("Écriture autorisée uniquement sur les fichiers de documentation".to_string());
+    }
     let full = resolve_safe_path(repo_root, rel_path)?;
     if let Some(parent) = full.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Création dossier impossible: {e}"))?;
     }
-    let manifest = load_manifest(repo_root);
     let root_file = is_root_doc_file(rel_path, manifest.as_ref());
 
     let content = if root_file {
@@ -766,6 +796,10 @@ pub fn create_doc_page(
     } else {
         clean_parent
     };
+    let manifest = load_manifest(repo_root);
+    if !is_doc_path(&base_dir, manifest.as_ref()) {
+        return Err("Création autorisée uniquement dans les dossiers de documentation".to_string());
+    }
 
     let rel_path = if as_folder_index {
         format!("{base_dir}/{slug}/index.md")
@@ -821,6 +855,9 @@ pub fn save_doc_asset(
     base64_data: &str,
 ) -> Result<String, String> {
     let manifest = load_manifest(repo_root);
+    if !is_doc_path(page_rel_path, manifest.as_ref()) {
+        return Err("Image associée à une page de documentation invalide".to_string());
+    }
     let assets_dir_rel = effective_assets_dir(manifest.as_ref());
     let assets_dir = resolve_safe_path(repo_root, &assets_dir_rel)?;
     fs::create_dir_all(&assets_dir).map_err(|e| format!("Création docs/assets impossible: {e}"))?;
@@ -1118,6 +1155,33 @@ mod tests {
         assert!(resolve_safe_path(dir.path(), "../secret.md").is_err());
         assert!(resolve_safe_path(dir.path(), "/etc/passwd").is_err());
         assert!(resolve_safe_path(dir.path(), "docs/guide.md").is_ok());
+    }
+
+    #[test]
+    fn documentation_boundaries_reject_source_and_manifest_escapes() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::create_dir_all(dir.path().join("docs")).unwrap();
+        fs::write(dir.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+
+        assert!(!is_doc_path("docs/../src/main.rs", None));
+        assert!(is_doc_path("./docs/guide.md", None));
+        assert!(read_doc_page(dir.path(), "src/main.rs").is_err());
+        assert!(save_doc_page(dir.path(), "src/main.rs", "bad", None).is_err());
+        assert!(create_doc_page(dir.path(), "src", "Bad", "📄", false).is_err());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("src/main.rs")).unwrap(),
+            "fn main() {}\n"
+        );
+
+        let manifest: DocNookManifest = serde_json::from_str(
+            r#"{"name":"Demo","docsDir":"src","rootFiles":["src/main.rs"],"assetsDir":".git"}"#,
+        )
+        .unwrap();
+        assert!(!is_doc_path("src/main.rs", Some(&manifest)));
+        assert!(is_doc_path("docs/guide.md", Some(&manifest)));
+        assert_eq!(effective_docs_dir(Some(&manifest)), "docs");
+        assert!(!is_doc_path(".git/config", Some(&manifest)));
     }
 
     #[test]

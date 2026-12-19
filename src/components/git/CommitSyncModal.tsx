@@ -51,7 +51,14 @@ export function CommitSyncModal({
     try {
       const st = await api.gitDocStatus(repoId);
       setStatus(st);
-      setSelected(new Set(st.doc_changes.filter((c) => c.status !== 'conflict').map((c) => c.path)));
+      const selectable = new Set(
+        st.doc_changes.filter((c) => c.status !== 'conflict').map((c) => c.path)
+      );
+      if (!silent) {
+        setSelected(selectable);
+      } else {
+        setSelected((previous) => new Set([...previous].filter((path) => selectable.has(path))));
+      }
     } catch (e) {
       setError(String(e));
     } finally {
@@ -65,6 +72,7 @@ export function CommitSyncModal({
       setError(null);
       setAction('idle');
       setMessage('docs: ');
+      setRemoteTarget('__all__');
       void loadStatus(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,6 +99,10 @@ export function CommitSyncModal({
       if (andPush && status && status.remotes.length > 0) {
         setAction('pushing');
         const res = await api.gitPushRepo(repoId, remoteTarget);
+        if (!res.success) {
+          await loadStatus(true);
+          throw new Error(`Commit créé, mais ${res.message}`);
+        }
         msg = t.gitModal.committedAndPushed(count, res.message);
       }
       setFeedback(msg);
@@ -109,16 +121,26 @@ export function CommitSyncModal({
     setError(null);
     setFeedback(null);
     try {
-      const target = remoteTarget === '__all__' ? status?.remotes[0]?.name : remoteTarget;
-      const res = await api.gitPullRepo(repoId, target ?? null);
-      if (res.conflicts.length > 0) {
-        onOpenConflicts(res.conflicts);
-        onClose();
-        return;
+      const targets = remoteTarget === '__all__'
+        ? status?.remotes.map((remote) => remote.name) ?? []
+        : [remoteTarget];
+      let message = '';
+      for (const target of targets) {
+        const res = await api.gitPullRepo(repoId, target);
+        if (res.conflicts.length > 0) {
+          onOpenConflicts(res.conflicts);
+          onClose();
+          return;
+        }
+        if (!res.success) {
+          setError(res.message);
+          return;
+        }
+        message = res.message;
       }
-      setFeedback(res.message);
+      setFeedback(message);
       await loadStatus(true);
-      onSynced(`Pull : ${res.message}`);
+      onSynced(`Pull : ${message}`);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -132,6 +154,10 @@ export function CommitSyncModal({
     setFeedback(null);
     try {
       const res = await api.gitPushRepo(repoId, remoteTarget);
+      if (!res.success) {
+        setError(res.message);
+        return;
+      }
       setFeedback(res.message);
       await loadStatus(true);
       onSynced(res.message);
@@ -368,7 +394,13 @@ export function CommitSyncModal({
                   <button
                     type="button"
                     onClick={() =>
-                      setSelected(new Set(status.doc_changes.map((c) => c.path)))
+                      setSelected(
+                        new Set(
+                          status.doc_changes
+                            .filter((c) => c.status !== 'conflict')
+                            .map((c) => c.path)
+                        )
+                      )
                     }
                     className="text-xs text-[var(--accent)] hover:underline cursor-pointer"
                   >
@@ -425,7 +457,7 @@ export function CommitSyncModal({
                   onKeyDown={(e) => {
                     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                       e.preventDefault();
-                      void handleCommit(status.remotes.length > 0);
+                      void handleCommit(false);
                     }
                   }}
                   placeholder={t.gitModal.commitPlaceholder}
