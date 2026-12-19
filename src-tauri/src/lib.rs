@@ -191,7 +191,7 @@ fn open_repo_workspace(
 
     let summary = build_summary(&entry);
     let data = build_repo_workspace(&entry, summary)?;
-    let _ = watcher.watch_repo(app, entry.id.clone(), Path::new(&entry.path));
+    watcher.watch_repo(app, entry.id.clone(), Path::new(&entry.path))?;
     Ok(data)
 }
 
@@ -224,7 +224,7 @@ fn init_docnook(
     cfg.repos[idx].icon = manifest.icon.clone();
     save_config(&cfg)?;
 
-    let _ = watcher.watch_repo(app, repo_id, Path::new(&repo_path));
+    watcher.watch_repo(app, repo_id, Path::new(&repo_path))?;
     Ok(manifest)
 }
 
