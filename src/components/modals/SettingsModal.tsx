@@ -1,9 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Cpu, Folder, Server } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Cpu, RefreshCw } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
-import { api, pickDirectory } from '@/lib/tauri';
-import type { AiProvider, AppConfig, CliAvailability, Locale, ThemeMode } from '@/types';
+import { api } from '@/lib/tauri';
+import type { AiConfig, AiProvider, AppConfig, CliAvailability, Locale, ThemeMode } from '@/types';
+
+const DEFAULT_AI: AiConfig = {
+  provider: 'agy',
+  model: '',
+  fast_model: '',
+  reasoning_model: '',
+  api_key: '',
+  base_url: 'http://localhost:11434/v1',
+  idle_timeout_secs: 45,
+  hard_timeout_secs: 300,
+  max_turns: 4,
+  concurrency: 3,
+};
 
 interface SettingsModalProps {
   open: boolean;
@@ -14,11 +27,11 @@ interface SettingsModalProps {
 
 export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsModalProps) {
   const { t } = useI18n();
+  const baseId = useId();
   const [draft, setDraft] = useState<AppConfig>(config);
   const [cli, setCli] = useState<CliAvailability | null>(null);
-  const [testing, setTesting] = useState(false);
-  const [testOk, setTestOk] = useState<string | null>(null);
-  const [testErr, setTestErr] = useState<string | null>(null);
+  const [refreshingCli, setRefreshingCli] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const configRef = useRef(config);
@@ -29,10 +42,9 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
       const current = configRef.current;
       setDraft({
         ...current,
-        ai: current.ai ?? { provider: 'agy', model: '', api_key: '' },
+        ai: { ...DEFAULT_AI, ...(current.ai ?? {}) },
       });
-      setTestOk(null);
-      setTestErr(null);
+      setError(null);
       api
         .checkAiAvailability()
         .then(setCli)
@@ -40,98 +52,106 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
     }
   }, [open]);
 
+  const handleRefreshModels = async () => {
+    setRefreshingCli(true);
+    try {
+      const next = await api.refreshAiAvailability();
+      setCli(next);
+    } catch {
+      // ignore transient errors
+    } finally {
+      setRefreshingCli(false);
+    }
+  };
+
   const providers: Array<{
     id: AiProvider;
     title: string;
-    defaultModel: string;
+    fastDefault: string;
+    reasoningDefault: string;
     ready: boolean;
     needsKey: boolean;
+    needsBaseUrl?: boolean;
   }> = [
     {
       id: 'agy',
       title: 'Antigravity (agy)',
-      defaultModel: cli?.agy_default_model ?? 'gemini-4-hydrogen-low',
+      fastDefault: cli?.agy_fast_model || cli?.agy_default_model || 'gemini-4-carbon-low',
+      reasoningDefault: cli?.agy_reasoning_model || 'gemini-4-carbon-medium',
       ready: cli?.agy_available ?? true,
       needsKey: false,
     },
     {
       id: 'claude',
       title: 'Claude CLI',
-      defaultModel: cli?.claude_default_model ?? 'sonnet',
+      fastDefault: 'haiku',
+      reasoningDefault: cli?.claude_default_model ?? 'sonnet',
       ready: cli?.claude_available ?? false,
       needsKey: false,
     },
     {
       id: 'vibe',
       title: 'Mistral Vibe',
-      defaultModel: cli?.vibe_default_model ?? 'mistral-medium-3.5',
+      fastDefault: cli?.vibe_default_model ?? 'mistral-medium-3.5',
+      reasoningDefault: cli?.vibe_default_model ?? 'mistral-medium-3.5',
       ready: cli?.vibe_available ?? false,
       needsKey: false,
     },
     {
       id: 'gemini_api',
       title: 'Gemini API',
-      defaultModel: cli?.gemini_default_model ?? 'gemini-2.5-flash',
+      fastDefault: cli?.gemini_default_model ?? 'gemini-2.5-flash',
+      reasoningDefault: cli?.gemini_default_model ?? 'gemini-2.5-flash',
       ready: true,
       needsKey: true,
     },
     {
       id: 'anthropic_api',
       title: 'Anthropic API',
-      defaultModel: cli?.anthropic_default_model ?? 'claude-sonnet-4-5',
+      fastDefault: 'claude-haiku-4-5',
+      reasoningDefault: cli?.anthropic_default_model ?? 'claude-sonnet-4-5',
       ready: true,
       needsKey: true,
     },
     {
       id: 'open_ai_api',
       title: 'OpenAI API',
-      defaultModel: cli?.openai_default_model ?? 'gpt-4.1-mini',
+      fastDefault: cli?.openai_default_model ?? 'gpt-4.1-mini',
+      reasoningDefault: 'gpt-4.1',
       ready: true,
       needsKey: true,
     },
     {
       id: 'mistral_api',
       title: 'Mistral API',
-      defaultModel: cli?.mistral_default_model ?? 'mistral-medium-latest',
+      fastDefault: 'mistral-small-latest',
+      reasoningDefault: cli?.mistral_default_model ?? 'mistral-medium-latest',
       ready: true,
       needsKey: true,
+    },
+    {
+      id: 'local_open_ai',
+      title: 'Ollama / Local',
+      fastDefault: cli?.local_default_model ?? 'qwen2.5-coder:14b',
+      reasoningDefault: cli?.local_default_model ?? 'qwen2.5-coder:14b',
+      ready: true,
+      needsKey: false,
+      needsBaseUrl: true,
     },
   ];
 
   const selectedProvider = providers.find((p) => p.id === draft.ai.provider) ?? providers[0];
 
-  const handleTestGitNook = async () => {
-    setTesting(true);
-    setTestOk(null);
-    setTestErr(null);
-    try {
-      const info = await api.testGitNookConnection(draft.gitnook.url, draft.gitnook.token);
-      setDraft((prev) => ({
-        ...prev,
-        gitnook: {
-          ...prev.gitnook,
-          username: info.username,
-          ssh_host: info.ssh_host,
-          ssh_port: info.ssh_port,
-        },
-      }));
-      setTestOk(t.settings.connectedAs(info.username));
-    } catch (e) {
-      setTestErr(String(e));
-    } finally {
-      setTesting(false);
-    }
-  };
-
   const handleSave = async () => {
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
+    setError(null);
     try {
       await onSaveConfig(draft);
       onClose();
     } catch (e) {
-      setTestErr(String(e));
+      setError(String(e));
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -141,17 +161,31 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
   return (
     <Modal open={open} onClose={onClose} title={t.settings.title} maxWidthClass="w-[620px]">
       <div className="p-6 space-y-6 overflow-y-auto scroller">
-        {/* AI Agent Provider (aligned with GitNook Desktop) */}
+        {/* AI Harness Runtime */}
         <section className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-[var(--accent)]" />
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              {t.settings.aiSection}
-            </h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-[var(--accent)]" />
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                {t.settings.aiSection}
+              </h2>
+            </div>
+
+            <button
+              type="button"
+              disabled={refreshingCli}
+              onClick={() => void handleRefreshModels()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] border bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer disabled:opacity-50"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <RefreshCw className={`w-3 h-3 ${refreshingCli ? 'animate-spin' : ''}`} />
+              {refreshingCli ? t.settings.aiRefreshingModels : t.settings.aiRefreshModels}
+            </button>
           </div>
+
           <p className="text-xs text-[var(--text-secondary)]">{t.settings.aiDesc}</p>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {providers.map((p) => {
               const active = draft.ai.provider === p.id;
               return (
@@ -173,7 +207,7 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-semibold truncate">{p.title}</span>
-                    {!p.needsKey && (
+                    {!p.needsKey && !p.needsBaseUrl && (
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
                         title={p.ready ? t.settings.aiCliReady : t.settings.aiCliMissing}
@@ -186,48 +220,215 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
                     )}
                   </div>
                   <div className="text-[10px] font-mono text-[var(--text-muted)] truncate mt-1">
-                    {p.defaultModel}
+                    {p.fastDefault}
                   </div>
                 </button>
               );
             })}
           </div>
 
+          {/* 2-tier Model Routing */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                {t.settings.aiModelLabel}
+              <label
+                htmlFor={`${baseId}-fast-model`}
+                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+              >
+                {t.settings.aiFastModelLabel}
               </label>
               <input
+                id={`${baseId}-fast-model`}
                 type="text"
-                placeholder={t.settings.aiModelPlaceholder(selectedProvider.defaultModel)}
-                value={draft.ai.model}
+                placeholder={t.settings.aiModelPlaceholder(selectedProvider.fastDefault)}
+                value={draft.ai.fast_model}
                 onChange={(e) =>
-                  setDraft({ ...draft, ai: { ...draft.ai, model: e.target.value } })
+                  setDraft({ ...draft, ai: { ...draft.ai, fast_model: e.target.value } })
                 }
-                className="w-full px-3 py-2 rounded-xl border text-sm font-mono bg-[var(--bg-canvas)]"
+                className="w-full px-3 py-2 rounded-xl border text-xs font-mono bg-[var(--bg-canvas)]"
                 style={{ borderColor: 'var(--border-subtle)' }}
               />
             </div>
 
-            {selectedProvider.needsKey && (
+            <div>
+              <label
+                htmlFor={`${baseId}-reasoning-model`}
+                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+              >
+                {t.settings.aiReasoningModelLabel}
+              </label>
+              <input
+                id={`${baseId}-reasoning-model`}
+                type="text"
+                placeholder={t.settings.aiModelPlaceholder(selectedProvider.reasoningDefault)}
+                value={draft.ai.reasoning_model}
+                onChange={(e) =>
+                  setDraft({ ...draft, ai: { ...draft.ai, reasoning_model: e.target.value } })
+                }
+                className="w-full px-3 py-2 rounded-xl border text-xs font-mono bg-[var(--bg-canvas)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+          </div>
+
+          {selectedProvider.needsKey && (
+            <div>
+              <label
+                htmlFor={`${baseId}-api-key`}
+                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+              >
+                {t.settings.aiApiKeyLabel} ({selectedProvider.title})
+              </label>
+              <input
+                id={`${baseId}-api-key`}
+                type="password"
+                placeholder="sk-... / AIza..."
+                value={draft.ai.api_key}
+                onChange={(e) =>
+                  setDraft({ ...draft, ai: { ...draft.ai, api_key: e.target.value } })
+                }
+                className="w-full px-3 py-2 rounded-xl border text-xs font-mono bg-[var(--bg-canvas)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+          )}
+
+          {selectedProvider.needsBaseUrl && (
+            <div>
+              <label
+                htmlFor={`${baseId}-base-url`}
+                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+              >
+                {t.settings.aiBaseUrlLabel}
+              </label>
+              <input
+                id={`${baseId}-base-url`}
+                type="url"
+                placeholder="http://localhost:11434/v1"
+                value={draft.ai.base_url}
+                onChange={(e) =>
+                  setDraft({ ...draft, ai: { ...draft.ai, base_url: e.target.value } })
+                }
+                className="w-full px-3 py-2 rounded-xl border text-xs font-mono bg-[var(--bg-canvas)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+            </div>
+          )}
+
+          {/* Native collapsible disclosure for Harness anti-timeout budgets */}
+          <details
+            className="rounded-xl border bg-[var(--bg-canvas)] px-3.5 py-2.5"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <summary className="cursor-pointer select-none text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              {t.settings.aiAdvancedSummary}
+            </summary>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3">
               <div>
-                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                  {t.settings.aiApiKeyLabel} ({selectedProvider.title})
+                <label
+                  htmlFor={`${baseId}-idle`}
+                  className="block text-[11px] text-[var(--text-muted)] mb-1"
+                >
+                  {t.settings.aiIdleTimeoutLabel}
                 </label>
                 <input
-                  type="password"
-                  placeholder="sk-... / AIza..."
-                  value={draft.ai.api_key}
+                  id={`${baseId}-idle`}
+                  type="number"
+                  min={10}
+                  max={600}
+                  value={draft.ai.idle_timeout_secs}
                   onChange={(e) =>
-                    setDraft({ ...draft, ai: { ...draft.ai, api_key: e.target.value } })
+                    setDraft({
+                      ...draft,
+                      ai: {
+                        ...draft.ai,
+                        idle_timeout_secs: Math.max(10, Number(e.target.value) || 45),
+                      },
+                    })
                   }
-                  className="w-full px-3 py-2 rounded-xl border text-sm font-mono bg-[var(--bg-canvas)]"
+                  className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono bg-[var(--bg-surface)]"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 />
               </div>
-            )}
-          </div>
+
+              <div>
+                <label
+                  htmlFor={`${baseId}-hard`}
+                  className="block text-[11px] text-[var(--text-muted)] mb-1"
+                >
+                  {t.settings.aiHardTimeoutLabel}
+                </label>
+                <input
+                  id={`${baseId}-hard`}
+                  type="number"
+                  min={30}
+                  max={1800}
+                  value={draft.ai.hard_timeout_secs}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      ai: {
+                        ...draft.ai,
+                        hard_timeout_secs: Math.max(30, Number(e.target.value) || 300),
+                      },
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono bg-[var(--bg-surface)]"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor={`${baseId}-turns`}
+                  className="block text-[11px] text-[var(--text-muted)] mb-1"
+                >
+                  {t.settings.aiMaxTurnsLabel}
+                </label>
+                <input
+                  id={`${baseId}-turns`}
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={draft.ai.max_turns}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      ai: { ...draft.ai, max_turns: Math.max(1, Number(e.target.value) || 4) },
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono bg-[var(--bg-surface)]"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor={`${baseId}-concurrency`}
+                  className="block text-[11px] text-[var(--text-muted)] mb-1"
+                >
+                  {t.settings.aiConcurrencyLabel}
+                </label>
+                <input
+                  id={`${baseId}-concurrency`}
+                  type="number"
+                  min={1}
+                  max={6}
+                  value={draft.ai.concurrency}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      ai: {
+                        ...draft.ai,
+                        concurrency: Math.max(1, Math.min(6, Number(e.target.value) || 3)),
+                      },
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono bg-[var(--bg-surface)]"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                />
+              </div>
+            </div>
+          </details>
         </section>
 
         {/* Appearance & Language */}
@@ -241,10 +442,14 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label
+                htmlFor={`${baseId}-theme`}
+                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+              >
                 {t.settings.themeLabel}
               </label>
               <select
+                id={`${baseId}-theme`}
                 value={draft.theme}
                 onChange={(e) => setDraft({ ...draft, theme: e.target.value as ThemeMode })}
                 className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
@@ -257,10 +462,14 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              <label
+                htmlFor={`${baseId}-locale`}
+                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+              >
                 {t.settings.localeLabel}
               </label>
               <select
+                id={`${baseId}-locale`}
                 value={draft.locale}
                 onChange={(e) => setDraft({ ...draft, locale: e.target.value as Locale })}
                 className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
@@ -271,106 +480,18 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
               </select>
             </div>
           </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              {t.settings.cloneDirLabel}
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={draft.default_clone_dir}
-                onChange={(e) => setDraft({ ...draft, default_clone_dir: e.target.value })}
-                className="flex-1 px-3 py-2 rounded-xl border text-sm font-mono bg-[var(--bg-canvas)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  const dir = await pickDirectory(t.settings.cloneDirLabel);
-                  if (dir) setDraft((p) => ({ ...p, default_clone_dir: dir }));
-                }}
-                className="px-3 py-2 rounded-xl border bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <Folder className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
         </section>
 
-        {/* GitNook Server */}
-        <section
-          className="space-y-3 pt-4 border-t"
+        {error && (
+          <div className="text-xs text-[var(--status-danger)]" role="alert">
+            {error}
+          </div>
+        )}
+
+        <div
+          className="flex justify-end gap-2 pt-3 border-t"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
-          <div className="flex items-center gap-2">
-            <Server className="w-4 h-4 text-[var(--accent)]" />
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              {t.settings.gitnookSection}
-            </h2>
-          </div>
-          <p className="text-xs text-[var(--text-secondary)]">{t.settings.gitnookDesc}</p>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              {t.settings.gitnookUrl}
-            </label>
-            <input
-              type="url"
-              placeholder={t.settings.gitnookUrlPlaceholder}
-              value={draft.gitnook.url}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  gitnook: { ...draft.gitnook, url: e.target.value },
-                })
-              }
-              className="w-full px-3 py-2 rounded-xl border text-sm font-mono bg-[var(--bg-canvas)]"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-              {t.settings.gitnookToken}
-            </label>
-            <input
-              type="password"
-              placeholder="gnp_..."
-              value={draft.gitnook.token}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  gitnook: { ...draft.gitnook, token: e.target.value },
-                })
-              }
-              className="w-full px-3 py-2 rounded-xl border text-sm font-mono bg-[var(--bg-canvas)]"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            />
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              disabled={testing || !draft.gitnook.url.trim() || !draft.gitnook.token.trim()}
-              onClick={handleTestGitNook}
-              className="px-3.5 py-1.5 rounded-xl text-xs font-medium border bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-45 cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              {testing ? t.common.loading : t.settings.testConnection}
-            </button>
-
-            {testOk && (
-              <span className="inline-flex items-center gap-1 text-xs text-[var(--status-success)] font-medium">
-                <CheckCircle2 className="w-3.5 h-3.5" /> {testOk}
-              </span>
-            )}
-            {testErr && <span className="text-xs text-[var(--status-danger)]">{testErr}</span>}
-          </div>
-        </section>
-
-        <div className="flex justify-end gap-2 pt-3 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
           <button
             type="button"
             onClick={onClose}

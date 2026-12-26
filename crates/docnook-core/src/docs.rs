@@ -10,9 +10,9 @@ use walkdir::WalkDir;
 
 use crate::fsutil::{write_atomic, write_new};
 use crate::models::{
-    default_assets_dir, default_docs_dir, default_root_files, DocNookManifest, DocPageContent,
-    DocPageMeta, DocTreeNode, ManifestSection, RepoEntry, RepoSummary, RepoWorkspaceData,
-    ScannedRepoCandidate, SearchHit,
+    default_assets_dir, default_docs_dir, default_root_files, DocManagedMode, DocNookManifest,
+    DocPageContent, DocPageMeta, DocProvenance, DocTreeNode, ManifestSection, RepoEntry,
+    RepoSummary, RepoWorkspaceData, ScannedRepoCandidate, SearchHit,
 };
 
 pub fn canonical_sections() -> Vec<ManifestSection> {
@@ -409,12 +409,63 @@ pub fn parse_frontmatter(raw: &str) -> (Option<DocPageMeta>, String) {
     let mut order: i32 = 100;
     let mut tags: Vec<String> = Vec::new();
     let mut in_tags = false;
+    let mut in_docnook = false;
+    let mut in_docnook_sources = false;
+    let mut has_docnook = false;
+    let mut provenance = DocProvenance::default();
 
     for line in fm_block.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
+        let is_indented = line.starts_with(' ') || line.starts_with('\t');
+
+        if in_docnook {
+            if is_indented {
+                if in_docnook_sources {
+                    if let Some(item) = trimmed.strip_prefix("- ") {
+                        let src = parse_yaml_scalar(item);
+                        if !src.is_empty() {
+                            provenance.sources.push(src);
+                        }
+                        continue;
+                    }
+                    in_docnook_sources = false;
+                }
+                if let Some((sub_key, sub_val)) = trimmed.split_once(':') {
+                    let sub_key = sub_key.trim();
+                    let sub_val = sub_val.trim();
+                    match sub_key {
+                        "managed" => {
+                            if let Some(mode) = DocManagedMode::parse(&parse_yaml_scalar(sub_val)) {
+                                provenance.managed = mode;
+                            }
+                        }
+                        "synced_commit" => {
+                            let parsed = parse_yaml_scalar(sub_val);
+                            if !parsed.is_empty() {
+                                provenance.synced_commit = Some(parsed);
+                            }
+                        }
+                        "sources" => {
+                            let val_clean = strip_yaml_comment(sub_val).trim();
+                            if val_clean.starts_with('[') && val_clean.ends_with(']') {
+                                provenance.sources = parse_yaml_list(val_clean);
+                            } else if val_clean.is_empty() {
+                                in_docnook_sources = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
+            } else {
+                in_docnook = false;
+                in_docnook_sources = false;
+            }
+        }
+
         if in_tags {
             if let Some(item) = trimmed.strip_prefix("- ") {
                 let tag = parse_yaml_scalar(item);
@@ -456,6 +507,11 @@ pub fn parse_frontmatter(raw: &str) -> (Option<DocPageMeta>, String) {
                         in_tags = true;
                     }
                 }
+                "docnook" => {
+                    has_docnook = true;
+                    in_docnook = true;
+                    in_docnook_sources = false;
+                }
                 _ => {}
             }
         }
@@ -468,6 +524,7 @@ pub fn parse_frontmatter(raw: &str) -> (Option<DocPageMeta>, String) {
             status,
             order,
             tags,
+            docnook: has_docnook.then_some(provenance),
         }),
         body,
     )
@@ -515,6 +572,30 @@ fn frontmatter_lines(meta: &DocPageMeta) -> Vec<String> {
             lines.push(format!("  - {}", yaml_scalar(tag)));
         }
     }
+    if let Some(prov) = meta.docnook.as_ref() {
+        lines.push("docnook:".to_string());
+        lines.push(format!("  managed: {}", prov.managed.as_str()));
+        let sources: Vec<&str> = prov
+            .sources
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !sources.is_empty() {
+            lines.push("  sources:".to_string());
+            for src in sources {
+                lines.push(format!("    - {}", yaml_scalar(src)));
+            }
+        }
+        if let Some(commit) = prov
+            .synced_commit
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            lines.push(format!("  synced_commit: {}", yaml_scalar(commit)));
+        }
+    }
     lines.push("---".to_string());
     lines
 }
@@ -552,7 +633,10 @@ fn merge_frontmatter(existing: &str, meta: &DocPageMeta, body: &str) -> String {
             None
         };
         if let Some(key) = key {
-            if matches!(key, "title" | "icon" | "status" | "order" | "tags") {
+            if matches!(
+                key,
+                "title" | "icon" | "status" | "order" | "tags" | "docnook"
+            ) {
                 if !inserted {
                     merged.extend(known_lines.iter().cloned());
                     inserted = true;
@@ -911,6 +995,7 @@ pub fn init_docnook_repo(
                 status: "draft".to_string(),
                 order: 1,
                 tags: Vec::new(),
+                docnook: None,
             };
             let starter = format!(
                 "Section **{}** pour **{}**.\n\n> [!TIP]\n> Tape `/` dans l'éditeur DocNook pour ajouter des titres, callouts, tableaux ou blocs de code.\n",
@@ -935,6 +1020,7 @@ pub fn init_docnook_repo(
         docs_dir: default_docs_dir(),
         assets_dir: default_assets_dir(),
         sections: selected,
+        harness: None,
     };
 
     let json = serde_json::to_string_pretty(&manifest)
@@ -1076,6 +1162,7 @@ fn new_page_meta(title: &str, icon: &str, order: i32) -> DocPageMeta {
         status: "draft".to_string(),
         order,
         tags: Vec::new(),
+        docnook: None,
     }
 }
 
@@ -1425,6 +1512,11 @@ mod tests {
             status: "review".to_string(),
             order: 2,
             tags: vec!["rust".to_string(), "tauri".to_string()],
+            docnook: Some(DocProvenance {
+                managed: DocManagedMode::Hybrid,
+                sources: vec!["src-tauri/src/lib.rs".to_string()],
+                synced_commit: Some("0bde35e".to_string()),
+            }),
         };
         let serialized = serialize_frontmatter(&meta, "## Hello\n\nBody text");
         let (parsed, body) = parse_frontmatter(&serialized);
@@ -1434,6 +1526,10 @@ mod tests {
         assert_eq!(parsed.status, "review");
         assert_eq!(parsed.order, 2);
         assert_eq!(parsed.tags, vec!["rust", "tauri"]);
+        let prov = parsed.docnook.expect("docnook provenance should roundtrip");
+        assert_eq!(prov.managed, DocManagedMode::Hybrid);
+        assert_eq!(prov.sources, vec!["src-tauri/src/lib.rs"]);
+        assert_eq!(prov.synced_commit.as_deref(), Some("0bde35e"));
         assert!(body.starts_with("## Hello"));
     }
 
@@ -1449,6 +1545,7 @@ mod tests {
                 "quote\"".to_string(),
                 "line\nbreak".to_string(),
             ],
+            docnook: None,
         };
         let serialized = serialize_frontmatter(&meta, "Body");
         let (parsed, body) = parse_frontmatter(&serialized);
@@ -1486,6 +1583,7 @@ mod tests {
             status: "review".to_string(),
             order: 3,
             tags: vec!["new".to_string()],
+            docnook: None,
         };
         save_doc_page(dir.path(), "docs/page.md", "new body", Some(&meta)).unwrap();
         let raw = fs::read_to_string(path).unwrap();
@@ -1505,6 +1603,7 @@ mod tests {
             status: "draft".to_string(),
             order: 20,
             tags: vec!["ai".to_string()],
+            docnook: None,
         };
         let rel_path = create_doc_page_with_content(
             dir.path(),

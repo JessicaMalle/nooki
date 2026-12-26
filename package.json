@@ -11,8 +11,10 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "lint:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
-    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "lint:rust": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "test:rust": "cargo test --workspace",
+    "doc:check": "cargo run -q -p docnook-cli -- check",
+    "doc:drift": "cargo run -q -p docnook-cli -- drift",
     "tauri": "tauri",
     "setup:macos": "bash scripts/setup-macos.sh"
   },
@@ -32,6 +34,7 @@
     "lowlight": "^3.3.0",
     "lucide-react": "^0.511.0",
     "marked": "^15.0.12",
+    "mermaid": "^13.0.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

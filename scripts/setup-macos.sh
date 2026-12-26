@@ -14,8 +14,13 @@ npm test
 npm run test:rust
 npm run tauri build -- --bundles app,dmg
 
-APP_PATH="src-tauri/target/release/bundle/macos/DocNook.app"
-DMG_PATH="$(find src-tauri/target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' -print -quit)"
+BUNDLE_DIR="target/release/bundle"
+if [[ ! -d "$BUNDLE_DIR" && -d "src-tauri/target/release/bundle" ]]; then
+  BUNDLE_DIR="src-tauri/target/release/bundle"
+fi
+
+APP_PATH="$BUNDLE_DIR/macos/DocNook.app"
+DMG_PATH="$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)"
 
 codesign --verify --deep --strict "$APP_PATH"
 if [[ -z "$DMG_PATH" ]]; then

@@ -135,51 +135,64 @@ dialog.dn-dialog::backdrop {
   -webkit-app-region: no-drag;
 }
 
-/* Notion-like TipTap editor canvas */
+/* Clean reading canvas (.dn-prose) + TipTap editor canvas (.dn-editor .ProseMirror) */
+.dn-prose,
 .dn-editor .ProseMirror {
   outline: none;
-  min-height: 420px;
   font-size: 15.5px;
-  line-height: 1.72;
+  line-height: 1.75;
   color: var(--text-primary);
   caret-color: var(--accent);
 }
 
-.dn-editor .ProseMirror > * + * {
-  margin-top: 0.72em;
+.dn-editor .ProseMirror {
+  min-height: 420px;
 }
 
+.dn-prose > div > * + *,
+.dn-editor .ProseMirror > * + * {
+  margin-top: 0.78em;
+}
+
+.dn-prose h1,
 .dn-editor .ProseMirror h1 {
   font-size: 1.85rem;
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.25;
-  margin-top: 1.5em;
+  margin-top: 1.4em;
   margin-bottom: 0.45em;
   color: var(--text-primary);
 }
 
+.dn-prose > div:first-child > h1:first-child {
+  margin-top: 0;
+}
+
+.dn-prose h2,
 .dn-editor .ProseMirror h2 {
   font-size: 1.38rem;
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.32;
-  margin-top: 1.5em;
-  margin-bottom: 0.4em;
+  margin-top: 1.6em;
+  margin-bottom: 0.45em;
   padding-bottom: 0.25em;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-primary);
 }
 
+.dn-prose h3,
 .dn-editor .ProseMirror h3 {
   font-size: 1.12rem;
   font-weight: 600;
   line-height: 1.4;
-  margin-top: 1.25em;
+  margin-top: 1.3em;
   margin-bottom: 0.3em;
   color: var(--text-primary);
 }
 
+.dn-prose h4,
 .dn-editor .ProseMirror h4 {
   font-size: 1rem;
   font-weight: 600;
@@ -197,6 +210,7 @@ dialog.dn-dialog::backdrop {
   opacity: 0.75;
 }
 
+.dn-prose a,
 .dn-editor .ProseMirror a {
   color: var(--accent);
   text-decoration: underline;
@@ -204,11 +218,13 @@ dialog.dn-dialog::backdrop {
   cursor: pointer;
 }
 
+.dn-prose strong,
 .dn-editor .ProseMirror strong {
   font-weight: 650;
   color: var(--text-primary);
 }
 
+.dn-prose code,
 .dn-editor .ProseMirror code {
   font-family: var(--font-mono);
   font-size: 0.86em;
@@ -219,6 +235,7 @@ dialog.dn-dialog::backdrop {
   color: var(--accent-strong);
 }
 
+.dn-prose pre,
 .dn-editor .ProseMirror pre {
   font-family: var(--font-mono);
   font-size: 13px;
@@ -232,6 +249,7 @@ dialog.dn-dialog::backdrop {
   margin: 1rem 0;
 }
 
+.dn-prose pre code,
 .dn-editor .ProseMirror pre code {
   background: transparent;
   border: none;
@@ -271,6 +289,7 @@ dialog.dn-dialog::backdrop {
   color: #7dd3fc;
 }
 
+.dn-prose blockquote,
 .dn-editor .ProseMirror blockquote {
   border-left: 3px solid var(--accent);
   background: var(--bg-pill);
@@ -280,29 +299,51 @@ dialog.dn-dialog::backdrop {
   margin: 0.9rem 0;
 }
 
+.dn-prose ul,
 .dn-editor .ProseMirror ul {
   list-style-type: disc;
   padding-left: 1.45rem;
 }
 
+.dn-prose ol,
 .dn-editor .ProseMirror ol {
   list-style-type: decimal;
   padding-left: 1.5rem;
 }
 
+.dn-prose li,
 .dn-editor .ProseMirror li {
   margin: 0.25rem 0;
 }
 
+.dn-prose ul[data-type='taskList'],
 .dn-editor .ProseMirror ul[data-type='taskList'] {
   list-style: none;
   padding-left: 0.2rem;
 }
 
+.dn-prose ul[data-type='taskList'] li,
 .dn-editor .ProseMirror ul[data-type='taskList'] li {
   display: flex;
   align-items: flex-start;
   gap: 0.55rem;
+}
+
+.dn-prose ul[data-type='taskList'] li::before {
+  content: '☐';
+  color: var(--text-muted);
+  flex-shrink: 0;
+  margin-top: 0.05rem;
+}
+
+.dn-prose ul[data-type='taskList'] li[data-checked='true']::before {
+  content: '☑';
+  color: var(--accent);
+}
+
+.dn-prose ul[data-type='taskList'] li[data-checked='true'] > p {
+  text-decoration: line-through;
+  color: var(--text-muted);
 }
 
 .dn-editor .ProseMirror ul[data-type='taskList'] li > label {
@@ -322,12 +363,14 @@ dialog.dn-dialog::backdrop {
   color: var(--text-muted);
 }
 
+.dn-prose hr,
 .dn-editor .ProseMirror hr {
   border: none;
   border-top: 1px solid var(--border-subtle);
   margin: 1.6rem 0;
 }
 
+.dn-prose img,
 .dn-editor .ProseMirror img {
   max-width: 100%;
   height: auto;
@@ -336,7 +379,8 @@ dialog.dn-dialog::backdrop {
   margin: 0.85rem 0;
 }
 
-/* Editable GFM Tables */
+/* GFM Tables */
+.dn-prose table,
 .dn-editor .ProseMirror table {
   border-collapse: collapse;
   width: 100%;
@@ -347,6 +391,8 @@ dialog.dn-dialog::backdrop {
   font-size: 14px;
 }
 
+.dn-prose th,
+.dn-prose td,
 .dn-editor .ProseMirror th,
 .dn-editor .ProseMirror td {
   border: 1px solid var(--border-subtle);
@@ -356,10 +402,24 @@ dialog.dn-dialog::backdrop {
   min-width: 90px;
 }
 
+.dn-prose th,
 .dn-editor .ProseMirror th {
   background: var(--bg-elevated);
   font-weight: 600;
   color: var(--text-primary);
+}
+
+/* Mermaid Diagram Card */
+.dn-mermaid-card {
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.dn-mermaid-svg svg {
+  max-width: 100%;
+  height: auto;
 }
 
 .dn-editor .ProseMirror .selectedCell::after {

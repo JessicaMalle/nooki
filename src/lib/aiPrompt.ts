@@ -29,7 +29,7 @@ When creating or updating documentation in this repository, strictly follow the 
      - topic
    ---
    \`\`\`
-6. **GitHub-native Markdown**: use standard GFM tables, fenced code blocks with language tags, and GitHub alerts (\`> [!NOTE]\`, \`> [!TIP]\`, \`> [!IMPORTANT]\`, \`> [!WARNING]\`, \`> [!CAUTION]\`).`;
+6. **GitHub-native Markdown & Mermaid**: use standard GFM tables, fenced code blocks with language tags, **Mermaid diagrams** (\`\`\`mermaid) for architecture and data flows, and GitHub alerts (\`> [!NOTE]\`, \`> [!TIP]\`, \`> [!IMPORTANT]\`, \`> [!WARNING]\`, \`> [!CAUTION]\`).`;
   }
 
   return `# Convention de documentation DocNook (${repoName})
@@ -59,5 +59,5 @@ Lorsque tu crées ou mets à jour la documentation dans ce dépôt, suis stricte
      - sujet
    ---
    \`\`\`
-6. **Markdown compatible GitHub / GitNook** : utilise les tableaux GFM, les blocs de code avec langage, et les callouts GitHub (\`> [!NOTE]\`, \`> [!TIP]\`, \`> [!IMPORTANT]\`, \`> [!WARNING]\`, \`> [!CAUTION]\`).`;
+6. **Markdown compatible GitHub / GitNook & Mermaid** : utilise les tableaux GFM, les blocs de code avec langage, les **schémas Mermaid** (\`\`\`mermaid) pour visualiser l'architecture et les flux, et les callouts GitHub (\`> [!NOTE]\`, \`> [!TIP]\`, \`> [!IMPORTANT]\`, \`> [!WARNING]\`, \`> [!CAUTION]\`).`;
 }

@@ -4,10 +4,8 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
-  GitBranch,
   GitCommit,
   Loader2,
-  RefreshCw,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
@@ -16,11 +14,12 @@ import { useI18n } from '@/i18n';
 import { api } from '@/lib/tauri';
 import type { GitConflictFile, GitDocStatus } from '@/types';
 
-type ActiveAction = 'idle' | 'committing' | 'pushing' | 'pulling' | 'refreshing';
+type ActiveAction = 'idle' | 'committing' | 'pushing' | 'pulling';
 
 interface CommitSyncModalProps {
   open: boolean;
   repoId: string;
+  initialMessage?: string | null;
   onClose: () => void;
   onSynced: (toastMessage?: string) => void;
   onOpenConflicts: (conflicts: GitConflictFile[]) => void;
@@ -29,6 +28,7 @@ interface CommitSyncModalProps {
 export function CommitSyncModal({
   open,
   repoId,
+  initialMessage,
   onClose,
   onSynced,
   onOpenConflicts,
@@ -36,8 +36,7 @@ export function CommitSyncModal({
   const { t } = useI18n();
   const [status, setStatus] = useState<GitDocStatus | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [message, setMessage] = useState('docs: ');
-  const [remoteTarget, setRemoteTarget] = useState('__all__');
+  const [message, setMessage] = useState(t.gitModal.defaultMessage);
   const [loading, setLoading] = useState(false);
   const [action, setAction] = useState<ActiveAction>('idle');
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -89,8 +88,7 @@ export function CommitSyncModal({
       setFeedback(null);
       setError(null);
       updateAction('idle');
-      setMessage('docs: ');
-      setRemoteTarget('__all__');
+      setMessage(initialMessage?.trim() || t.gitModal.defaultMessage);
       void loadStatus(false);
     } else {
       statusRequestRef.current += 1;
@@ -125,14 +123,14 @@ export function CommitSyncModal({
       let msg = t.gitModal.committedOk(count);
       if (andPush && status && status.remotes.length > 0) {
         updateAction('pushing');
-        const res = await api.gitPushRepo(repoId, remoteTarget);
+        const res = await api.gitPushRepo(repoId, '__all__');
         if (!res.success) {
           throw new Error(`Commit créé, mais ${res.message}`);
         }
         msg = t.gitModal.committedAndPushed(count, res.message);
       }
       setFeedback(msg);
-      setMessage('docs: ');
+      setMessage(t.gitModal.defaultMessage);
       await loadStatus(true);
       notified = true;
       onSynced(msg);
@@ -154,10 +152,8 @@ export function CommitSyncModal({
     setError(null);
     setFeedback(null);
     try {
-      const targets = remoteTarget === '__all__'
-        ? status?.remotes.map((remote) => remote.name) ?? []
-        : [remoteTarget];
-      let message = '';
+      const targets = status?.remotes.map((remote) => remote.name) ?? [];
+      let resultMessage = '';
       for (const target of targets) {
         const res = await api.gitPullRepo(repoId, target);
         if (res.conflicts.length > 0) {
@@ -182,16 +178,16 @@ export function CommitSyncModal({
           return;
         }
         completed += 1;
-        message = res.message;
+        resultMessage = res.message;
       }
       if (completed === 0) {
-        setError('Aucun remote Git configuré');
+        setError(t.gitModal.noRemote);
         return;
       }
-      setFeedback(message);
+      setFeedback(resultMessage);
       await loadStatus(true);
       notified = true;
-      onSynced(`Pull : ${message}`);
+      onSynced(`Pull : ${resultMessage}`);
     } catch (e) {
       if (completed > 0 && !notified) {
         await loadStatus(true);
@@ -209,7 +205,7 @@ export function CommitSyncModal({
     setError(null);
     setFeedback(null);
     try {
-      const res = await api.gitPushRepo(repoId, remoteTarget);
+      const res = await api.gitPushRepo(repoId, '__all__');
       if (!res.success) {
         await loadStatus(true);
         notified = true;
@@ -232,15 +228,6 @@ export function CommitSyncModal({
     }
   };
 
-  const handleRefresh = async () => {
-    if (!beginAction('refreshing')) return;
-    try {
-      await loadStatus(true);
-    } finally {
-      endAction();
-    }
-  };
-
   const actionLabel =
     action === 'committing'
       ? t.gitModal.committing
@@ -250,16 +237,19 @@ export function CommitSyncModal({
           ? t.gitModal.pulling
           : null;
 
+  const totalAhead = status?.remotes.reduce((max, r) => Math.max(max, r.ahead), 0) ?? 0;
+  const hasRemote = (status?.remotes.length ?? 0) > 0;
+
   return (
-    <Modal open={open} onClose={onClose} title={t.gitModal.title} maxWidthClass="w-[640px]">
-      <div className="p-6 space-y-4 overflow-y-auto scroller">
+    <Modal open={open} onClose={onClose} title={t.gitModal.title} maxWidthClass="w-[500px]">
+      <div className="p-5 space-y-4 overflow-y-auto scroller">
         {loading || (!status && !error) ? (
-          <div className="py-10 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
+          <div className="py-8 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">
             <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
             {t.common.loading}
           </div>
         ) : !status ? (
-          <div className="py-8 text-center space-y-3" role="alert">
+          <div className="py-6 text-center space-y-3" role="alert">
             <p className="text-sm text-[var(--status-danger)] break-words">{error}</p>
             <button
               type="button"
@@ -271,158 +261,49 @@ export function CommitSyncModal({
             </button>
           </div>
         ) : !status.is_git_repo ? (
-          <div className="py-8 text-center text-sm text-[var(--text-secondary)]">
+          <div className="py-6 text-center text-sm text-[var(--text-secondary)]">
             {t.gitModal.noGit}
           </div>
         ) : (
           <>
-            {/* Branch & Remote Sync Bar */}
-            <div
-              className="p-3.5 rounded-xl border bg-[var(--bg-elevated)] space-y-2.5"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-sm">
-                  <GitBranch className="w-4 h-4 text-[var(--accent)]" />
-                  <span className="text-xs text-[var(--text-muted)]">{t.gitModal.branch}:</span>
-                  <span className="font-mono font-semibold">{status.branch ?? 'HEAD'}</span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {status.remotes.length > 0 && (
-                    <select
-                      disabled={busy}
-                      value={remoteTarget}
-                      onChange={(e) => setRemoteTarget(e.target.value)}
-                      className="text-xs px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] disabled:opacity-50"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <option value="__all__">{t.gitModal.pushAll}</option>
-                      {status.remotes.map((r) => (
-                        <option key={r.name} value={r.name}>
-                          {r.name} (↑{r.ahead} ↓{r.behind})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={busy || status.remotes.length === 0}
-                    onClick={handlePull}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] disabled:opacity-45 cursor-pointer"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    {action === 'pulling' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
-                    ) : (
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    )}
-                    {t.gitModal.pull}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busy || status.remotes.length === 0}
-                    onClick={handlePushOnly}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] disabled:opacity-45 cursor-pointer"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    {action === 'pushing' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
-                    ) : (
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    )}
-                    {t.gitModal.push}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleRefresh()}
-                    aria-label={t.common.refresh}
-                    className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-muted)] cursor-pointer disabled:opacity-45"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${action === 'refreshing' ? 'animate-spin' : ''}`}
-                    />
-                  </button>
-                </div>
-              </div>
-
-              {/* Remote badges */}
-              {status.remotes.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                  {status.remotes.map((r) => (
-                    <span
-                      key={r.name}
-                      title={r.url}
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono bg-[var(--bg-surface)] border text-[var(--text-secondary)]"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <span className="font-semibold text-[var(--text-primary)]">{r.name}</span>
-                      <span
-                        style={{
-                          color: r.ahead > 0 ? 'var(--accent)' : 'var(--text-muted)',
-                        }}
-                      >
-                        ↑{r.ahead}
-                      </span>
-                      <span
-                        style={{
-                          color: r.behind > 0 ? 'var(--status-warning)' : 'var(--text-muted)',
-                        }}
-                      >
-                        ↓{r.behind}
-                      </span>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Live progress banner */}
             {actionLabel && (
               <div
-                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border bg-[var(--accent-soft)] text-xs font-medium text-[var(--accent)]"
+                className="flex items-center gap-2 px-3 py-2 rounded-xl border bg-[var(--accent-soft)] text-xs font-medium text-[var(--accent)]"
                 style={{ borderColor: 'var(--border-strong)' }}
               >
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                 <span>{actionLabel}</span>
               </div>
             )}
 
-            {/* Success banner */}
             {feedback && !actionLabel && (
               <div
-                className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-xs font-medium"
+                className="flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-medium"
                 style={{
                   borderColor: 'var(--status-success)',
                   backgroundColor: 'rgba(21, 128, 61, 0.1)',
                   color: 'var(--status-success)',
                 }}
               >
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>{feedback}</span>
               </div>
             )}
 
-            {/* Error banner */}
             {error && !actionLabel && (
               <div
-                className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl border text-xs"
+                className="flex items-start gap-2 px-3 py-2 rounded-xl border text-xs"
                 style={{
                   borderColor: 'var(--status-danger)',
                   backgroundColor: 'rgba(185, 28, 28, 0.08)',
                   color: 'var(--status-danger)',
                 }}
               >
-                <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span className="break-words">{error}</span>
               </div>
             )}
 
-            {/* Conflicts Banner */}
             {status.conflicts.length > 0 && (
               <div
                 className="flex items-center justify-between gap-3 p-3 rounded-xl border"
@@ -449,10 +330,9 @@ export function CommitSyncModal({
               </div>
             )}
 
-            {/* Code isolation reassurance */}
             {status.code_dirty_count > 0 && (
               <div
-                className="flex items-center gap-2 px-3 py-2 rounded-xl border text-xs bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                className="flex items-center gap-2 px-3 py-2 rounded-xl border text-xs bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
                 <ShieldCheck className="w-4 h-4 text-[var(--status-success)] shrink-0" />
@@ -460,44 +340,25 @@ export function CommitSyncModal({
               </div>
             )}
 
-            {/* Doc changes list */}
+            {/* Modified doc pages */}
             <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  {t.gitModal.docChangesTitle} ({status.doc_changes.length})
-                </span>
-                {status.doc_changes.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelected(
-                        new Set(
-                          status.doc_changes
-                            .filter((c) => c.status !== 'conflict')
-                            .map((c) => c.path)
-                        )
-                      )
-                    }
-                    className="text-xs text-[var(--accent)] hover:underline cursor-pointer"
-                  >
-                    {t.gitModal.selectAll}
-                  </button>
-                )}
+              <div className="text-xs font-medium text-[var(--text-secondary)] mb-2">
+                {t.gitModal.docChangesTitle} ({status.doc_changes.length})
               </div>
 
               {status.doc_changes.length === 0 ? (
                 <div
-                  className="py-6 text-center text-xs text-[var(--text-muted)] rounded-xl border border-dashed"
+                  className="py-5 text-center text-xs text-[var(--text-muted)] rounded-xl border border-dashed"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 >
                   {t.gitModal.noDocChanges}
                 </div>
               ) : (
-                <div className="max-h-48 overflow-y-auto scroller space-y-1 pr-1">
+                <div className="max-h-44 overflow-y-auto scroller space-y-1">
                   {status.doc_changes.map((ch) => (
                     <label
                       key={ch.path}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)]"
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)]"
                       style={{ borderColor: 'var(--border-subtle)' }}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -510,7 +371,7 @@ export function CommitSyncModal({
                         />
                         <span className="text-xs font-mono truncate">{ch.path}</span>
                       </div>
-                      <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--accent)]">
+                      <span className="text-[10px] uppercase text-[var(--text-muted)]">
                         {ch.status}
                       </span>
                     </label>
@@ -519,7 +380,6 @@ export function CommitSyncModal({
               )}
             </div>
 
-            {/* Commit message */}
             {status.doc_changes.length > 0 && (
               <div>
                 <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
@@ -533,7 +393,7 @@ export function CommitSyncModal({
                   onKeyDown={(e) => {
                     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                       e.preventDefault();
-                      void handleCommit(false);
+                      void handleCommit(hasRemote);
                     }
                   }}
                   placeholder={t.gitModal.commitPlaceholder}
@@ -544,51 +404,71 @@ export function CommitSyncModal({
             )}
 
             <div
-              className="flex justify-end gap-2 pt-3 border-t"
+              className="flex items-center justify-between gap-2 pt-3 border-t"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl text-sm bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-45 cursor-pointer"
-              >
-                {t.common.close}
-              </button>
-              {status.doc_changes.length > 0 && (
-                <>
+              <div>
+                {hasRemote && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handlePull}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] disabled:opacity-45 cursor-pointer"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    {action === 'pulling' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
+                    ) : (
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    )}
+                    {t.gitModal.pull}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {status.doc_changes.length > 0 ? (
                   <button
                     type="button"
                     disabled={busy || selected.size === 0 || !message.trim()}
-                    onClick={() => void handleCommit(false)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium border bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-45 cursor-pointer"
-                    style={{ borderColor: 'var(--border-subtle)' }}
+                    onClick={() => void handleCommit(hasRemote)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white disabled:opacity-45 cursor-pointer"
+                    style={{ backgroundColor: 'var(--accent)' }}
                   >
-                    {action === 'committing' ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
+                    {action === 'committing' || action === 'pushing' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : hasRemote ? (
+                      <ArrowUp className="w-4 h-4" />
                     ) : (
                       <GitCommit className="w-4 h-4" />
                     )}
-                    {t.gitModal.commitOnly}
+                    {hasRemote ? t.gitModal.commitAndPush : t.gitModal.commitOnly}
                   </button>
-                  {status.remotes.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={busy || selected.size === 0 || !message.trim()}
-                      onClick={() => void handleCommit(true)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white disabled:opacity-45 cursor-pointer"
-                      style={{ backgroundColor: 'var(--accent)' }}
-                    >
-                      {action === 'committing' || action === 'pushing' ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <ArrowUp className="w-4 h-4" />
-                      )}
-                      {t.gitModal.commitAndPush}
-                    </button>
-                  )}
-                </>
-              )}
+                ) : hasRemote && totalAhead > 0 ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handlePushOnly}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white disabled:opacity-45 cursor-pointer"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                  >
+                    {action === 'pushing' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <ArrowUp className="w-4 h-4" />
+                    )}
+                    {t.gitModal.push} ({totalAhead})
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 rounded-xl text-sm bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    {t.common.close}
+                  </button>
+                )}
+              </div>
             </div>
           </>
         )}

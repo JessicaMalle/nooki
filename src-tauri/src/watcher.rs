@@ -1,19 +1,24 @@
 use std::path::{Component, Path};
-use std::sync::{mpsc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use docnook_core::docs::{effective_docs_dir, load_manifest};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::{AppHandle, Emitter};
 
+const INTERNAL_WRITE_SUPPRESS_WINDOW: Duration = Duration::from_millis(900);
+
 pub struct DocWatcherState {
     watcher: Mutex<Option<RecommendedWatcher>>,
+    last_internal_write: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Default for DocWatcherState {
     fn default() -> Self {
         Self {
             watcher: Mutex::new(None),
+            last_internal_write: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -38,6 +43,13 @@ fn is_relevant(path: &Path) -> bool {
 }
 
 impl DocWatcherState {
+    /// Marks a write initiated by DocNook itself so the watcher suppresses self-triggered echoes.
+    pub fn mark_internal_write(&self) {
+        if let Ok(mut guard) = self.last_internal_write.lock() {
+            *guard = Some(Instant::now());
+        }
+    }
+
     pub fn watch_repo(
         &self,
         app: AppHandle,
@@ -51,11 +63,12 @@ impl DocWatcherState {
 
         *guard = None;
 
-        let manifest = crate::docs::load_manifest(repo_path);
-        let docs_dir = repo_path.join(crate::docs::effective_docs_dir(manifest.as_ref()));
+        let manifest = load_manifest(repo_path);
+        let docs_dir = repo_path.join(effective_docs_dir(manifest.as_ref()));
         let (sender, receiver) = mpsc::channel::<()>();
         let worker_app = app.clone();
         let worker_repo_id = repo_id.clone();
+        let suppress_ref = Arc::clone(&self.last_internal_write);
 
         // Emit once after a quiet period, including the final event in a burst.
         thread::spawn(move || {
@@ -64,7 +77,15 @@ impl DocWatcherState {
                     match receiver.recv_timeout(Duration::from_millis(650)) {
                         Ok(()) => continue,
                         Err(mpsc::RecvTimeoutError::Timeout) => {
-                            let _ = worker_app.emit("docs-changed", &worker_repo_id);
+                            let is_self_echo = suppress_ref
+                                .lock()
+                                .ok()
+                                .and_then(|g| *g)
+                                .map(|ts| ts.elapsed() < INTERNAL_WRITE_SUPPRESS_WINDOW)
+                                .unwrap_or(false);
+                            if !is_self_echo {
+                                let _ = worker_app.emit("docs-changed", &worker_repo_id);
+                            }
                             break;
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => return,

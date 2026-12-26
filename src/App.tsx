@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HomeScreen } from '@/components/home/HomeScreen';
-import { CloneRepoModal } from '@/components/modals/CloneRepoModal';
 import { GlobalSearchModal } from '@/components/modals/GlobalSearchModal';
 import { ScanFolderModal } from '@/components/modals/ScanFolderModal';
 import { SettingsModal } from '@/components/modals/SettingsModal';
@@ -25,9 +24,22 @@ const DEFAULT_CONFIG: AppConfig = {
   ai: {
     provider: 'agy',
     model: '',
+    fast_model: '',
+    reasoning_model: '',
     api_key: '',
+    base_url: 'http://localhost:11434/v1',
+    idle_timeout_secs: 45,
+    hard_timeout_secs: 300,
+    max_turns: 4,
+    concurrency: 3,
   },
 };
+
+function pickMostRecentRepoId(repos: RepoSummary[]): string | null {
+  if (repos.length === 0) return null;
+  const sorted = [...repos].sort((a, b) => (b.last_opened_at ?? 0) - (a.last_opened_at ?? 0));
+  return sorted[0]?.id ?? null;
+}
 
 export function App() {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
@@ -38,7 +50,6 @@ export function App() {
   const [jumpRelPath, setJumpRelPath] = useState<string | null>(null);
 
   const [scanOpen, setScanOpen] = useState(false);
-  const [cloneOpen, setCloneOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -56,6 +67,10 @@ export function App() {
       if (requestId !== refreshRequestRef.current) return;
       setRepos(list);
       setConfig(nextConfig);
+      setActiveRepoId((current) => {
+        if (current && list.some((r) => r.id === current)) return current;
+        return pickMostRecentRepoId(list);
+      });
       setError(null);
     } catch (e) {
       if (requestId === refreshRequestRef.current) setError(String(e));
@@ -67,6 +82,7 @@ export function App() {
       .then(([cfg, list]) => {
         setConfig(cfg);
         setRepos(list);
+        setActiveRepoId(pickMostRecentRepoId(list));
         setError(null);
       })
       .catch((e) => setError(String(e)))
@@ -87,7 +103,7 @@ export function App() {
 
   const handleAddLocalRepo = async () => {
     try {
-      const dir = await pickDirectory('DocNook — Sélectionner un dépôt');
+      const dir = await pickDirectory('DocNook — Sélectionner un projet');
       if (!dir) return;
       const summary = await api.addLocalRepo(dir);
       setError(null);
@@ -102,11 +118,14 @@ export function App() {
   const handleRemoveRepo = async (repoId: string) => {
     try {
       await api.removeRepo(repoId);
-      if (activeRepoId === repoId) {
-        setActiveRepoId(null);
-      }
       setError(null);
-      await refreshRepos();
+      const [list, nextConfig] = await Promise.all([api.listRepos(), api.getConfig()]);
+      setRepos(list);
+      setConfig(nextConfig);
+      if (activeRepoId === repoId) {
+        setJumpRelPath(null);
+        setActiveRepoId(pickMostRecentRepoId(list));
+      }
     } catch (e) {
       setError(String(e));
     }
@@ -128,41 +147,36 @@ export function App() {
     void refreshRepos();
   }, [refreshRepos]);
 
+  const handleActiveRepoSummaryUpdated = useCallback((summary: RepoSummary) => {
+    setRepos((prev) => prev.map((r) => (r.id === summary.id ? summary : r)));
+  }, []);
+
   return (
     <I18nProvider locale={config.locale}>
       <div className="h-full w-full overflow-hidden">
-        {activeRepoId ? (
+        {!loading && activeRepoId ? (
           <WorkspaceLayout
             repos={repos}
             activeRepoId={activeRepoId}
             initialRelPath={jumpRelPath}
-            onBackHome={() => {
-              setActiveRepoId(null);
-              setJumpRelPath(null);
-              void refreshRepos();
-            }}
             onSwitchRepo={(id) => {
-              setJumpRelPath(null);
-              setActiveRepoId(id);
-            }}
-            onOpenSearch={() => setSearchOpen(true)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onReposChanged={handleReposChanged}
-          />
-        ) : (
-          <HomeScreen
-            repos={repos}
-            loading={loading}
-            onOpenRepo={(id) => {
               setJumpRelPath(null);
               setActiveRepoId(id);
             }}
             onAddLocalRepo={() => void handleAddLocalRepo()}
             onOpenScanModal={() => setScanOpen(true)}
-            onOpenCloneModal={() => setCloneOpen(true)}
+            onRemoveRepo={(id) => void handleRemoveRepo(id)}
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
-            onRemoveRepo={(id) => void handleRemoveRepo(id)}
+            onReposChanged={handleReposChanged}
+            onActiveRepoSummaryUpdated={handleActiveRepoSummaryUpdated}
+          />
+        ) : (
+          <HomeScreen
+            loading={loading}
+            onAddLocalRepo={() => void handleAddLocalRepo()}
+            onOpenScanModal={() => setScanOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
 
@@ -170,18 +184,6 @@ export function App() {
           open={scanOpen}
           onClose={() => setScanOpen(false)}
           onImported={() => void refreshRepos()}
-        />
-
-        <CloneRepoModal
-          open={cloneOpen}
-          config={config}
-          onClose={() => setCloneOpen(false)}
-          onCloned={(repoId) => {
-            void refreshRepos();
-            setJumpRelPath(null);
-            setActiveRepoId(repoId);
-          }}
-          onOpenSettings={() => setSettingsOpen(true)}
         />
 
         <GlobalSearchModal

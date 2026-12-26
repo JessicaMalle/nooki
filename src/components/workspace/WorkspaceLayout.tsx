@@ -1,34 +1,24 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
-import {
-  Check,
-  GitBranch,
-  History,
-  Home,
-  Lock,
-  Search,
-  Settings,
-  Sparkles,
-  Unlock,
-} from 'lucide-react';
+import { Check, Pencil, RefreshCw, Sparkles } from 'lucide-react';
+import { MarkdownReader } from '@/components/editor/MarkdownReader';
 import { PageHeader } from '@/components/editor/PageHeader';
-import { TableOfContents } from '@/components/editor/TableOfContents';
 import { CommitSyncModal } from '@/components/git/CommitSyncModal';
 import { ConflictResolutionModal } from '@/components/git/ConflictResolutionModal';
-import { FileHistoryPanel } from '@/components/git/FileHistoryPanel';
-import { AiDocModal } from '@/components/modals/AiDocModal';
+import { RunDrawer, type DrawerTab } from '@/components/harness/RunDrawer';
 import { InitDocNookModal } from '@/components/modals/InitDocNookModal';
 import { NewPageModal } from '@/components/modals/NewPageModal';
 import { Sidebar } from '@/components/workspace/Sidebar';
-import { extractHeadingsFromMarkdown } from '@/editor/headings';
 import { useI18n } from '@/i18n';
 import { api } from '@/lib/tauri';
 import type {
+  DocHealthReport,
   DocPageContent,
   DocPageMeta,
   DocTreeNode,
   GitConflictFile,
+  PageDriftInfo,
   RepoSummary,
   RepoWorkspaceData,
 } from '@/types';
@@ -43,11 +33,14 @@ interface WorkspaceLayoutProps {
   repos: RepoSummary[];
   activeRepoId: string;
   initialRelPath: string | null;
-  onBackHome: () => void;
   onSwitchRepo: (repoId: string) => void;
+  onAddLocalRepo: () => void;
+  onOpenScanModal: () => void;
+  onRemoveRepo: (repoId: string) => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
   onReposChanged: () => void;
+  onActiveRepoSummaryUpdated: (summary: RepoSummary) => void;
 }
 
 interface PendingPageSave {
@@ -80,7 +73,7 @@ function collectDirs(nodes: DocTreeNode[]): Array<{ path: string; label: string 
   const walk = (list: DocTreeNode[], prefix = '') => {
     for (const n of list) {
       if (n.dir_path) {
-        out.push({ path: n.dir_path, label: `${prefix}${n.icon} ${n.title}` });
+        out.push({ path: n.dir_path, label: `${prefix}${n.title}` });
       }
       if (n.children.length > 0) {
         walk(n.children, `${prefix}  `);
@@ -95,11 +88,14 @@ export function WorkspaceLayout({
   repos,
   activeRepoId,
   initialRelPath,
-  onBackHome,
   onSwitchRepo,
+  onAddLocalRepo,
+  onOpenScanModal,
+  onRemoveRepo,
   onOpenSearch,
   onOpenSettings,
   onReposChanged,
+  onActiveRepoSummaryUpdated,
 }: WorkspaceLayoutProps) {
   const { t } = useI18n();
   const [workspace, setWorkspace] = useState<RepoWorkspaceData | null>(null);
@@ -108,13 +104,17 @@ export function WorkspaceLayout({
   const [body, setBody] = useState('');
   const [meta, setMeta] = useState<DocPageMeta | null>(null);
   const [pageVersion, setPageVersion] = useState(0);
-  const [readOnly, setReadOnly] = useState(false);
+  // Read-first by default; user clicks "Modifier" when they want to edit
+  const [isEditing, setIsEditing] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [gitModalOpen, setGitModalOpen] = useState(false);
+  const [gitInitialMessage, setGitInitialMessage] = useState<string | null>(null);
   const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiInitialInstruction, setAiInitialInstruction] = useState<string | null>(null);
+  const [aiInitialTab, setAiInitialTab] = useState<DrawerTab | null>(null);
+  const [docHealth, setDocHealth] = useState<DocHealthReport | null>(null);
   const [initModalOpen, setInitModalOpen] = useState(false);
   const [newPageDir, setNewPageDir] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<GitConflictFile[]>([]);
@@ -132,6 +132,7 @@ export function WorkspaceLayout({
   const bodyRef = useRef(body);
   const metaRef = useRef(meta);
   const onReposChangedRef = useRef(onReposChanged);
+  const onActiveRepoSummaryUpdatedRef = useRef(onActiveRepoSummaryUpdated);
 
   pageRef.current = page;
   bodyRef.current = body;
@@ -139,16 +140,16 @@ export function WorkspaceLayout({
   const pageRequestRef = useRef(0);
   const workspaceRequestRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
-  const editorScrollRef = useRef<HTMLDivElement>(null);
 
   activeRepoIdRef.current = activeRepoId;
   activeRelPathRef.current = activeRelPath;
   onReposChangedRef.current = onReposChanged;
+  onActiveRepoSummaryUpdatedRef.current = onActiveRepoSummaryUpdated;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3600);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
 
   const loadWorkspace = useCallback(
@@ -173,17 +174,63 @@ export function WorkspaceLayout({
     [activeRepoId, initialRelPath]
   );
 
+  const refreshDocHealth = useCallback(async () => {
+    if (!api.computeDocHealth) return;
+    try {
+      const report = await api.computeDocHealth(activeRepoId);
+      if (mountedRef.current && activeRepoIdRef.current === activeRepoId) {
+        setDocHealth(report);
+      }
+    } catch {
+      // keep calm if repo isn't indexed yet
+    }
+  }, [activeRepoId]);
+
   useEffect(() => {
     setActiveRelPath(initialRelPath);
     setPage(null);
-    setHistoryOpen(false);
+    setDocHealth(null);
+    setIsEditing(false);
     void loadWorkspace(Boolean(initialRelPath));
+    void refreshDocHealth();
     return () => {
       workspaceRequestRef.current += 1;
       pageRequestRef.current += 1;
       void api.stopWatching();
     };
-  }, [activeRepoId, initialRelPath, loadWorkspace]);
+  }, [activeRepoId, initialRelPath, loadWorkspace, refreshDocHealth]);
+
+  const refreshWorkspaceTree = useCallback(
+    async (preservePage = true) => {
+      const requestId = ++workspaceRequestRef.current;
+      try {
+        const data = await api.refreshRepoTree(activeRepoId);
+        if (requestId !== workspaceRequestRef.current || activeRepoIdRef.current !== activeRepoId) {
+          return;
+        }
+        setWorkspace(data);
+        onActiveRepoSummaryUpdatedRef.current(data.repo);
+        setActiveRelPath((prev) => {
+          if (preservePage && prev) return prev;
+          return initialRelPath ?? findFirstPage(data);
+        });
+      } catch (e) {
+        if (requestId === workspaceRequestRef.current && activeRepoIdRef.current === activeRepoId) {
+          setSaveError(String(e));
+        }
+      }
+    },
+    [activeRepoId, initialRelPath]
+  );
+
+  // Refresh active workspace summary when returning to the window without recreating the watcher
+  useEffect(() => {
+    const onFocus = () => {
+      void refreshWorkspaceTree(true);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [refreshWorkspaceTree]);
 
   const loadPage = useCallback(
     async (relPath: string, preserveIfUnchanged = false) => {
@@ -243,6 +290,7 @@ export function WorkspaceLayout({
     setPage(null);
     setBody('');
     setMeta(null);
+    setIsEditing(false);
     void loadPage(activeRelPath);
     return () => {
       pageRequestRef.current += 1;
@@ -256,8 +304,7 @@ export function WorkspaceLayout({
       const dirty = activeRelPath
         ? dirtyTargetsRef.current.has(saveKey(activeRepoId, activeRelPath))
         : false;
-      void loadWorkspace(true);
-      onReposChanged();
+      void refreshWorkspaceTree(true);
       if (activeRelPath && !dirty) {
         void loadPage(activeRelPath, true);
       }
@@ -265,7 +312,7 @@ export function WorkspaceLayout({
     return () => {
       void unlistenPromise.then((fn) => fn());
     };
-  }, [activeRepoId, activeRelPath, loadWorkspace, loadPage, onReposChanged]);
+  }, [activeRepoId, activeRelPath, refreshWorkspaceTree, loadPage]);
 
   const enqueueSave = useCallback((pending: PendingPageSave) => {
     const key = saveKey(pending.repoId, pending.relPath);
@@ -290,7 +337,6 @@ export function WorkspaceLayout({
       }
 
       if (!mountedRef.current) return;
-      onReposChangedRef.current();
       const isLatest = (editVersionsRef.current.get(key) ?? 0) === pending.version;
       if (isLatest) dirtyTargetsRef.current.delete(key);
       const isCurrent =
@@ -304,8 +350,9 @@ export function WorkspaceLayout({
       setSaveState('saved');
       const workspaceRequestId = ++workspaceRequestRef.current;
       try {
+        // Lightweight tree refresh: never tears down the notify watcher or scans unrelated repos
         const [data, content] = await Promise.all([
-          api.openRepoWorkspace(pending.repoId),
+          api.refreshRepoTree(pending.repoId),
           api.readPage(pending.repoId, pending.relPath),
         ]);
         if (
@@ -317,6 +364,7 @@ export function WorkspaceLayout({
           return;
         }
         setWorkspace(data);
+        onActiveRepoSummaryUpdatedRef.current(data.repo);
         setPage((current) =>
           current && current.rel_path === pending.relPath
             ? { ...content, body: current.body, frontmatter: current.frontmatter }
@@ -412,6 +460,20 @@ export function WorkspaceLayout({
     [activeRelPath, flushPendingSave]
   );
 
+  const handleToggleEditing = () => {
+    if (isEditing) {
+      void flushPendingSave()
+        .then(() => {
+          if (mountedRef.current) setIsEditing(false);
+        })
+        .catch((e) => {
+          if (mountedRef.current) setSaveError(String(e));
+        });
+    } else {
+      setIsEditing(true);
+    }
+  };
+
   const targetKey = `${activeRepoId}:${activeRelPath ?? ''}`;
   const previousTargetRef = useRef(targetKey);
   useEffect(() => {
@@ -455,6 +517,7 @@ export function WorkspaceLayout({
       setPage(null);
       setBody('');
       setMeta(null);
+      setIsEditing(false);
       setActiveRelPath(findFirstPage(updated));
       onReposChanged();
     } catch (e) {
@@ -462,119 +525,149 @@ export function WorkspaceLayout({
     }
   };
 
-  const headings = useMemo(() => extractHeadingsFromMarkdown(body), [body]);
   const availableDirs = useMemo(
     () => (workspace ? collectDirs(workspace.sections) : []),
     [workspace]
   );
 
-  const jumpToHeading = (index: number) => {
-    const container = editorScrollRef.current;
-    if (!container) return;
-    const nodes = container.querySelectorAll(
-      '.ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6'
-    );
-    const target = nodes[index];
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const pageDriftMap = useMemo(() => {
+    const map = new Map<string, PageDriftInfo>();
+    for (const item of docHealth?.pages ?? []) {
+      map.set(item.rel_path, item);
     }
+    return map;
+  }, [docHealth]);
+
+  const activeRepoSummary =
+    workspace?.repo ?? repos.find((r) => r.id === activeRepoId) ?? repos[0];
+
+  const pageDriftedCount = docHealth?.drifted_pages ?? 0;
+
+  // Silent when in sync; discreet indicator when code changed after docs or mapped pages drifted
+  const hasCodeDrift = Boolean(
+    pageDriftedCount > 0 ||
+      (workspace?.repo.is_git_repo &&
+        (workspace.repo.code_commits_since_doc > 0 || workspace.repo.code_dirty_count > 0))
+  );
+
+  const driftTooltip = useMemo(() => {
+    if (!workspace || !hasCodeDrift) return '';
+    const parts: string[] = [];
+    if (docHealth && docHealth.drifted_pages > 0) {
+      parts.push(t.workspace.driftPagesToSync(docHealth.drifted_pages));
+      parts.push(t.workspace.healthBadge(docHealth.overall_score));
+    }
+    if (workspace.repo.code_commits_since_doc > 0) {
+      parts.push(t.workspace.driftCommits(workspace.repo.code_commits_since_doc));
+    }
+    if (workspace.repo.code_dirty_count > 0) {
+      parts.push(t.workspace.driftLocal(workspace.repo.code_dirty_count));
+    }
+    if (workspace.repo.recent_code_files.length > 0) {
+      parts.push(workspace.repo.recent_code_files.slice(0, 5).join(', '));
+    }
+    return parts.join(' · ');
+  }, [workspace, hasCodeDrift, docHealth, t]);
+
+  const handleOpenDriftSync = () => {
+    if (pageDriftedCount > 0) {
+      setAiInitialInstruction(null);
+      setAiInitialTab('project');
+      setAiModalOpen(true);
+      return;
+    }
+    const files = workspace?.repo.recent_code_files ?? [];
+    setAiInitialTab(null);
+    setAiInitialInstruction(t.workspace.driftAiPrompt(files));
+    setAiModalOpen(true);
   };
+
+  const hasSyncPending = Boolean(
+    workspace?.repo.is_git_repo &&
+      (workspace.repo.doc_dirty_count > 0 ||
+        workspace.repo.ahead > 0 ||
+        workspace.repo.behind > 0)
+  );
 
   return (
     <div className="h-full flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Left Project Switcher Rail */}
-      <nav
-        className="w-[78px] shrink-0 border-r flex flex-col items-center pb-3 gap-2 bg-[var(--bg-rail)]"
-        style={{ borderColor: 'var(--border-subtle)' }}
-        aria-label="Projects"
-      >
-        {/* Dedicated macOS traffic-lights spacer / drag zone matching h-12 header */}
-        <div className="titlebar-drag h-12 w-full shrink-0" />
-
-        <button
-          type="button"
-          onClick={onBackHome}
-          title={t.workspace.library}
-          className="w-10 h-10 rounded-xl flex items-center justify-center transition-colors hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer shrink-0"
-        >
-          <Home className="w-4 h-4" />
-        </button>
-
-        <div className="w-8 h-px bg-[var(--border-subtle)] my-0.5 shrink-0" />
-
-        <div className="flex-1 w-full overflow-y-auto scroller flex flex-col items-center gap-2.5 px-3 py-1.5">
-          {repos.map((r) => {
-            const active = r.id === activeRepoId;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                title={r.name}
-                onClick={() => onSwitchRepo(r.id)}
-                className={`relative w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-lg transition-all cursor-pointer ${
-                  active
-                    ? 'bg-[var(--bg-surface)] shadow-sm ring-2 ring-[var(--accent)]'
-                    : 'hover:bg-[var(--bg-hover)] opacity-80 hover:opacity-100'
-                }`}
-              >
-                <span>{r.icon || '📚'}</span>
-                {r.doc_dirty_count > 0 && (
-                  <span
-                    className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2"
-                    style={{
-                      backgroundColor: 'var(--status-warning)',
-                      borderColor: 'var(--bg-rail)',
-                    }}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          title={t.home.settings}
-          className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center transition-colors hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-        >
-          <Settings className="w-4 h-4" />
-        </button>
-      </nav>
-
-      {/* Doc Tree Sidebar */}
-      {workspace && (
+      {/* Column 1: Single Calm Sidebar */}
+      {activeRepoSummary && (
         <Sidebar
           key={activeRepoId}
-          repoName={workspace.repo.name}
-          repoIcon={workspace.repo.icon}
-          rootFiles={workspace.root_files}
-          sections={workspace.sections}
+          repos={repos}
+          activeRepo={activeRepoSummary}
+          rootFiles={workspace?.root_files ?? []}
+          sections={workspace?.sections ?? []}
           activeRelPath={activeRelPath}
+          pageDriftMap={pageDriftMap}
           onSelectPage={selectPage}
           onNewPage={(dir) => setNewPageDir(dir)}
+          onSwitchRepo={onSwitchRepo}
+          onAddLocalRepo={onAddLocalRepo}
+          onOpenScanModal={onOpenScanModal}
+          onRemoveRepo={onRemoveRepo}
+          onOpenSearch={onOpenSearch}
+          onOpenSettings={onOpenSettings}
+          onOpenInitModal={() => setInitModalOpen(true)}
         />
       )}
 
-      {/* Main Editor Column */}
+      {/* Column 2: Spacious Reading / Editing Canvas */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Workspace Header */}
+        {/* Whisper-quiet top bar */}
         <header
-          className="titlebar-drag h-12 shrink-0 flex items-center justify-between px-4 border-b bg-[var(--bg-surface)]"
+          className="titlebar-drag h-12 shrink-0 flex items-center justify-between px-6 border-b bg-[var(--bg-canvas)]"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
-          <div className="titlebar-no-drag flex items-center gap-2 min-w-0">
-            {workspace?.repo.is_git_repo && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-mono px-2.5 py-1 rounded-full bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
-                <GitBranch className="w-3.5 h-3.5 text-[var(--accent)]" />
-                {workspace.repo.branch ?? 'HEAD'}
-              </span>
+          <div className="titlebar-no-drag flex items-center gap-3 min-w-0">
+            {hasCodeDrift && (
+              <button
+                type="button"
+                onClick={handleOpenDriftSync}
+                title={driftTooltip}
+                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors hover:brightness-105 cursor-pointer"
+                style={{
+                  borderColor:
+                    (docHealth?.critical_drift_pages ?? 0) > 0
+                      ? 'rgba(185, 28, 28, 0.35)'
+                      : 'rgba(217, 119, 6, 0.35)',
+                  backgroundColor:
+                    (docHealth?.critical_drift_pages ?? 0) > 0
+                      ? 'rgba(185, 28, 28, 0.1)'
+                      : 'rgba(217, 119, 6, 0.1)',
+                  color:
+                    (docHealth?.critical_drift_pages ?? 0) > 0
+                      ? 'var(--status-danger)'
+                      : 'var(--status-warning)',
+                }}
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor:
+                      (docHealth?.critical_drift_pages ?? 0) > 0
+                        ? 'var(--status-danger)'
+                        : 'var(--status-warning)',
+                  }}
+                />
+                <span className="truncate">
+                  {pageDriftedCount > 0
+                    ? t.workspace.driftPagesToSync(pageDriftedCount)
+                    : t.workspace.driftLabel}
+                </span>
+                {docHealth && docHealth.total_pages > 0 && (
+                  <span className="font-mono text-[10.5px] opacity-80">
+                    {docHealth.overall_score}%
+                  </span>
+                )}
+              </button>
             )}
 
-            {saveState === 'saving' && (
+            {isEditing && saveState === 'saving' && (
               <span className="text-xs text-[var(--text-muted)]">{t.common.saving}</span>
             )}
-            {saveState === 'saved' && (
+            {isEditing && saveState === 'saved' && (
               <span className="text-xs text-[var(--status-success)] inline-flex items-center gap-1">
                 <Check className="w-3.5 h-3.5" /> {t.common.saved}
               </span>
@@ -582,71 +675,57 @@ export function WorkspaceLayout({
           </div>
 
           <div className="titlebar-no-drag flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenSearch}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <Search className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <kbd className="font-mono text-[10px]">⌘K</kbd>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAiModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border bg-[var(--accent-soft)] text-[var(--accent)] hover:brightness-105 transition-all cursor-pointer"
-              style={{ borderColor: 'var(--border-strong)' }}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{t.aiModal.buttonLabel}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setReadOnly((r) => !r)}
-              aria-label={readOnly ? t.workspace.unlockTooltip : t.workspace.lockTooltip}
-              title={readOnly ? t.workspace.unlockTooltip : t.workspace.lockTooltip}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer ${
-                readOnly
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
-                  : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
-              }`}
-              style={{ borderColor: readOnly ? 'var(--accent)' : 'var(--border-subtle)' }}
-            >
-              {readOnly ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-              {readOnly && <span>{t.workspace.readMode}</span>}
-            </button>
-
-            {workspace?.repo.is_git_repo && activeRelPath && (
+            {page && activeRelPath && (
               <button
                 type="button"
-                onClick={() => setHistoryOpen((o) => !o)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer ${
-                  historyOpen
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                onClick={handleToggleEditing}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  isEditing
+                    ? 'text-white'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
                 }`}
-                style={{ borderColor: 'var(--border-subtle)' }}
+                style={isEditing ? { backgroundColor: 'var(--accent)' } : undefined}
               >
-                <History className="w-3.5 h-3.5" />
-                <span>{t.workspace.history}</span>
+                {isEditing ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{t.workspace.doneEditing}</span>
+                  </>
+                ) : (
+                  <>
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>{t.workspace.editButton}</span>
+                  </>
+                )}
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setAiInitialInstruction(null);
+                setAiInitialTab(null);
+                setAiModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>{t.aiModal.buttonLabel}</span>
+            </button>
 
             {workspace?.repo.is_git_repo && (
               <button
                 type="button"
                 onClick={() => setGitModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer"
-                style={{ backgroundColor: 'var(--accent)' }}
+                className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
               >
-                <GitBranch className="w-3.5 h-3.5" />
-                <span>{t.workspace.commitSync}</span>
-                {workspace.repo.doc_dirty_count > 0 && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-white/25 text-[10px] font-bold">
-                    {workspace.repo.doc_dirty_count}
-                  </span>
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{t.workspace.syncButton}</span>
+                {hasSyncPending && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: 'var(--status-warning)' }}
+                  />
                 )}
               </button>
             )}
@@ -663,59 +742,44 @@ export function WorkspaceLayout({
           </div>
         )}
 
-        {/* Non-destructive Init DocNook Banner */}
-        {workspace && !workspace.repo.initialized && (
-          <div
-            className="px-6 py-3 border-b flex flex-wrap items-center justify-between gap-3 bg-[var(--accent-soft)]"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="flex items-center gap-2.5 text-xs">
-              <Sparkles className="w-4 h-4 text-[var(--accent)] shrink-0" />
-              <div>
-                <span className="font-semibold text-[var(--text-primary)]">
-                  {t.workspace.initBannerTitle}
-                </span>
-                <span className="text-[var(--text-secondary)] ml-2">
-                  {t.workspace.initBannerDesc}
-                </span>
-              </div>
+        {/* Main Scrollable Content */}
+        <main className="flex-1 overflow-y-auto scroller px-8 md:px-16 py-10">
+          {!workspace || !page || !activeRelPath || page.rel_path !== activeRelPath ? (
+            <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
+              <img
+                src="/nooki.png"
+                alt="DocNook"
+                className="w-16 h-16 opacity-85 mb-4 object-contain"
+              />
+              <h2 className="text-base font-semibold">{t.workspace.noPageSelected}</h2>
+              <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">
+                {t.workspace.noPageHint}
+              </p>
+              {workspace && !workspace.repo.initialized && (
+                <button
+                  type="button"
+                  onClick={() => setInitModalOpen(true)}
+                  className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium text-white cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {t.workspace.initButton}
+                </button>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => setInitModalOpen(true)}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-white shrink-0 cursor-pointer"
-              style={{ backgroundColor: 'var(--accent)' }}
-            >
-              {t.workspace.initButton}
-            </button>
-          </div>
-        )}
+          ) : (
+            <div className="max-w-3xl mx-auto pb-24">
+              <PageHeader
+                relPath={activeRelPath}
+                isRootFile={page.is_root_file}
+                body={body}
+                meta={meta}
+                readOnly={!isEditing}
+                onChangeMeta={handleMetaChange}
+                onDeletePage={!page.is_root_file ? () => void handleDeletePage() : undefined}
+              />
 
-        {/* Editor Canvas + Right TOC / History Drawer */}
-        <div className="flex-1 flex min-h-0">
-          <div ref={editorScrollRef} className="flex-1 overflow-y-auto scroller px-8 md:px-14 py-8">
-            {!workspace || !page || !activeRelPath || page.rel_path !== activeRelPath ? (
-              <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
-                <img
-                  src="/nooki.png"
-                  alt="Nooki"
-                  className="w-16 h-16 opacity-85 mb-4 object-contain"
-                />
-                <h2 className="text-base font-semibold">{t.workspace.noPageSelected}</h2>
-                <p className="text-xs text-[var(--text-muted)] mt-1">{t.workspace.noPageHint}</p>
-              </div>
-            ) : (
-              <div className="max-w-3xl mx-auto pb-24">
-                <PageHeader
-                  repoName={workspace.repo.name}
-                  relPath={activeRelPath}
-                  isRootFile={page.is_root_file}
-                  meta={meta}
-                  readOnly={readOnly}
-                  onChangeMeta={handleMetaChange}
-                  onDeletePage={!page.is_root_file ? () => void handleDeletePage() : undefined}
-                />
-
+              {isEditing ? (
                 <Suspense
                   fallback={
                     <div className="py-10 text-center text-sm text-[var(--text-muted)]">
@@ -729,64 +793,113 @@ export function WorkspaceLayout({
                     relPath={activeRelPath}
                     initialBody={body}
                     pageKey={`${activeRepoId}:${activeRelPath}:${pageVersion}`}
-                    readOnly={readOnly}
+                    readOnly={false}
                     onBodyChange={handleBodyChange}
                   />
                 </Suspense>
-              </div>
-            )}
-          </div>
-
-          {historyOpen && activeRelPath && page ? (
-            <FileHistoryPanel
-              repoId={activeRepoId}
-              relPath={activeRelPath}
-              currentRaw={page.raw_content}
-              onClose={() => setHistoryOpen(false)}
-              onRestored={() => {
-                void loadPage(activeRelPath);
-                void loadWorkspace(true);
-                onReposChanged();
-                showToast(t.history.restored);
-              }}
-            />
-          ) : (
-            page && <TableOfContents headings={headings} onJumpToHeading={jumpToHeading} />
+              ) : (
+                <MarkdownReader
+                  repoPath={workspace.repo.path}
+                  relPath={activeRelPath}
+                  body={body}
+                  onNavigateMarkdown={selectPage}
+                />
+              )}
+            </div>
           )}
-        </div>
+        </main>
       </div>
+
+      {/* Column 3: Non-blocking Collapsible AI Harness Run Drawer */}
+      {workspace && (
+        <RunDrawer
+          open={aiModalOpen}
+          repoId={activeRepoId}
+          repoPath={workspace.repo.path}
+          repoName={workspace.repo.name}
+          activeRelPath={activeRelPath}
+          currentBody={body}
+          initialInstruction={aiInitialInstruction}
+          initialTab={aiInitialTab}
+          docHealth={docHealth}
+          availableDirs={availableDirs}
+          onOpen={() => setAiModalOpen(true)}
+          onClose={() => {
+            setAiModalOpen(false);
+            setAiInitialInstruction(null);
+            setAiInitialTab(null);
+          }}
+          onOpenSettings={onOpenSettings}
+          onApplyEdit={(targetRelPath, nextBody, provenance) => {
+            if (targetRelPath === activeRelPath) {
+              const nextMeta =
+                provenance && meta ? { ...meta, docnook: provenance } : meta;
+              setBody(nextBody);
+              if (nextMeta !== meta) setMeta(nextMeta);
+              setPageVersion((v) => v + 1);
+              scheduleSave(nextBody, nextMeta);
+              void refreshDocHealth();
+            } else {
+              void api
+                .readPage(activeRepoId, targetRelPath)
+                .then((targetPage) => {
+                  const targetMeta =
+                    provenance && targetPage.frontmatter
+                      ? { ...targetPage.frontmatter, docnook: provenance }
+                      : targetPage.frontmatter;
+                  return api.savePage(
+                    activeRepoId,
+                    targetRelPath,
+                    nextBody,
+                    targetPage.is_root_file ? null : targetMeta
+                  );
+                })
+                .then(() => {
+                  void refreshWorkspaceTree(true);
+                  void refreshDocHealth();
+                })
+                .catch((e) => setSaveError(String(e)));
+            }
+          }}
+          onCreatedPage={(newRelPath) => {
+            void refreshWorkspaceTree(true).then(() => {
+              setActiveRelPath(newRelPath);
+              void refreshDocHealth();
+            });
+          }}
+          onProposalsApplied={(applied, openCommitModal) => {
+            void refreshWorkspaceTree(true);
+            void refreshDocHealth();
+            onReposChanged();
+            if (activeRelPath && applied.applied_paths.includes(activeRelPath)) {
+              void loadPage(activeRelPath, false);
+            } else if (!activeRelPath && applied.applied_paths[0]) {
+              setActiveRelPath(applied.applied_paths[0]);
+            }
+            showToast(t.aiModal.proposalsAppliedToast(applied.applied_paths.length));
+            if (openCommitModal && workspace.repo.is_git_repo) {
+              setGitInitialMessage(applied.suggested_commit_message);
+              setGitModalOpen(true);
+            }
+          }}
+          onAutoAppliedChange={() => {
+            void refreshWorkspaceTree(true);
+            void refreshDocHealth();
+            onReposChanged();
+          }}
+        />
+      )}
 
       {/* Modals */}
       {workspace && (
         <>
-          <AiDocModal
-            open={aiModalOpen}
-            repoId={activeRepoId}
-            repoName={workspace.repo.name}
-            activeRelPath={activeRelPath}
-            currentBody={body}
-            availableDirs={availableDirs}
-            onClose={() => setAiModalOpen(false)}
-            onOpenSettings={onOpenSettings}
-            onApplyEdit={(nextBody) => {
-              setBody(nextBody);
-              setPageVersion((v) => v + 1);
-              scheduleSave(nextBody, meta);
-            }}
-            onCreatedPage={(newRelPath) => {
-              void loadWorkspace(true).then(() => {
-                setActiveRelPath(newRelPath);
-              });
-              onReposChanged();
-            }}
-          />
 
           <InitDocNookModal
             open={initModalOpen}
             repo={workspace.repo}
             onClose={() => setInitModalOpen(false)}
             onInitialized={() => {
-              void loadWorkspace(true);
+              void loadWorkspace(false);
               onReposChanged();
             }}
           />
@@ -800,6 +913,7 @@ export function WorkspaceLayout({
             onCreated={(newRelPath) => {
               void loadWorkspace(true).then(() => {
                 setActiveRelPath(newRelPath);
+                setIsEditing(true);
               });
               onReposChanged();
             }}
@@ -808,14 +922,19 @@ export function WorkspaceLayout({
           <CommitSyncModal
             open={gitModalOpen}
             repoId={activeRepoId}
-            onClose={() => setGitModalOpen(false)}
-            onSynced={(toastMsg) => {
-              void loadWorkspace(true);
-              if (activeRelPath) void loadPage(activeRelPath);
-              onReposChanged();
-              if (toastMsg) showToast(toastMsg);
+            initialMessage={gitInitialMessage}
+            onClose={() => {
+              setGitModalOpen(false);
+              setGitInitialMessage(null);
             }}
-            onOpenConflicts={(list) => setConflicts(list)}
+            onSynced={(msg) => {
+              void loadWorkspace(true);
+              void refreshDocHealth();
+              onReposChanged();
+              if (activeRelPath) void loadPage(activeRelPath, true);
+              if (msg) showToast(msg);
+            }}
+            onOpenConflicts={(nextConflicts) => setConflicts(nextConflicts)}
           />
 
           <ConflictResolutionModal
@@ -826,24 +945,21 @@ export function WorkspaceLayout({
             onResolved={() => {
               setConflicts([]);
               void loadWorkspace(true);
-              if (activeRelPath) void loadPage(activeRelPath);
               onReposChanged();
+              if (activeRelPath) void loadPage(activeRelPath);
               showToast(t.conflicts.allResolved);
             }}
           />
         </>
       )}
 
-      {/* Floating confirmation toast */}
       {toast && (
         <div
           role="status"
-          aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-2 px-4 py-2.5 rounded-xl border shadow-xl text-xs font-medium bg-[var(--bg-surface)] text-[var(--text-primary)]"
-          style={{ borderColor: 'var(--status-success)' }}
+          className="fixed bottom-5 right-6 z-50 px-4 py-2.5 rounded-xl border text-xs font-medium bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg"
+          style={{ borderColor: 'var(--border-strong)' }}
         >
-          <Check className="w-4 h-4 text-[var(--status-success)] shrink-0" />
-          <span>{toast}</span>
+          {toast}
         </div>
       )}
     </div>

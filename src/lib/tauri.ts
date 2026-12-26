@@ -2,20 +2,30 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import type {
   AiDocResult,
+  AiRole,
   AppConfig,
+  ApplyProposalItem,
+  ApplyProposalsResult,
+  BlueprintPageSpec,
+  BootstrapPlan,
   CliAvailability,
   ConflictChoice,
+  DocHealthReport,
   DocNookManifest,
   DocPageContent,
   DocPageMeta,
   GitCommitItem,
   GitDocStatus,
   GitNookConnectionInfo,
+  PersistedRunSnapshot,
   RemoteRepoItem,
+  RepoIndexSummary,
   RepoSummary,
   RepoWorkspaceData,
+  RunHistoryItem,
   ScannedRepoCandidate,
   SearchHit,
+  StartHarnessJobResponse,
   SyncResult,
 } from '@/types';
 
@@ -28,6 +38,7 @@ export const api = {
   removeRepo: (repoId: string) => invoke<void>('remove_repo', { repoId }),
   scanFolder: (parentPath: string) => invoke<ScannedRepoCandidate[]>('scan_folder', { parentPath }),
   openRepoWorkspace: (repoId: string) => invoke<RepoWorkspaceData>('open_repo_workspace', { repoId }),
+  refreshRepoTree: (repoId: string) => invoke<RepoWorkspaceData>('refresh_repo_tree', { repoId }),
   stopWatching: () => invoke<void>('stop_watching'),
 
   initDocNook: (params: {
@@ -99,6 +110,7 @@ export const api = {
   listGitNookRepos: () => invoke<RemoteRepoItem[]>('list_gitnook_repos'),
 
   checkAiAvailability: () => invoke<CliAvailability>('check_ai_availability'),
+  refreshAiAvailability: () => invoke<CliAvailability>('refresh_ai_availability'),
   aiEditDocPage: (params: {
     repoId: string;
     relPath: string;
@@ -110,6 +122,50 @@ export const api = {
     sectionDir: string;
     instruction: string;
   }) => invoke<AiDocResult>('ai_generate_doc_page', params),
+  startAiEditJob: (params: {
+    repoId: string;
+    relPath: string;
+    currentBody?: string | null;
+    instruction: string;
+    role?: AiRole;
+  }) => invoke<StartHarnessJobResponse>('start_ai_edit_job', params),
+  startAiGenerateJob: (params: {
+    repoId: string;
+    sectionDir: string;
+    instruction: string;
+    role?: AiRole;
+  }) => invoke<StartHarnessJobResponse>('start_ai_generate_job', params),
+  cancelHarnessJob: (runId: string) => invoke<boolean>('cancel_harness_job', { runId }),
+  getRepoIndexSummary: (repoId: string) =>
+    invoke<RepoIndexSummary>('get_repo_index_summary', { repoId }),
+  computeDocHealth: (repoId: string) =>
+    invoke<DocHealthReport>('compute_doc_health', { repoId }),
+  proposeBootstrapPlan: (repoId: string) =>
+    invoke<BootstrapPlan>('propose_bootstrap_plan', { repoId }),
+  startBootstrapRun: (params: {
+    repoId: string;
+    pages: BlueprintPageSpec[];
+    autoApplyAutoPages?: boolean;
+  }) => invoke<StartHarnessJobResponse>('start_bootstrap_run', params),
+  startDriftSyncRun: (params: {
+    repoId: string;
+    relPaths: string[];
+    autoApplyAutoPages?: boolean;
+  }) => invoke<StartHarnessJobResponse>('start_drift_sync_run', params),
+  retryFailedHarnessRun: (params: {
+    repoId: string;
+    failedRunId: string;
+    autoApplyAutoPages?: boolean;
+  }) => invoke<StartHarnessJobResponse>('retry_failed_harness_run', params),
+  getLatestHarnessRun: (repoId: string) =>
+    invoke<PersistedRunSnapshot | null>('get_latest_harness_run', { repoId }),
+  applyHarnessProposals: (params: {
+    repoId: string;
+    items: ApplyProposalItem[];
+    kindLabel: string;
+  }) => invoke<ApplyProposalsResult>('apply_harness_proposals', params),
+  listHarnessRunHistory: (repoId: string, limit?: number) =>
+    invoke<RunHistoryItem[]>('list_harness_run_history', { repoId, limit }),
 };
 
 export async function pickDirectory(title: string): Promise<string | null> {

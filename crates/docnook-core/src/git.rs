@@ -1,18 +1,22 @@
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::Engine;
 use regex::Regex;
 
-use crate::docs::{is_doc_path, load_manifest, resolve_safe_path};
+use crate::docs::{
+    effective_docs_dir, effective_root_files, is_doc_path, load_manifest, resolve_safe_path,
+};
 use crate::fsutil::write_atomic;
 use crate::models::{
-    ConflictChoice, GitCommitItem, GitConflictFile, GitDocFileChange, GitDocStatus, GitNookConfig,
-    RemoteStatus, SyncResult,
+    ConflictChoice, DocNookManifest, GitCommitItem, GitConflictFile, GitDocFileChange,
+    GitDocStatus, GitNookConfig, RemoteStatus, SyncResult,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -21,12 +25,50 @@ pub struct QuickGitSummary {
     pub branch: Option<String>,
     pub doc_dirty_count: usize,
     pub code_dirty_count: usize,
+    pub code_commits_since_doc: usize,
+    pub recent_code_files: Vec<String>,
     pub ahead: usize,
     pub behind: usize,
     pub has_remote: bool,
     pub remotes: Vec<String>,
     pub last_commit_message: Option<String>,
     pub last_commit_timestamp: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct HeadHistoryKey {
+    repo_root: PathBuf,
+    head_oid: String,
+    manifest_mtime_ns: u128,
+}
+
+#[derive(Debug, Clone)]
+struct CachedHeadHistory {
+    remotes_full: Vec<(String, String)>,
+    code_commits_since_doc: usize,
+    committed_code_files: Vec<String>,
+    last_commit_message: Option<String>,
+    last_commit_timestamp: Option<i64>,
+}
+
+fn head_history_cache() -> &'static Mutex<HashMap<HeadHistoryKey, CachedHeadHistory>> {
+    static CACHE: OnceLock<Mutex<HashMap<HeadHistoryKey, CachedHeadHistory>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn invalidate_git_cache(repo_path: &Path) {
+    if let Ok(mut guard) = head_history_cache().lock() {
+        guard.retain(|k, _| k.repo_root != repo_path);
+    }
+}
+
+fn manifest_mtime_ns(repo_path: &Path) -> u128 {
+    fs::metadata(repo_path.join("docs").join("docnook.json"))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
 }
 
 pub fn enriched_path() -> String {
@@ -323,6 +365,73 @@ fn parse_porcelain_path(record: &str) -> Option<(String, bool, String)> {
     Some((path, staged, status))
 }
 
+#[derive(Debug, Default)]
+struct ParsedStatusV2 {
+    head_oid: String,
+    branch: Option<String>,
+    ahead_behind: Option<(usize, usize)>,
+    changed_paths: Vec<String>,
+}
+
+fn parse_porcelain_v2_nul(raw: &str) -> ParsedStatusV2 {
+    let mut parsed = ParsedStatusV2::default();
+    let mut records = raw.split('\0').filter(|r| !r.is_empty());
+
+    while let Some(record) = records.next() {
+        if let Some(oid) = record.strip_prefix("# branch.oid ") {
+            parsed.head_oid = oid.trim().to_string();
+        } else if let Some(head) = record.strip_prefix("# branch.head ") {
+            let trimmed = head.trim();
+            if !trimmed.is_empty() {
+                parsed.branch = Some(if trimmed == "(detached)" {
+                    "HEAD".to_string()
+                } else {
+                    trimmed.to_string()
+                });
+            }
+        } else if let Some(ab) = record.strip_prefix("# branch.ab ") {
+            let mut parts = ab.split_whitespace();
+            let ahead = parts
+                .next()
+                .and_then(|s| s.strip_prefix('+'))
+                .and_then(|s| s.parse::<usize>().ok());
+            let behind = parts
+                .next()
+                .and_then(|s| s.strip_prefix('-'))
+                .and_then(|s| s.parse::<usize>().ok());
+            if let (Some(a), Some(b)) = (ahead, behind) {
+                parsed.ahead_behind = Some((a, b));
+            }
+        } else if record.starts_with("1 ") {
+            if let Some(path) = record.splitn(9, ' ').nth(8) {
+                if !path.is_empty() {
+                    parsed.changed_paths.push(path.to_string());
+                }
+            }
+        } else if record.starts_with("2 ") {
+            if let Some(path) = record.splitn(10, ' ').nth(9) {
+                if !path.is_empty() {
+                    parsed.changed_paths.push(path.to_string());
+                }
+            }
+            // Skip the paired origPath NUL record.
+            let _ = records.next();
+        } else if record.starts_with("u ") {
+            if let Some(path) = record.splitn(11, ' ').nth(10) {
+                if !path.is_empty() {
+                    parsed.changed_paths.push(path.to_string());
+                }
+            }
+        } else if let Some(path) = record.strip_prefix("? ") {
+            if !path.is_empty() {
+                parsed.changed_paths.push(path.to_string());
+            }
+        }
+    }
+
+    parsed
+}
+
 fn read_status(repo_path: &Path) -> Result<String, String> {
     run_git(
         repo_path,
@@ -344,42 +453,274 @@ fn has_non_doc_conflicts(repo_path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-pub fn quick_git_summary(repo_path: &Path) -> QuickGitSummary {
-    if !is_git_repo(repo_path) {
-        return QuickGitSummary::default();
+fn last_doc_commit_hash(repo_path: &Path, manifest: Option<&DocNookManifest>) -> Option<String> {
+    let mut pathspecs: Vec<String> = vec![effective_docs_dir(manifest)];
+    for root_file in effective_root_files(manifest) {
+        if !pathspecs.contains(&root_file) {
+            pathspecs.push(root_file);
+        }
     }
 
-    let manifest = load_manifest(repo_path);
-    let branch = run_git(repo_path, &["rev-parse", "--abbrev-ref", "HEAD"])
+    let mut last_doc_args = vec![
+        "log".to_string(),
+        "-n1".to_string(),
+        "--format=%H".to_string(),
+        "--".to_string(),
+    ];
+    last_doc_args.extend(pathspecs);
+
+    run_git_args(repo_path, &last_doc_args)
         .ok()
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty())
+}
 
-    let remotes_full = list_remotes_with_urls(repo_path);
-    let remotes: Vec<String> = remotes_full.iter().map(|(n, _)| n.clone()).collect();
-    let has_remote = !remotes.is_empty();
+fn compute_committed_code_drift(
+    repo_path: &Path,
+    manifest: Option<&DocNookManifest>,
+) -> (usize, Vec<String>) {
+    let Some(doc_hash) = last_doc_commit_hash(repo_path, manifest) else {
+        return (0, Vec::new());
+    };
 
-    let (mut ahead, mut behind) = (0usize, 0usize);
-    if let (Some(br), Some((first_remote, _))) = (branch.as_deref(), remotes_full.first()) {
-        let (a, b) = ahead_behind_for_remote(repo_path, br, first_remote);
-        ahead = a;
-        behind = b;
+    let range = format!("{doc_hash}..HEAD");
+    let Ok(log_out) = run_git(
+        repo_path,
+        &["log", "-n50", "--name-only", "--format=%x1e%H", &range],
+    ) else {
+        return (0, Vec::new());
+    };
+
+    let mut code_commits_since_doc = 0usize;
+    let mut committed_files: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    for chunk in log_out.split('\u{1e}').filter(|s| !s.trim().is_empty()) {
+        let mut lines = chunk.lines();
+        let _hash = lines.next();
+        let mut commit_touched_code = false;
+        for file in lines.map(str::trim).filter(|l| !l.is_empty()) {
+            if !is_doc_path(file, manifest) {
+                commit_touched_code = true;
+                if committed_files.len() < 12 && seen.insert(file.to_string()) {
+                    committed_files.push(file.to_string());
+                }
+            }
+        }
+        if commit_touched_code {
+            code_commits_since_doc += 1;
+        }
     }
 
-    let mut doc_dirty_count = 0usize;
-    let mut code_dirty_count = 0usize;
-    if let Ok(out) = read_status(repo_path) {
-        for record in out.split('\0').filter(|record| !record.is_empty()) {
-            if let Some((p, _, _)) = parse_porcelain_path(record) {
-                if is_doc_path(&p, manifest.as_ref()) {
-                    doc_dirty_count += 1;
-                } else {
-                    code_dirty_count += 1;
+    (code_commits_since_doc, committed_files)
+}
+
+pub fn current_head_short_hash(repo_path: &Path) -> Option<String> {
+    if !is_git_repo(repo_path) {
+        return None;
+    }
+    run_git(repo_path, &["rev-parse", "--short", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Lists non-doc files modified in commits after `since_commit` (plus uncommitted dirty files)
+/// along with the number of commits touching those files.
+pub fn changed_files_since_commit(repo_path: &Path, since_commit: &str) -> (usize, Vec<String>) {
+    if !is_git_repo(repo_path) {
+        return (0, Vec::new());
+    }
+    let commit = since_commit.trim();
+    let mut files = Vec::new();
+    let mut seen = HashSet::new();
+    let mut commits = 0usize;
+
+    if !commit.is_empty() && commit.chars().all(|c| c.is_ascii_hexdigit()) {
+        let range = format!("{commit}..HEAD");
+        if let Ok(log_out) = run_git(
+            repo_path,
+            &["log", "-n80", "--name-only", "--format=%x1e%H", &range],
+        ) {
+            for chunk in log_out.split('\u{1e}').filter(|s| !s.trim().is_empty()) {
+                let mut lines = chunk.lines();
+                let _hash = lines.next();
+                let mut touched = false;
+                for file in lines.map(str::trim).filter(|l| !l.is_empty()) {
+                    touched = true;
+                    if seen.insert(file.to_string()) {
+                        files.push(file.to_string());
+                    }
+                }
+                if touched {
+                    commits += 1;
                 }
             }
         }
     }
 
+    if let Ok(status_v2) = run_git(
+        repo_path,
+        &["status", "--porcelain=v2", "-z", "-uall", "--no-renames"],
+    ) {
+        let parsed = parse_porcelain_v2_nul(&status_v2);
+        for p in parsed.changed_paths {
+            if seen.insert(p.clone()) {
+                files.push(p);
+            }
+        }
+    }
+
+    (commits, files)
+}
+
+/// Collects a targeted unified diff strictly for the given list of source file paths
+/// since `since_commit` (or last doc commit if `None`), plus working tree edits.
+pub fn collect_diff_for_paths(
+    repo_path: &Path,
+    since_commit: Option<&str>,
+    paths: &[String],
+    max_bytes: usize,
+) -> Option<String> {
+    if !is_git_repo(repo_path) || paths.is_empty() {
+        return None;
+    }
+    let mut sections = Vec::new();
+    let manifest = load_manifest(repo_path);
+    let base = since_commit
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(String::from)
+        .or_else(|| last_doc_commit_hash(repo_path, manifest.as_ref()));
+
+    if let Some(base_hash) = base {
+        let range = format!("{base_hash}..HEAD");
+        let mut args = vec![
+            "diff".to_string(),
+            "--unified=2".to_string(),
+            range.clone(),
+            "--".to_string(),
+        ];
+        args.extend(paths.iter().cloned());
+        if let Ok(diff) = run_git_args(repo_path, &args) {
+            let trimmed = diff.trim();
+            if !trimmed.is_empty() {
+                sections.push(format!("TARGETED COMMIT DIFF ({range}):\n{trimmed}"));
+            }
+        }
+    }
+
+    let mut wt_args = vec![
+        "diff".to_string(),
+        "--unified=2".to_string(),
+        "HEAD".to_string(),
+        "--".to_string(),
+    ];
+    wt_args.extend(paths.iter().cloned());
+    if let Ok(wt) = run_git_args(repo_path, &wt_args) {
+        let trimmed = wt.trim();
+        if !trimmed.is_empty() {
+            sections.push(format!("TARGETED WORKING TREE DIFF:\n{trimmed}"));
+        }
+    }
+
+    if sections.is_empty() {
+        return None;
+    }
+    let mut joined = sections.join("\n\n");
+    if joined.len() > max_bytes {
+        let mut end = max_bytes;
+        while !joined.is_char_boundary(end) && end > 0 {
+            end -= 1;
+        }
+        joined.truncate(end);
+        joined.push_str("\n... [diff truncated]");
+    }
+    Some(joined)
+}
+
+/// Collects a compact summary + unified diff of recent non-doc code changes (since the last doc
+/// commit plus current working-tree changes) so AI prompts can stay grounded in real code changes.
+pub fn collect_recent_code_diff(
+    repo_path: &Path,
+    manifest: Option<&DocNookManifest>,
+    max_bytes: usize,
+) -> Option<String> {
+    if !is_git_repo(repo_path) {
+        return None;
+    }
+
+    let mut sections = Vec::new();
+
+    if let Some(doc_hash) = last_doc_commit_hash(repo_path, manifest) {
+        let range = format!("{doc_hash}..HEAD");
+        if let Ok(stat) = run_git(repo_path, &["diff", "--stat", &range]) {
+            let trimmed = stat.trim();
+            if !trimmed.is_empty() {
+                sections.push(format!(
+                    "COMMITTED CHANGES SINCE LAST DOC UPDATE ({range}):\n{trimmed}"
+                ));
+            }
+        }
+        if let Ok(diff) = run_git(repo_path, &["diff", "--unified=2", &range]) {
+            let trimmed = diff.trim();
+            if !trimmed.is_empty() {
+                sections.push(format!("COMMITTED DIFF EXCERPT:\n{trimmed}"));
+            }
+        }
+    }
+
+    if let Ok(wt_stat) = run_git(repo_path, &["diff", "--stat", "HEAD"]) {
+        let trimmed = wt_stat.trim();
+        if !trimmed.is_empty() {
+            sections.push(format!("UNCOMMITTED WORKING TREE CHANGES:\n{trimmed}"));
+        }
+    }
+    if let Ok(wt_diff) = run_git(repo_path, &["diff", "--unified=2", "HEAD"]) {
+        let trimmed = wt_diff.trim();
+        if !trimmed.is_empty() {
+            sections.push(format!("WORKING TREE DIFF EXCERPT:\n{trimmed}"));
+        }
+    }
+
+    if sections.is_empty() {
+        return None;
+    }
+
+    let mut joined = sections.join("\n\n");
+    if joined.len() > max_bytes {
+        let mut end = max_bytes;
+        while !joined.is_char_boundary(end) && end > 0 {
+            end -= 1;
+        }
+        joined.truncate(end);
+        joined.push_str("\n... [diff truncated]");
+    }
+    Some(joined)
+}
+
+fn load_or_compute_head_history(
+    repo_path: &Path,
+    head_oid: &str,
+    manifest: Option<&DocNookManifest>,
+) -> CachedHeadHistory {
+    let key = HeadHistoryKey {
+        repo_root: repo_path.to_path_buf(),
+        head_oid: head_oid.to_string(),
+        manifest_mtime_ns: manifest_mtime_ns(repo_path),
+    };
+
+    if !head_oid.is_empty() && head_oid != "(initial)" {
+        if let Ok(guard) = head_history_cache().lock() {
+            if let Some(hit) = guard.get(&key) {
+                return hit.clone();
+            }
+        }
+    }
+
+    let remotes_full = list_remotes_with_urls(repo_path);
+    let (code_commits_since_doc, committed_code_files) =
+        compute_committed_code_drift(repo_path, manifest);
     let last_commit = run_git(repo_path, &["log", "-1", "--format=%s%x1f%ct"]).ok();
     let (last_commit_message, last_commit_timestamp) = match last_commit {
         Some(line) => {
@@ -391,17 +732,102 @@ pub fn quick_git_summary(repo_path: &Path) -> QuickGitSummary {
         None => (None, None),
     };
 
+    let computed = CachedHeadHistory {
+        remotes_full,
+        code_commits_since_doc,
+        committed_code_files,
+        last_commit_message,
+        last_commit_timestamp,
+    };
+
+    if !head_oid.is_empty() && head_oid != "(initial)" {
+        if let Ok(mut guard) = head_history_cache().lock() {
+            // Keep cache bounded per repo_root so old HEAD entries don't accumulate.
+            guard.retain(|existing, _| existing.repo_root != repo_path);
+            guard.insert(key, computed.clone());
+        }
+    }
+
+    computed
+}
+
+pub fn quick_git_summary(repo_path: &Path) -> QuickGitSummary {
+    let Ok(status_v2) = run_git(
+        repo_path,
+        &[
+            "status",
+            "--branch",
+            "--porcelain=v2",
+            "-z",
+            "-uall",
+            "--no-renames",
+        ],
+    ) else {
+        return QuickGitSummary::default();
+    };
+
+    let manifest = load_manifest(repo_path);
+    let parsed = parse_porcelain_v2_nul(&status_v2);
+    let history = load_or_compute_head_history(repo_path, &parsed.head_oid, manifest.as_ref());
+
+    let remotes: Vec<String> = history
+        .remotes_full
+        .iter()
+        .map(|(n, _)| n.clone())
+        .collect();
+    let has_remote = !remotes.is_empty();
+
+    let (ahead, behind) = match parsed.ahead_behind {
+        Some(ab) => ab,
+        None => {
+            if let (Some(br), Some((first_remote, _))) =
+                (parsed.branch.as_deref(), history.remotes_full.first())
+            {
+                ahead_behind_for_remote(repo_path, br, first_remote)
+            } else {
+                (0, 0)
+            }
+        }
+    };
+
+    let mut doc_dirty_count = 0usize;
+    let mut code_dirty_count = 0usize;
+    let mut recent_code_files: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    for path in parsed.changed_paths {
+        if is_doc_path(&path, manifest.as_ref()) {
+            doc_dirty_count += 1;
+        } else {
+            code_dirty_count += 1;
+            if recent_code_files.len() < 12 && seen.insert(path.clone()) {
+                recent_code_files.push(path);
+            }
+        }
+    }
+
+    for path in history.committed_code_files {
+        if recent_code_files.len() >= 12 {
+            break;
+        }
+        if seen.insert(path.clone()) {
+            recent_code_files.push(path);
+        }
+    }
+
     QuickGitSummary {
         is_git_repo: true,
-        branch,
+        branch: parsed.branch,
         doc_dirty_count,
         code_dirty_count,
+        code_commits_since_doc: history.code_commits_since_doc,
+        recent_code_files,
         ahead,
         behind,
         has_remote,
         remotes,
-        last_commit_message,
-        last_commit_timestamp,
+        last_commit_message: history.last_commit_message,
+        last_commit_timestamp: history.last_commit_timestamp,
     }
 }
 
@@ -527,6 +953,7 @@ pub fn commit_doc_changes(
     commit_args.extend(files.iter().cloned());
 
     let out = run_git_args(repo_path, &commit_args)?;
+    invalidate_git_cache(repo_path);
     Ok(out)
 }
 
@@ -564,7 +991,7 @@ pub fn pull_repo(
         branch,
     ];
 
-    match run_git_args_with_env(repo_path, &args, &auth_env) {
+    let res = match run_git_args_with_env(repo_path, &args, &auth_env) {
         Ok(out) => Ok(SyncResult {
             success: true,
             message: if out.trim().is_empty() {
@@ -591,7 +1018,9 @@ pub fn pull_repo(
                 Err(err)
             }
         }
-    }
+    };
+    invalidate_git_cache(repo_path);
+    res
 }
 
 pub fn push_repo(
@@ -636,6 +1065,8 @@ pub fn push_repo(
             Err(err) => failures.push(format!("{name}: {err}")),
         }
     }
+
+    invalidate_git_cache(repo_path);
 
     if !failures.is_empty() {
         let kind = if pushed.is_empty() {
@@ -817,7 +1248,7 @@ pub fn parse_conflict_file(repo_path: &Path, rel_path: &str) -> Result<GitConfli
 fn split_conflict_markers(raw: &str) -> (String, String) {
     let mut ours = Vec::new();
     let mut theirs = Vec::new();
-    let mut mode = 0u8; // 0 = common, 1 = ours, 2 = theirs, 3 = diff3 base
+    let mut mode = 0u8;
 
     for line in raw.lines() {
         if line.starts_with("<<<<<<<") {
@@ -903,6 +1334,7 @@ pub fn resolve_doc_conflict(
     write_atomic(&full, format!("{}\n", resolved.trim_end()).as_bytes(), None)
         .map_err(|e| format!("Impossible d'écrire la résolution: {e}"))?;
     run_git(repo_path, &["add", "--", rel_path])?;
+    invalidate_git_cache(repo_path);
     Ok(())
 }
 
@@ -922,6 +1354,22 @@ mod tests {
         assert_eq!(path, "docs/a -> b.md");
         let (path, _, _) = parse_porcelain_path("?? docs/a b.md").unwrap();
         assert_eq!(path, "docs/a b.md");
+    }
+
+    #[test]
+    fn porcelain_v2_parses_branch_ab_and_special_paths() {
+        let raw = "# branch.oid abcdef123456\x00# branch.head main\x00# branch.ab +3 -1\x001 .M N... 100644 100644 100644 111111 222222 docs/a -> b.md\x00? src/hello world.rs\x00";
+        let parsed = parse_porcelain_v2_nul(raw);
+        assert_eq!(parsed.head_oid, "abcdef123456");
+        assert_eq!(parsed.branch.as_deref(), Some("main"));
+        assert_eq!(parsed.ahead_behind, Some((3, 1)));
+        assert_eq!(
+            parsed.changed_paths,
+            vec![
+                "docs/a -> b.md".to_string(),
+                "src/hello world.rs".to_string()
+            ]
+        );
     }
 
     #[test]
@@ -966,15 +1414,12 @@ mod tests {
         run_git(root, &["add", "."]).unwrap();
         run_git(root, &["commit", "-m", "initial"]).unwrap();
 
-        // Developer modifies and stages code in src/main.ts
         fs::write(root.join("src/main.ts"), "console.log('wip broken');\n").unwrap();
         run_git(root, &["add", "src/main.ts"]).unwrap();
 
-        // Developer edits README.md and creates a new doc page
         fs::write(root.join("README.md"), "# Updated\n").unwrap();
         fs::write(root.join("docs/guide.md"), "# Guide\n").unwrap();
 
-        // Commit strictly docs via DocNook
         commit_doc_changes(
             root,
             &["README.md".to_string(), "docs/guide.md".to_string()],
@@ -982,7 +1427,6 @@ mod tests {
         )
         .unwrap();
 
-        // Verify HEAD commit ONLY touched README.md and docs/guide.md
         let committed_files = run_git(
             root,
             &["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"],
@@ -992,7 +1436,6 @@ mod tests {
         assert!(committed_files.contains("docs/guide.md"));
         assert!(!committed_files.contains("src/main.ts"));
 
-        // Verify src/main.ts is STILL staged and untouched!
         let status = run_git(root, &["status", "--porcelain=v1"]).unwrap();
         assert!(status.contains("M  src/main.ts"));
     }
@@ -1042,5 +1485,62 @@ mod tests {
         let result = output_with_timeout(command, "test", Duration::from_millis(50));
         assert!(result.is_err());
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn quick_git_summary_detects_code_drift_after_last_doc_commit() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+
+        run_git(root, &["init"]).unwrap();
+        run_git(root, &["config", "user.email", "test@docnook.dev"]).unwrap();
+        run_git(root, &["config", "user.name", "DocNook Test"]).unwrap();
+
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/index.md"), "# Doc\n").unwrap();
+        fs::write(root.join("src/app.ts"), "export const v = 1;\n").unwrap();
+        run_git(root, &["add", "."]).unwrap();
+        run_git(root, &["commit", "-m", "initial"]).unwrap();
+
+        let summary = quick_git_summary(root);
+        assert_eq!(summary.code_commits_since_doc, 0);
+        assert_eq!(summary.code_dirty_count, 0);
+        assert!(summary.recent_code_files.is_empty());
+
+        fs::write(root.join("src/app.ts"), "export const v = 2;\n").unwrap();
+        run_git(root, &["add", "src/app.ts"]).unwrap();
+        run_git(root, &["commit", "-m", "feat: update app"]).unwrap();
+
+        fs::write(root.join("src/router.ts"), "export const r = true;\n").unwrap();
+        run_git(root, &["add", "src/router.ts"]).unwrap();
+        run_git(root, &["commit", "-m", "feat: add router"]).unwrap();
+
+        fs::write(root.join("src/wip.ts"), "export const wip = true;\n").unwrap();
+
+        let drifted = quick_git_summary(root);
+        assert_eq!(drifted.code_commits_since_doc, 2);
+        assert_eq!(drifted.code_dirty_count, 1);
+        assert!(drifted
+            .recent_code_files
+            .contains(&"src/wip.ts".to_string()));
+        assert!(drifted
+            .recent_code_files
+            .contains(&"src/router.ts".to_string()));
+        assert!(drifted
+            .recent_code_files
+            .contains(&"src/app.ts".to_string()));
+
+        let diff = collect_recent_code_diff(root, None, 4096).unwrap();
+        assert!(diff.contains("src/app.ts"));
+        assert!(diff.contains("src/router.ts"));
+
+        fs::write(root.join("docs/index.md"), "# Doc v2\n").unwrap();
+        run_git(root, &["add", "docs/index.md"]).unwrap();
+        run_git(root, &["commit", "-m", "docs: sync"]).unwrap();
+
+        let synced = quick_git_summary(root);
+        assert_eq!(synced.code_commits_since_doc, 0);
+        assert_eq!(synced.code_dirty_count, 1);
     }
 }
