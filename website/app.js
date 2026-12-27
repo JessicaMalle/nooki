@@ -40,6 +40,7 @@
       mascotQuotes: [
         "Tous tes repos, docs et notes au même endroit.",
         "Zéro compte cloud, zéro abonnement, 100 % sur ta machine.",
+        "Renomme, réordonne, cherry-pick ou bisect sans ouvrir le terminal.",
         "Appuie sur ⌘K pour chercher partout instantanément.",
         "Renomme tes dossiers sans stress : rollback inclus."
       ],
@@ -92,9 +93,9 @@
       pillarsTitle: "Tout ce qu'il faut, rien de superflu",
       pillarsIntro:
         "Quatre briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.",
-      p1Title: "Git clair & push multi-remotes",
+      p1Title: "Git avancé sans terminal & multi-remotes",
       p1Desc:
-        "Diff lisible, historique propre, push simultané vers GitHub, GitLab et ton serveur GitNook self-hosted, plus commits assistés par IA.",
+        "Diff lisible, branches, stash, réorganisation visuelle d'historique (renommer, réordonner, fusionner), cherry-pick, bisect guidé, résolution de conflits et push simultané vers GitHub, GitLab et GitNook.",
       p2Title: "Docs & recherche ⌘K",
       p2Desc:
         "Édite tes docs Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.",
@@ -172,6 +173,7 @@
       mascotQuotes: [
         "All your repos, docs, and notes in one place.",
         "Zero cloud accounts, zero subscriptions, 100% local.",
+        "Reword, reorder, cherry-pick, or bisect without touching a terminal.",
         "Press ⌘K to jump anywhere in milliseconds.",
         "Rename project folders safely with automatic rollback."
       ],
@@ -224,9 +226,9 @@
       pillarsTitle: "Everything you need, nothing you don't",
       pillarsIntro:
         "Four focused building blocks designed to work together without vendor lock-in.",
-      p1Title: "Clear Git & multi-remote push",
+      p1Title: "Terminal-free advanced Git & multi-remotes",
       p1Desc:
-        "Readable diffs, clean history, simultaneous push to GitHub, GitLab, and self-hosted GitNook, plus AI-assisted commit messages.",
+        "Readable diffs, branches, stash, visual history organizer (reword, reorder, squash), cherry-pick, guided bisect, conflict resolution, and simultaneous push to GitHub, GitLab, and GitNook.",
       p2Title: "Docs & instant ⌘K search",
       p2Desc:
         "Edit Markdown docs, catch broken internal links, and find any spec in milliseconds.",

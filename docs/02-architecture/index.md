@@ -17,14 +17,15 @@ DocNook partage la même architecture desktop local-first que **NoteNook** et **
 | --- | --- |
 | Shell Desktop | Tauri v2 (macOS Overlay titlebar, asset protocol) |
 | Backend natif | Rust (`serde`, `notify`, `walkdir`, `reqwest`, `chrono`, `regex`) |
-| Frontend | React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4 |
+| Frontend | React 19, TypeScript 5.8, Vite 8, Tailwind CSS v4 |
 | Éditeur Notion | TipTap v3 (StarterKit, Table, CodeBlockLowlight, Image, TaskList, Callout custom, Slash menu, Bubble menu) |
-| Versioning | CLI `git` sécurisé (commits scopés doc, multi-remotes, log/diff/restore, conflits) |
+| Versioning | Crate `nooki-git` (CLI `git` sécurisé : multi-remotes, branches, stash, réécriture d'historique, cherry-pick, bisect, résolution de conflits, `--force-with-lease`) |
 
-## Modules Rust (`src-tauri/src/`)
+## Crates Rust (`crates/` & `src-tauri/src/`)
 
-- `config.rs` : persistance de la liste des dépôts, préférences thème/langue et config serveur GitNook (`0600`).
-- `docs.rs` : découverte de l'arborescence, lecture/écriture de `docs/docnook.json`, parsing frontmatter, CRUD pages/sous-pages, initialisation DocNook, collage d'images dans `docs/assets/`, recherche full-text inter-repos.
-- `git.rs` : statut scopé doc (`docs/` + fichiers racine doc), staging/commit isolé du code, Pull/Push multi-remotes, historique par page, restauration et résolution de conflits.
-- `gitnook.rs` : client API REST pour tester la connexion et lister les dépôts depuis un serveur GitNook (`gnp_...`).
-- `watcher.rs` : surveillance temps réel (`notify`) des modifications externes sur la documentation.
+- `crates/nooki-core/` : configuration unifiée, recherche universelle, migration et renommage sécurisé avec rollback.
+- `crates/nooki-git/` : moteur Git complet — `ops.rs` (statut, diffs, push/pull multi-remotes, conflits), `history.rs` (reword, réorganisation/squash/drop, cherry-pick, revert, reset soft), `branches.rs` (branches & stash), `bisect.rs` (bisect guidé), `vault.rs` (sync grimoire), `auth.rs` (authentification sécurisée).
+- `crates/nooki-notes/` : Grimoires Markdown, tâches inter-espaces et capture rapide.
+- `crates/nooki-forge/` : client API REST GitNook / GitHub.
+- `crates/docnook-core/` & `crates/docnook-cli/` : moteur DocNook, vérification de liens, serveur MCP local et binaires CLI `nooki` / `docnook`.
+- `src-tauri/src/` : commandes IPC Tauri, fenêtre système/tray et surveillance temps réel (`watcher.rs`).

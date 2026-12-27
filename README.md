@@ -26,7 +26,7 @@
 
 ## Key Features
 
-- **Clear Git & multi-remotes** — Readable diffs, commit history, AI-assisted commit messages, and simultaneous push to GitHub, GitLab, or your self-hosted **[GitNook](https://github.com/JessicaMalle/gitnook)** server.
+- **Clear Git & advanced workflows without the terminal** — Readable diffs, AI-assisted commit messages, simultaneous multi-remote push (GitHub, GitLab, **[GitNook](https://github.com/JessicaMalle/gitnook)**), branch & stash management, visual history organizer (reorder, reword, squash, drop), cross-branch cherry-pick, guided Git bisect, side-by-side conflict resolution, and safe `--force-with-lease` push.
 - **Living documentation (DocNook)** — Notion-style Markdown editor (`/` slash menu, GitHub callouts, tables, live table of contents), internal link verification, and universal search (`⌘K` / `Ctrl+K`).
 - **Grimoire notes & project tasks** — Global Markdown notebook, per-repository tasks, and quick capture directly from the menu bar / system tray.
 - **Frictionless organization** — Resizable left rail (`⌘\`), Discord-style collapsible groups, quick project switcher (`⌘P`), detachable windows, and transactional project/folder renaming on disk with automatic rollback.
