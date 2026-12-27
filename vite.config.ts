@@ -22,15 +22,31 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined;
-          if (id.includes('mermaid') || id.includes('cytoscape') || id.includes('d3-')) {
+          const normalized = id.replace(/\\/g, '/');
+          const nmIdx = normalized.lastIndexOf('/node_modules/');
+          if (nmIdx === -1) return undefined;
+          const rest = normalized.slice(nmIdx + '/node_modules/'.length);
+          const parts = rest.split('/');
+          const pkg = parts[0]?.startsWith('@') ? `${parts[0]}/${parts[1] ?? ''}` : (parts[0] ?? '');
+
+          if (pkg === 'mermaid' || pkg === 'cytoscape' || pkg.startsWith('d3-')) {
             return 'mermaid';
           }
-          if (id.includes('@codemirror') || id.includes('@lezer')) return 'codemirror';
-          if (id.includes('highlight.js') || id.includes('lowlight')) return 'highlight';
-          if (id.includes('@tiptap') || id.includes('prosemirror')) return 'editor-engine';
-          if (id.includes('marked') || id.includes('dompurify')) return 'markdown';
-          if (id.includes('react') || id.includes('scheduler')) return 'react-vendor';
+          if (pkg.startsWith('@codemirror/') || pkg.startsWith('@lezer/')) {
+            return 'codemirror';
+          }
+          if (pkg === 'highlight.js' || pkg === 'lowlight') {
+            return 'highlight';
+          }
+          if (pkg.startsWith('@tiptap/') || pkg.startsWith('prosemirror-')) {
+            return 'editor-engine';
+          }
+          if (pkg === 'marked' || pkg === 'dompurify') {
+            return 'markdown';
+          }
+          if (pkg === 'react' || pkg === 'react-dom' || pkg === 'scheduler') {
+            return 'react-vendor';
+          }
           return undefined;
         },
       },
