@@ -1,53 +1,86 @@
 <div align="center">
-  <img src="docs/assets/nooki.png" alt="Nooki — DocNook mascot" width="132" />
-  <h1>DocNook</h1>
-  <p><em>Your repos' documentation, edited like Notion and versioned with Git.</em></p>
+  <img src="website/assets/nooki-full.png" alt="Nooki mascot" width="156" />
+  <h1>Nooki</h1>
+  <p><strong>Git, documentation, grimoire de notes et tâches réunis dans une seule application native locale.</strong></p>
+  <p>
+    <a href="https://jessicamalle.github.io/nooki/">Site vitrine</a> ·
+    <a href="https://github.com/JessicaMalle/nooki/releases/latest">Télécharger (macOS · Windows · Linux)</a> ·
+    <a href="https://github.com/JessicaMalle/gitnook">GitNook Server</a>
+  </p>
 </div>
 
-A cozy, local-first desktop documentation studio for the **Nook** family. Connect your local or remote Git repositories, organize their docs with a clean **DocNook nomenclature**, edit pages in a Notion-like WYSIWYG canvas, and commit/sync **strictly your documentation files** with GitNook or GitHub.
+---
 
-## The Nook Family
+**Nooki** est un studio desktop *local-first* écrit en **Rust + Tauri v2 + React** qui remplace le jonglage permanent entre ton client Git, tes docs Markdown, tes carnets de notes et tes tâches — **100 % sur ta machine**, sans compte, sans abonnement et sans télémétrie.
 
-- **[GitNook](https://github.com/JessicaMalle/gitnook)** — *"Not GitHub, just enough."* Single-binary self-hosted Git forge in Rust + SQLite + embedded SSH + Docker.
-- **[GitNook Desktop](https://github.com/JessicaMalle/gitnook-desktop)** — Visual macOS Git client (Dock + Menu Bar) with lightweight AI commits, multi-remote sync, and 1-click GitNook linking.
-- **[NoteNook](https://github.com/JessicaMalle/notenook)** — Local-first Markdown notes (**Grimoires**), mental dump sanctuary, WYSIWYG editor, and todo lists, synced with Git.
-- **[DocNook](https://github.com/JessicaMalle/docnook)** *(this repository)* — Multi-repo project documentation hub with canonical `docs/` nomenclature, Notion-like editing, and doc-scoped Git versioning.
+## Fonctionnalités clés
 
-## Highlights
+- **Git clair & multi-remotes** — Diff lisible, historique, commits assistés par IA et push simultané vers GitHub, GitLab ou ton serveur self-hosted **[GitNook](https://github.com/JessicaMalle/gitnook)**.
+- **Documentation vivante (DocNook)** — Éditeur Markdown façon Notion (menu `/`, callouts GitHub, tableaux, sommaire live), vérification des liens internes et recherche universelle (`⌘K` / `Ctrl+K`).
+- **Grimoire & tâches par projet** — Carnet de notes global, tâches liées à chaque dépôt et capture rapide depuis la barre des menus / tray.
+- **Organisation sans friction** — Rail gauche redimensionnable (`⌘\`), groupes pliables façon Discord, bibliothèque rapide (`⌘P`), fenêtres détachables et renommage transactionnel de projets/dossiers disque avec rollback automatique.
+- **Serveur MCP local & vie privée** — CLI `nooki` / `docnook` avec serveur MCP local pour connecter tes agents IA (Claude, Cursor, Antigravity…) tout en bloquant l'accès aux espaces marqués privés.
+- **Mises à jour automatiques signées** — Détection, vérification de signature Ed25519 et installation directement dans l'application.
 
-- **Canonical DocNook Nomenclature**: root files (`README.md`, `CHANGELOG.md`, `SECURITY.md`) kept clean without frontmatter + `docs/docnook.json` + numbered sections (`01-overview` → `05-reference`) + `docs/assets/` + YAML frontmatter + nested `folder/index.md` sub-pages.
-- **Non-Destructive Onboarding**: works immediately on existing repositories, adds a 1-click **Initialize DocNook** action, and exports a ready-to-paste AI prompt so coding agents follow the convention automatically.
-- **Multi-Repo Library & Switcher**: add local folders, scan a parent directory (e.g. `~/Projects/apps`) in 1 click, or clone from GitHub / your self-hosted **GitNook** server. Jump anywhere with `Cmd+K`.
-- **Notion-like Editor**: slash `/` command menu, floating selection bubble menu, GitHub-native callouts (`[!NOTE]`, `[!TIP]`, `[!WARNING]`, `[!IMPORTANT]`, `[!CAUTION]`), editable tables, syntax-highlighted code blocks, image pasting into `docs/assets/`, right-hand Table of Contents, auto-save, live file watcher, and Read/Lock mode.
-- **Doc-Scoped Git Versioning**: stages and commits **only** documentation files (never touches your in-progress code changes), with multi-remote Pull/Push (GitHub + GitNook), per-page Git history & 1-click restore, and visual Markdown conflict resolution.
+## Téléchargement
 
-## Development & Build
+Récupère la dernière version sur la page **[Releases](https://github.com/JessicaMalle/nooki/releases/latest)** :
+
+| Plateforme | Format |
+| :--- | :--- |
+| **macOS** (Apple Silicon) | `.dmg` — glisser `Nooki.app` dans `/Applications` |
+| **Windows** (x64) | `.exe` (NSIS) ou `.msi` |
+| **Linux** (x64) | `.AppImage`, `.deb` ou `.rpm` |
+
+## Architecture du dépôt
+
+```text
+├── src/                    # Interface React 19 + TypeScript + Vite
+├── src-tauri/              # Application desktop Tauri v2 (nooki-desktop)
+├── crates/
+│   ├── nooki-core/         # Config, recherche universelle, migration, renommage sûr
+│   ├── nooki-git/          # Moteur Git multi-remotes & authentification
+│   ├── nooki-notes/        # Grimoire Markdown, tâches & capture rapide
+│   ├── nooki-forge/        # Connecteur GitNook self-hosted
+│   ├── docnook-core/       # Moteur de documentation, lint & serveur MCP local
+│   └── docnook-cli/        # Binaires CLI `nooki` et `docnook`
+├── website/                # Site vitrine statique (GitHub Pages)
+└── scripts/release.sh      # Script de bump de version multi-fichiers
+```
+
+## Développement & Build
+
+### Prérequis
+- Node.js 22+
+- Rust stable (`rustfmt`, `clippy`)
+- Dépendances système Tauri v2 selon ton OS
+
+### Commandes locales
 
 ```bash
-npm install
+npm ci
 
-# Development mode
+# Lancer l'app en mode développement
 npm run tauri dev
 
-# Run tests & typecheck
-npm run test
-npm run build
+# Vérifier le frontend (TypeScript, ESLint, Vitest)
+npm run typecheck && npm run lint && npm test
 
-# Build and verify the macOS app and installer (.app + .dmg)
-npm run setup:macos
+# Vérifier le backend Rust
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# Compiler le bundle desktop local
+npm run tauri build
 ```
 
-The setup script uses the lockfile, runs lint and tests, and builds both macOS
-artifacts. It uses ad hoc signing by default for local use. To distribute the
-app, set `APPLE_SIGNING_IDENTITY` to a Developer ID identity and configure
-Apple notarization credentials. Ad hoc builds are not notarized and Gatekeeper
-may require approval.
-
-The artifacts are written to `src-tauri/target/release/bundle/macos/`. Open the
-DMG and drag `DocNook.app` to the Applications folder to install it.
-
-For a manual build with your own signing configuration:
+### Publier une nouvelle release (macOS + Windows + Linux)
 
 ```bash
-npm run tauri build -- --bundles app,dmg
+./scripts/release.sh 0.3.0
+git add -u && git commit -m "chore: release v0.3.0"
+git tag v0.3.0 && git push origin main --tags
 ```
+
+GitHub Actions lance le quality gate, compile et signe les binaires pour macOS, Windows et Linux, génère `latest.json` et publie la release automatiquement.
