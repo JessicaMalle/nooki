@@ -423,6 +423,19 @@ impl NookiConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UniversalSearchHit {
+    pub kind: String, // "space" | "doc" | "note" | "task" | "dump"
+    pub space_id: String,
+    pub space_name: String,
+    pub space_kind: SpaceKind,
+    pub rel_path: Option<String>,
+    pub title: String,
+    pub snippet: String,
+    pub icon: String,
+    pub score: f64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -492,17 +505,4 @@ mod tests {
         assert_eq!(parsed.project_sort_mode, ProjectSortMode::Manual);
         assert!(parsed.project_rail_grouped);
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UniversalSearchHit {
-    pub kind: String, // "space" | "doc" | "note" | "task" | "dump"
-    pub space_id: String,
-    pub space_name: String,
-    pub space_kind: SpaceKind,
-    pub rel_path: Option<String>,
-    pub title: String,
-    pub snippet: String,
-    pub icon: String,
-    pub score: f64,
 }

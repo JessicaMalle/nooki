@@ -1,0 +1,1058 @@
+(() => {
+  "use strict";
+
+  const REPO = "JessicaMalle/nooki";
+  const RELEASE_FALLBACK_URL = `https://github.com/${REPO}/releases/latest`;
+  const STORAGE_THEME = "nooki-color-scheme";
+  const STORAGE_LANG = "nooki-lang";
+
+  const I18N = {
+    fr: {
+      pageTitle: "Nooki — Git, Docs, Notes & Tâches dans un seul cocon local",
+      skip: "Aller au contenu principal",
+      navLabel: "Navigation principale",
+      navWhy: "Pourquoi Nooki",
+      navPreview: "Essayer",
+      navFeatures: "Fonctionnalités",
+      navFaq: "FAQ",
+      cmdkOpenAria: "Rechercher dans Nooki (⌘K)",
+      cmdkBtnLabel: "Rechercher…",
+      langToggleAria: "Passer le site en anglais",
+      langToggleText: "EN",
+      themeToDark: "Passer en mode sombre",
+      themeToLight: "Passer en mode clair",
+      heroEyebrow: "macOS · Local-first · Open-source",
+      heroTitleStart: "Arrête de jongler entre",
+      heroTitleAccent: "5 outils",
+      heroTitleEnd: "pour tes projets.",
+      heroLead:
+        "<strong>Nooki</strong> réunit ton client Git, ta documentation, ton grimoire de notes et tes tâches dans une seule application native rapide — 100\u00a0% sur ta machine, sans compte ni abonnement.",
+      ctaDownload: "Télécharger pour macOS",
+      ctaDownloadVersion: "Télécharger Nooki {version} (macOS)",
+      ctaTry: "Essayer la démo interactive",
+      releaseMetaDefault: "Gratuit · Open-source · macOS",
+      releaseMetaLoaded: "Version {version} · Gratuit & open-source · macOS",
+      mascotAlt: "Mascotte Nooki, un petit raton laveur violet stylisé",
+      mascotBoopAria: "Cliquer sur Nooki pour afficher une astuce",
+      mascotQuotes: [
+        "Tous tes repos, docs et notes au même endroit.",
+        "Zéro compte cloud, zéro abonnement, 100 % sur ton Mac.",
+        "Appuie sur ⌘K pour chercher partout instantanément.",
+        "Renomme tes dossiers sans stress : rollback inclus."
+      ],
+      dockGit: "Git",
+      dockDocs: "Docs",
+      dockGrimoire: "Grimoire",
+      dockMcp: "MCP",
+      whyKicker: "Le problème réel",
+      whyTitle: "Pourquoi t'en as besoin ?",
+      whyIntro:
+        "Quand tu travailles sur plusieurs projets, le vrai coût n'est pas le code : c'est de retrouver où tu as mis tes notes, tes specs, tes tâches et quel dépôt a 7 commits à pousser.",
+      compareGroupAria: "Comparer avant et avec Nooki",
+      btnChaos: "Avant Nooki (5 outils)",
+      btnCalm: "Avec Nooki (1 cocon)",
+      deskUnifiedSub: "Git · Docs · Grimoire · Tâches · MCP — tout est synchronisé dans une seule fenêtre native.",
+      beforeTitle: "Avant Nooki",
+      before1: "Un client Git d'un côté, Notion ou Obsidian de l'autre, des tâches dans un troisième outil.",
+      before2: "Des dossiers de projets éparpillés sur le disque, risqués à renommer sans casser tes configs.",
+      before3: "Des apps Electron lourdes qui mangent ta RAM et exigent un compte cloud.",
+      afterTitle: "Avec Nooki",
+      after1: "Un seul rail pliable (groupes façon Discord + bibliothèque ⌘P) pour basculer entre tes projets.",
+      after2: "Git, Docs et Tâches côte à côte pour chaque projet — plus un Grimoire global pour tes notes.",
+      after3: "App native légère Rust + Tauri : renommage sécurisé avec rollback et 100 % local-first.",
+      previewKicker: "Démo interactive",
+      previewTitle: "Teste Nooki directement ici",
+      previewIntro:
+        "Change de projet dans le rail de gauche, génère un commit IA, filtre les docs ou coche des tâches — tout réagit en direct (au clic comme au clavier).",
+      tabsLabel: "Vues d'un projet Nooki",
+      railAria: "Projets de démonstration",
+      tabGit: "Git",
+      tabDocs: "Docs",
+      tabTasks: "Grimoire & Tâches",
+      pgAiCommit: "✨ Commit IA",
+      pgPush: "↑ Tout pousser",
+      pgPushed: "✓ Synchronisé",
+      pgCommitLabel: "Message de commit :",
+      pgDocFilterLabel: "Filtrer la documentation",
+      pgDocFilterPlaceholder: "Filtrer les docs (ex: spec, archi, release)…",
+      docsLint: "✓ 0 lien cassé",
+      tasksChip: "Grimoire lié",
+      pgNewTaskLabel: "Ajouter une tâche ou note rapide",
+      pgNewTaskPlaceholder: "Ajouter une tâche rapide dans le Grimoire…",
+      pgAddBtn: "+ Ajouter",
+      statusMod: "Modifié",
+      statusAdd: "Ajouté",
+      announcedPush: "Commits poussés vers origin et gitnook.",
+      announcedAiCommit: "Message de commit IA généré.",
+      announcedTaskAdded: "Tâche ajoutée au Grimoire.",
+      pillarsKicker: "Conçu pour durer",
+      pillarsTitle: "Tout ce qu'il faut, rien de superflu",
+      pillarsIntro:
+        "Quatre briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.",
+      p1Title: "Git clair & push multi-remotes",
+      p1Desc:
+        "Diff lisible, historique propre, push simultané vers GitHub, GitLab et ton serveur GitNook self-hosted, plus commits assistés par IA.",
+      p2Title: "Docs & recherche ⌘K",
+      p2Desc:
+        "Édite tes docs Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.",
+      p3Title: "Grimoire, groupes & fenêtres",
+      p3Desc:
+        "Regroupe tes dépôts façon Discord, ouvre plusieurs fenêtres détachables et renomme tes dossiers sans risque grâce au rollback auto.",
+      p4Title: "Serveur MCP local avec garde-fou vie privée",
+      p4Desc:
+        "Connecte Claude, Cursor ou Antigravity à tes docs et tâches locales. Clique sur l'interrupteur ci-dessous pour voir comment Nooki protège tes carnets privés :",
+      mcpLocked: "Journal personnel : Privé 🔒 (bloqué pour l'IA)",
+      mcpUnlocked: "Docs projet : Partagé MCP ✓ (accessible à l'IA)",
+      promiseKicker: "Sérénité totale",
+      promiseTitle: "Tes fichiers t'appartiennent. Point.",
+      promiseDesc:
+        "Nooki lit et écrit directement tes dépôts Git et fichiers Markdown sur ton disque. Si tu fermes Nooki demain, 100\u00a0% de ton travail reste intact, lisible et portable.",
+      statFree: "Gratuit & open-source",
+      statAccount: "Compte obligatoire",
+      statRust: "Natif & léger (Tauri v2)",
+      faqKicker: "En bref",
+      faqTitle: "Questions fréquentes",
+      faq1Q: "Est-ce que Nooki est vraiment gratuit et sans compte ?",
+      faq1A:
+        "Oui. Nooki est gratuit, open-source et fonctionne entièrement en local sur ton Mac. Tu n'as aucun compte à créer et aucune télémétrie n'est envoyée.",
+      faq2Q: "Sur quels systèmes fonctionne Nooki ?",
+      faq2A:
+        "Nooki est actuellement disponible sur macOS (Apple Silicon) avec les mises à jour automatiques intégrées directement dans l'application.",
+      faq3Q: "Est-ce que Nooki modifie mes dépôts Git existants ?",
+      faq3A:
+        "Non. Nooki utilise Git normalement et stocke ses propres préférences dans <code>~/.config/nooki/</code> avec sauvegarde automatique avant chaque évolution de schéma.",
+      faq4Q: "Comment fonctionne l'intégration avec mes agents IA (MCP) ?",
+      faq4A:
+        "Nooki inclut une CLI (<code>nooki</code> / <code>docnook</code>) avec un serveur MCP local qui expose tes docs et tâches à tes outils IA tout en bloquant l'accès aux espaces marqués privés.",
+      footerTagline: "Nooki — Un cocon local pour tes projets.",
+      footerNavLabel: "Liens utiles",
+      footerReleases: "Versions",
+      footerIssues: "Signaler un bug",
+      finalTitle: "Prêt à retrouver le calme dans tes projets ?",
+      finalDesc: "Installe Nooki en 10 secondes sur ton Mac et réunis enfin ton Git, ta doc et ton Grimoire.",
+      ctaGithub: "Voir sur GitHub",
+      cmdkTitle: "Recherche rapide Nooki",
+      cmdkInputLabel: "Rechercher dans Nooki",
+      cmdkPlaceholder: "Tape un projet, une doc ou une action…",
+      cmdkClose: "Fermer"
+    },
+    en: {
+      pageTitle: "Nooki — Git, Docs, Notes & Tasks in one local studio",
+      skip: "Skip to main content",
+      navLabel: "Primary navigation",
+      navWhy: "Why Nooki",
+      navPreview: "Try it",
+      navFeatures: "Features",
+      navFaq: "FAQ",
+      cmdkOpenAria: "Search in Nooki (⌘K)",
+      cmdkBtnLabel: "Search…",
+      langToggleAria: "Switch site to French",
+      langToggleText: "FR",
+      themeToDark: "Switch to dark theme",
+      themeToLight: "Switch to light theme",
+      heroEyebrow: "macOS · Local-first · Open-source",
+      heroTitleStart: "Stop juggling",
+      heroTitleAccent: "5 apps",
+      heroTitleEnd: "for your projects.",
+      heroLead:
+        "<strong>Nooki</strong> brings your Git client, documentation, personal Grimoire notes, and tasks into one fast native app — 100% on your machine, no account and no subscription.",
+      ctaDownload: "Download for macOS",
+      ctaDownloadVersion: "Download Nooki {version} (macOS)",
+      ctaTry: "Try the interactive demo",
+      releaseMetaDefault: "Free · Open-source · macOS",
+      releaseMetaLoaded: "Version {version} · Free & open-source · macOS",
+      mascotAlt: "Nooki mascot, a stylized purple raccoon",
+      mascotBoopAria: "Click Nooki to cycle tips",
+      mascotQuotes: [
+        "All your repos, docs, and notes in one place.",
+        "Zero cloud accounts, zero subscriptions, 100% local.",
+        "Press ⌘K to jump anywhere in milliseconds.",
+        "Rename project folders safely with automatic rollback."
+      ],
+      dockGit: "Git",
+      dockDocs: "Docs",
+      dockGrimoire: "Grimoire",
+      dockMcp: "MCP",
+      whyKicker: "The real problem",
+      whyTitle: "Why do you need it?",
+      whyIntro:
+        "When you build across multiple repos, the real tax isn't writing code — it's remembering where your specs, notes, tasks, and unpushed commits live.",
+      compareGroupAria: "Compare before and with Nooki",
+      btnChaos: "Before Nooki (5 tools)",
+      btnCalm: "With Nooki (1 studio)",
+      deskUnifiedSub: "Git · Docs · Grimoire · Tasks · MCP — all synced in a single native window.",
+      beforeTitle: "Before Nooki",
+      before1: "A Git client in one window, Notion or Obsidian in another, tasks scattered in a third tool.",
+      before2: "Project folders spread across disk, risky to rename without breaking local configs.",
+      before3: "Heavy Electron apps draining RAM and requiring cloud accounts.",
+      afterTitle: "With Nooki",
+      after1: "One collapsible rail (Discord-style groups + ⌘P library) to switch across every project.",
+      after2: "Git, Docs, and Tasks side by side per project — plus a global Grimoire for your notes.",
+      after3: "Lightweight native Rust + Tauri app: safe renaming with rollback and 100% local-first.",
+      previewKicker: "Interactive demo",
+      previewTitle: "Try Nooki right here",
+      previewIntro:
+        "Switch projects in the left rail, draft an AI commit, filter docs, or check off tasks — everything works live by click or keyboard.",
+      tabsLabel: "Nooki project views",
+      railAria: "Demo projects",
+      tabGit: "Git",
+      tabDocs: "Docs",
+      tabTasks: "Grimoire & Tasks",
+      pgAiCommit: "✨ AI Commit",
+      pgPush: "↑ Push all",
+      pgPushed: "✓ Synced",
+      pgCommitLabel: "Commit message:",
+      pgDocFilterLabel: "Filter documentation",
+      pgDocFilterPlaceholder: "Filter docs (e.g. spec, arch, release)…",
+      docsLint: "✓ 0 broken links",
+      tasksChip: "Linked Grimoire",
+      pgNewTaskLabel: "Add a quick task or note",
+      pgNewTaskPlaceholder: "Add a quick task to your Grimoire…",
+      pgAddBtn: "+ Add",
+      statusMod: "Modified",
+      statusAdd: "Added",
+      announcedPush: "Commits pushed to origin and gitnook.",
+      announcedAiCommit: "AI commit message drafted.",
+      announcedTaskAdded: "Task added to Grimoire.",
+      pillarsKicker: "Built to last",
+      pillarsTitle: "Everything you need, nothing you don't",
+      pillarsIntro:
+        "Four focused building blocks designed to work together without vendor lock-in.",
+      p1Title: "Clear Git & multi-remote push",
+      p1Desc:
+        "Readable diffs, clean history, simultaneous push to GitHub, GitLab, and self-hosted GitNook, plus AI-assisted commit messages.",
+      p2Title: "Docs & instant ⌘K search",
+      p2Desc:
+        "Edit Markdown docs, catch broken internal links, and find any spec in milliseconds.",
+      p3Title: "Grimoire, groups & windows",
+      p3Desc:
+        "Group repos into Discord-style folders, detach windows, and rename folders safely with automatic rollback.",
+      p4Title: "Local MCP server with privacy guard",
+      p4Desc:
+        "Connect Claude, Cursor, or Antigravity to your local docs and tasks. Toggle the switch below to see how Nooki shields private notes:",
+      mcpLocked: "Personal Journal: Private 🔒 (blocked for AI)",
+      mcpUnlocked: "Project Docs: MCP Shared ✓ (readable by AI)",
+      promiseKicker: "Peace of mind",
+      promiseTitle: "Your files stay yours. Period.",
+      promiseDesc:
+        "Nooki reads and writes directly to your Git repos and Markdown files on disk. Stop using Nooki tomorrow and 100% of your work remains intact and portable.",
+      statFree: "Free & open-source",
+      statAccount: "Accounts required",
+      statRust: "Native & light (Tauri v2)",
+      faqKicker: "Quick answers",
+      faqTitle: "Frequently asked questions",
+      faq1Q: "Is Nooki really free with no account required?",
+      faq1A:
+        "Yes. Nooki is free, open-source, and runs 100% locally on your Mac. No sign-up, no subscription, and no telemetry.",
+      faq2Q: "Which platforms does Nooki support?",
+      faq2A:
+        "Nooki currently ships for macOS (Apple Silicon) with built-in automatic updates.",
+      faq3Q: "Does Nooki alter my existing Git repositories?",
+      faq3A:
+        "No. Nooki uses standard Git and keeps its own preferences in <code>~/.config/nooki/</code> with automatic backups before any schema migration.",
+      faq4Q: "How does AI agent integration (MCP) work?",
+      faq4A:
+        "Nooki includes a CLI (<code>nooki</code> / <code>docnook</code>) with a local MCP server that exposes docs and tasks to AI tools while blocking private spaces.",
+      footerTagline: "Nooki — A local home for your projects.",
+      footerNavLabel: "Useful links",
+      footerReleases: "Releases",
+      footerIssues: "Report a bug",
+      finalTitle: "Ready to bring calm back to your projects?",
+      finalDesc: "Install Nooki in 10 seconds on your Mac and unify your Git, docs, and Grimoire.",
+      ctaGithub: "View on GitHub",
+      cmdkTitle: "Nooki quick search",
+      cmdkInputLabel: "Search in Nooki",
+      cmdkPlaceholder: "Type a project, doc, or action…",
+      cmdkClose: "Close"
+    }
+  };
+
+  /* ---------------- Playground State ---------------- */
+  const PROJECTS = {
+    aetherloom: {
+      name: "aetherloom",
+      path: "~/Projects/godot/aetherloom",
+      branch: "main",
+      ahead: 3,
+      aiMessages: [
+        "feat(movement): smooth diagonal jump arc and coyote time",
+        "docs(combat): document parry window timings",
+        "fix(camera): clamp look-ahead near boss arena walls"
+      ],
+      aiIndex: 0,
+      files: [
+        { path: "src/player/movement.gd", status: "mod", stat: "+42 -8" },
+        { path: "docs/combat-loop.md", status: "add", stat: "+96" },
+        { path: "project.godot", status: "mod", stat: "+4 -1" }
+      ],
+      docs: [
+        {
+          title: "ARCHITECTURE.md",
+          excerpt: "Decoupled Godot 4 scenes, typed signals, and deterministic state machine for combat."
+        },
+        {
+          title: "SPEC-SAVE-SYSTEM.md",
+          excerpt: "Atomic JSON save slots with schema version header and automatic backup on upgrade."
+        },
+        {
+          title: "RELEASE-CHECKLIST.md",
+          excerpt: "macOS universal export, controller mapping pass, and Steam deck UI scaling check."
+        }
+      ],
+      tasks: [
+        { text: "Ajuster la caméra sur les sauts en diagonale", done: true },
+        { text: "Exporter le build de démo macOS", done: false },
+        { text: "Écrire les notes de version v0.3", done: false }
+      ]
+    },
+    docnook: {
+      name: "docnook",
+      path: "~/Projects/apps/docnook",
+      branch: "main",
+      ahead: 2,
+      aiMessages: [
+        "feat(updater): sign macOS releases and publish latest.json",
+        "feat(rename): transactional folder rename with rollback"
+      ],
+      aiIndex: 0,
+      files: [
+        { path: "crates/nooki-core/src/rename.rs", status: "add", stat: "+214" },
+        { path: "src/hooks/useAppUpdater.ts", status: "mod", stat: "+68 -12" }
+      ],
+      docs: [
+        {
+          title: "NOOKI-OVERVIEW.md",
+          excerpt: "Unified Rust + Tauri v2 studio combining Git, DocNook, NoteNook, and local MCP."
+        },
+        {
+          title: "MCP-PRIVACY-GUARD.md",
+          excerpt: "Private spaces are excluded from MCP search and file reads at the Rust core layer."
+        }
+      ],
+      tasks: [
+        { text: "Publier la release v0.2.1 sur GitHub", done: true },
+        { text: "Mettre en ligne le site vitrine GitHub Pages", done: false }
+      ]
+    },
+    kijewoku: {
+      name: "kijewoku",
+      path: "~/Projects/studio/kijewoku",
+      branch: "design/v2",
+      ahead: 1,
+      aiMessages: [
+        "style(brand): unify studio palette and YouTube banner templates"
+      ],
+      aiIndex: 0,
+      files: [{ path: "brand/palette.json", status: "mod", stat: "+18 -6" }],
+      docs: [
+        {
+          title: "BRAND-GUIDE.md",
+          excerpt: "Minimalist studio identity, contrast tokens, and devlog thumbnail guidelines."
+        },
+        {
+          title: "DEVLOG-04.md",
+          excerpt: "Behind the scenes on building local-first developer tools in Rust."
+        }
+      ],
+      tasks: [
+        { text: "Finaliser la miniature du devlog #4", done: false },
+        { text: "Archiver les assets v1", done: true }
+      ]
+    }
+  };
+
+  let currentLang = "fr";
+  let currentProjectKey = "aetherloom";
+  let selectedDocIndex = 0;
+  let latestVersion = null;
+  let quoteIndex = 0;
+
+  const announcer = document.getElementById("live-announcer");
+  function announce(msg) {
+    if (!announcer) return;
+    announcer.textContent = "";
+    requestAnimationFrame(() => {
+      announcer.textContent = msg;
+    });
+  }
+
+  /* ---------------- Theme Toggle ---------------- */
+  const colorMeta = document.querySelector('meta[name="color-scheme"]');
+  const themeBtn = document.getElementById("theme-toggle");
+
+  function getSystemScheme() {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+
+  function getStoredScheme() {
+    try {
+      const value = localStorage.getItem(STORAGE_THEME);
+      return value === "light" || value === "dark" ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function applyScheme(stored) {
+    if (colorMeta) {
+      colorMeta.content = stored ?? "light dark";
+    }
+  }
+
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      const rendered = getStoredScheme() ?? getSystemScheme();
+      const target = rendered === "dark" ? "light" : "dark";
+      const matchesSystem = target === getSystemScheme();
+      try {
+        if (matchesSystem) {
+          localStorage.removeItem(STORAGE_THEME);
+        } else {
+          localStorage.setItem(STORAGE_THEME, target);
+        }
+      } catch {}
+      applyScheme(matchesSystem ? null : target);
+    });
+  }
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === STORAGE_THEME) applyScheme(getStoredScheme());
+    if (event.key === STORAGE_LANG && (event.newValue === "fr" || event.newValue === "en")) {
+      setLanguage(event.newValue, false);
+    }
+  });
+
+  function prefersMotion() {
+    return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  /* ---------------- Mascot Interactive SVG (Eye Tracking + Happy Boop + Chip Reactions) ---------------- */
+  const mascotStage = document.getElementById("mascot-stage");
+  const nookiSvg = document.getElementById("nooki-svg");
+
+  if (mascotStage) {
+    mascotStage.addEventListener("pointermove", (event) => {
+      if (!prefersMotion()) return;
+      const rect = mascotStage.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width - 0.5;
+      const y = (event.clientY - rect.top) / rect.height - 0.5;
+      mascotStage.style.setProperty("--ry", `${(x * 7).toFixed(2)}deg`);
+      mascotStage.style.setProperty("--rx", `${(-y * 7).toFixed(2)}deg`);
+    });
+    mascotStage.addEventListener("pointerleave", () => {
+      mascotStage.style.setProperty("--rx", "0deg");
+      mascotStage.style.setProperty("--ry", "0deg");
+    });
+  }
+
+  // Live eye tracking across the hero viewport
+  if (nookiSvg) {
+    window.addEventListener("pointermove", (event) => {
+      if (!prefersMotion()) {
+        nookiSvg.style.setProperty("--eye-x", "0px");
+        nookiSvg.style.setProperty("--eye-y", "0px");
+        return;
+      }
+      const rect = nookiSvg.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > window.innerHeight) return;
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height * 0.37;
+      const dx = event.clientX - cx;
+      const dy = event.clientY - cy;
+      const angle = Math.atan2(dy, dx);
+      const dist = Math.min(1, Math.hypot(dx, dy) / 260);
+      const maxX = 5.2;
+      const maxY = 3.4;
+      nookiSvg.style.setProperty("--eye-x", `${(Math.cos(angle) * maxX * dist).toFixed(2)}px`);
+      nookiSvg.style.setProperty("--eye-y", `${(Math.sin(angle) * maxY * dist).toFixed(2)}px`);
+    });
+
+    document.addEventListener("mouseleave", () => {
+      nookiSvg.style.setProperty("--eye-x", "0px");
+      nookiSvg.style.setProperty("--eye-y", "0px");
+    });
+  }
+
+  const mascotBoop = document.getElementById("mascot-boop");
+  const mascotSpeech = document.getElementById("mascot-speech");
+  const mascotSpeechWrap = document.getElementById("mascot-speech-wrap");
+  let happyTimer = null;
+
+  function setSpeech(text) {
+    if (!mascotSpeech) return;
+    mascotSpeech.textContent = text;
+    if (mascotSpeechWrap && prefersMotion()) {
+      mascotSpeechWrap.classList.remove("is-popping");
+      void mascotSpeechWrap.offsetWidth;
+      mascotSpeechWrap.classList.add("is-popping");
+    }
+  }
+
+  if (mascotBoop && mascotSpeech) {
+    mascotBoop.addEventListener("click", () => {
+      const quotes = I18N[currentLang].mascotQuotes;
+      quoteIndex = (quoteIndex + 1) % quotes.length;
+      setSpeech(quotes[quoteIndex]);
+
+      mascotBoop.classList.remove("is-booped");
+      void mascotBoop.offsetWidth;
+      mascotBoop.classList.add("is-booped", "is-happy");
+      spawnSparkleBurst(mascotBoop);
+
+      if (happyTimer) clearTimeout(happyTimer);
+      happyTimer = setTimeout(() => {
+        mascotBoop.classList.remove("is-happy");
+      }, 950);
+
+      announce(quotes[quoteIndex]);
+    });
+  }
+
+  // Nooki reacts gently when hovering/focusing the studio dock items
+  const DOCK_REACTIONS = {
+    fr: {
+      "tab-git": "Multi-remotes et commits IA en un clic.",
+      "tab-docs": "Tous tes Markdown indexés avec ⌘K.",
+      "tab-tasks": "Tes notes et tâches liées au bon projet.",
+      mcp: "Tes espaces privés restent bloqués pour l'IA."
+    },
+    en: {
+      "tab-git": "Multi-remotes and AI commits in one click.",
+      "tab-docs": "All your Markdown docs indexed with ⌘K.",
+      "tab-tasks": "Notes and tasks linked to the right repo.",
+      mcp: "Private spaces stay blocked from AI tools."
+    }
+  };
+
+  document.querySelectorAll(".dock-item").forEach((item) => {
+    const key = item.getAttribute("data-jump-tab") || "mcp";
+    const react = () => {
+      if (DOCK_REACTIONS[currentLang]?.[key]) {
+        setSpeech(DOCK_REACTIONS[currentLang][key]);
+      }
+    };
+    item.addEventListener("mouseenter", react);
+    item.addEventListener("focus", react);
+  });
+
+  /* ---------------- Accessible Tabs + Gliding Spring Indicator ---------------- */
+  const tablist = document.querySelector('[role="tablist"]');
+  const tabs = tablist ? Array.from(tablist.querySelectorAll('[role="tab"]')) : [];
+  const tabIndicator = document.getElementById("tab-indicator");
+
+  function positionTabIndicator(activeTab) {
+    if (!tablist || !tabIndicator || !activeTab) return;
+    tablist.style.setProperty("--tab-x", `${activeTab.offsetLeft}px`);
+    tablist.style.setProperty("--tab-w", `${activeTab.offsetWidth}px`);
+    tablist.classList.add("has-indicator");
+  }
+
+  function activateTab(nextTab, moveFocus) {
+    for (const tab of tabs) {
+      const selected = tab === nextTab;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      const panelId = tab.getAttribute("aria-controls");
+      const panel = panelId ? document.getElementById(panelId) : null;
+      if (panel) panel.hidden = !selected;
+    }
+    positionTabIndicator(nextTab);
+    if (moveFocus) nextTab.focus();
+  }
+
+  window.addEventListener("resize", () => {
+    const active = tabs.find((t) => t.getAttribute("aria-selected") === "true");
+    if (active) positionTabIndicator(active);
+  });
+  requestAnimationFrame(() => {
+    const active = tabs.find((t) => t.getAttribute("aria-selected") === "true");
+    if (active) positionTabIndicator(active);
+  });
+
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => activateTab(tab, false));
+    tab.addEventListener("keydown", (event) => {
+      let nextIndex = null;
+      if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+      if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+      if (event.key === "Home") nextIndex = 0;
+      if (event.key === "End") nextIndex = tabs.length - 1;
+      if (nextIndex !== null) {
+        event.preventDefault();
+        activateTab(tabs[nextIndex], true);
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-jump-tab]").forEach((link) => {
+    link.addEventListener("click", () => {
+      const targetTab = document.getElementById(link.getAttribute("data-jump-tab"));
+      if (targetTab) activateTab(targetTab, false);
+    });
+  });
+
+  /* ---------------- Playable Mini-Nooki Renderer ---------------- */
+  const docFilterInput = document.getElementById("pg-doc-filter");
+
+  function renderPlayground() {
+    const project = PROJECTS[currentProjectKey];
+    const dict = I18N[currentLang];
+
+    document.getElementById("pg-project-name").textContent = project.name;
+    document.getElementById("pg-project-path").textContent = project.path;
+    document.getElementById("pg-branch").textContent = project.branch;
+
+    const originChip = document.getElementById("pg-remote-origin");
+    const gitnookChip = document.getElementById("pg-remote-gitnook");
+    const pushBtn = document.getElementById("btn-push");
+    const badge = document.getElementById(`badge-${currentProjectKey}`);
+
+    if (project.ahead > 0) {
+      originChip.textContent = `origin ↑${project.ahead}`;
+      gitnookChip.textContent = `gitnook ↑${project.ahead}`;
+      originChip.classList.remove("chip-ok");
+      gitnookChip.classList.remove("chip-ok");
+      pushBtn.textContent = `${dict.pgPush} (${project.ahead})`;
+      if (badge) {
+        badge.textContent = String(project.ahead);
+        badge.hidden = false;
+      }
+    } else {
+      originChip.textContent = "origin ✓";
+      gitnookChip.textContent = "gitnook ✓";
+      originChip.classList.add("chip-ok");
+      gitnookChip.classList.add("chip-ok");
+      pushBtn.textContent = dict.pgPushed;
+      if (badge) badge.hidden = true;
+    }
+
+    document.getElementById("pg-commit-msg").textContent =
+      project.aiMessages[project.aiIndex % project.aiMessages.length];
+
+    // Git files
+    const filesUl = document.getElementById("pg-git-files");
+    filesUl.innerHTML = "";
+    for (const file of project.files) {
+      const li = document.createElement("li");
+      const code = document.createElement("code");
+      code.textContent = file.path;
+      const meta = document.createElement("span");
+      meta.className = "file-meta";
+      if (file.stat) {
+        const statSpan = document.createElement("span");
+        statSpan.className = "diff-stat";
+        statSpan.textContent = file.stat;
+        meta.append(statSpan);
+      }
+      const pill = document.createElement("span");
+      pill.className = file.status === "add" ? "badge-add" : "badge-mod";
+      pill.textContent = file.status === "add" ? dict.statusAdd : dict.statusMod;
+      meta.append(pill);
+      li.append(code, meta);
+      filesUl.append(li);
+    }
+
+    // Docs list + preview
+    renderDocs();
+
+    // Tasks list
+    renderTasks();
+
+    // Rail selection state
+    document.querySelectorAll(".rail-project").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-project") === currentProjectKey));
+    });
+  }
+
+  function renderDocs() {
+    const project = PROJECTS[currentProjectKey];
+    const query = (docFilterInput?.value || "").trim().toLowerCase();
+    const filtered = project.docs.filter(
+      (doc) =>
+        doc.title.toLowerCase().includes(query) || doc.excerpt.toLowerCase().includes(query)
+    );
+
+    const docsUl = document.getElementById("pg-docs-list");
+    docsUl.innerHTML = "";
+    if (selectedDocIndex >= filtered.length) selectedDocIndex = 0;
+
+    filtered.forEach((doc, idx) => {
+      const li = document.createElement("li");
+      li.style.padding = "0";
+      li.style.border = "none";
+      li.style.background = "transparent";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "doc-item-btn";
+      btn.textContent = doc.title;
+      if (idx === selectedDocIndex) btn.setAttribute("aria-current", "true");
+      btn.addEventListener("click", () => {
+        selectedDocIndex = idx;
+        renderDocs();
+      });
+
+      li.append(btn);
+      docsUl.append(li);
+    });
+
+    const activeDoc = filtered[selectedDocIndex];
+    document.getElementById("pg-doc-title").textContent = activeDoc ? activeDoc.title : "—";
+    document.getElementById("pg-doc-excerpt").textContent = activeDoc ? activeDoc.excerpt : "";
+  }
+
+  function renderTasks() {
+    const project = PROJECTS[currentProjectKey];
+    const tasksUl = document.getElementById("pg-tasks-list");
+    tasksUl.innerHTML = "";
+
+    const doneCount = project.tasks.filter((t) => t.done).length;
+    document.getElementById("pg-tasks-count").textContent = `${doneCount} / ${project.tasks.length}`;
+
+    project.tasks.forEach((task, idx) => {
+      const li = document.createElement("li");
+      li.className = "task-row";
+
+      const label = document.createElement("label");
+      label.className = `task-label${task.done ? " is-done" : ""}`;
+
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = task.done;
+      checkbox.addEventListener("change", () => {
+        project.tasks[idx].done = checkbox.checked;
+        renderTasks();
+      });
+
+      const span = document.createElement("span");
+      span.textContent = task.text;
+
+      label.append(checkbox, span);
+      li.append(label);
+      tasksUl.append(li);
+    });
+  }
+
+  document.querySelectorAll(".rail-project").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentProjectKey = btn.getAttribute("data-project");
+      selectedDocIndex = 0;
+      if (docFilterInput) docFilterInput.value = "";
+      renderPlayground();
+    });
+  });
+
+  let typingTimer = null;
+  function typeCommitMessage(targetText) {
+    const el = document.getElementById("pg-commit-msg");
+    if (!el) return;
+    if (typingTimer) clearInterval(typingTimer);
+    if (!prefersMotion()) {
+      el.textContent = targetText;
+      return;
+    }
+    el.textContent = "";
+    let i = 0;
+    typingTimer = setInterval(() => {
+      i += 2;
+      el.textContent = targetText.slice(0, i);
+      if (i >= targetText.length) {
+        clearInterval(typingTimer);
+        typingTimer = null;
+      }
+    }, 18);
+  }
+
+  function spawnSparkleBurst(anchorEl) {
+    if (!prefersMotion() || !anchorEl) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const colors = ["#7c3aed", "#ec4899", "#14b8a6", "#f59e0b"];
+    for (let i = 0; i < 12; i += 1) {
+      const dot = document.createElement("span");
+      dot.className = "sparkle-burst";
+      const angle = (Math.PI * 2 * i) / 12;
+      const dist = 34 + (i % 3) * 14;
+      dot.style.left = `${cx}px`;
+      dot.style.top = `${cy}px`;
+      dot.style.background = colors[i % colors.length];
+      dot.style.setProperty("--sx", `${Math.cos(angle) * dist}px`);
+      dot.style.setProperty("--sy", `${Math.sin(angle) * dist}px`);
+      document.body.append(dot);
+      setTimeout(() => dot.remove(), 660);
+    }
+  }
+
+  document.getElementById("btn-ai-commit")?.addEventListener("click", () => {
+    const project = PROJECTS[currentProjectKey];
+    project.aiIndex = (project.aiIndex + 1) % project.aiMessages.length;
+    const nextMsg = project.aiMessages[project.aiIndex];
+    typeCommitMessage(nextMsg);
+    announce(I18N[currentLang].announcedAiCommit);
+  });
+
+  document.getElementById("btn-push")?.addEventListener("click", (event) => {
+    const project = PROJECTS[currentProjectKey];
+    const wasAhead = project.ahead > 0;
+    project.ahead = wasAhead ? 0 : 2;
+    renderPlayground();
+    if (wasAhead) spawnSparkleBurst(event.currentTarget);
+    announce(I18N[currentLang].announcedPush);
+  });
+
+  docFilterInput?.addEventListener("input", () => {
+    selectedDocIndex = 0;
+    renderDocs();
+  });
+
+  document.getElementById("pg-add-task-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = document.getElementById("pg-new-task");
+    const value = input.value.trim();
+    if (!value) return;
+    PROJECTS[currentProjectKey].tasks.push({ text: value, done: false });
+    input.value = "";
+    renderTasks();
+    announce(I18N[currentLang].announcedTaskAdded);
+  });
+
+  /* ---------------- Interactive MCP Privacy Toggle ---------------- */
+  const mcpBtn = document.getElementById("mcp-privacy-toggle");
+  const mcpText = document.getElementById("mcp-shield-text");
+  const mcpLog = document.getElementById("mcp-log");
+
+  function renderMcpState() {
+    if (!mcpBtn || !mcpText || !mcpLog) return;
+    const locked = mcpBtn.getAttribute("aria-pressed") === "true";
+    mcpText.textContent = locked ? I18N[currentLang].mcpLocked : I18N[currentLang].mcpUnlocked;
+    mcpLog.textContent = locked
+      ? 'MCP → access_denied: space "Journal" is marked private'
+      : 'MCP → 200 OK: 24 docs & 3 tasks indexed for AI assistant';
+  }
+
+  mcpBtn?.addEventListener("click", () => {
+    const next = mcpBtn.getAttribute("aria-pressed") !== "true";
+    mcpBtn.setAttribute("aria-pressed", String(next));
+    renderMcpState();
+    announce(mcpText.textContent);
+  });
+
+  /* ---------------- Native <dialog> ⌘K Command Palette ---------------- */
+  const cmdkDialog = document.getElementById("cmdk-dialog");
+  const cmdkInput = document.getElementById("cmdk-input");
+  const cmdkResults = document.getElementById("cmdk-results");
+
+  const CMDK_ITEMS = [
+    { label: "aetherloom", kind: "Projet", action: () => jumpToProject("aetherloom", "tab-git") },
+    { label: "docnook", kind: "Projet", action: () => jumpToProject("docnook", "tab-git") },
+    { label: "kijewoku", kind: "Projet", action: () => jumpToProject("kijewoku", "tab-git") },
+    { label: "ARCHITECTURE.md", kind: "Doc", action: () => jumpToProject("aetherloom", "tab-docs") },
+    { label: "MCP-PRIVACY-GUARD.md", kind: "Doc", action: () => jumpToProject("docnook", "tab-docs") },
+    { label: "Grimoire & Tâches", kind: "Espace", action: () => jumpToProject(currentProjectKey, "tab-tasks") }
+  ];
+
+  function jumpToProject(projectKey, tabId) {
+    currentProjectKey = projectKey;
+    renderPlayground();
+    const tab = document.getElementById(tabId);
+    if (tab) activateTab(tab, false);
+    cmdkDialog?.close();
+    document.getElementById("playground")?.scrollIntoView();
+  }
+
+  function renderCmdkList() {
+    if (!cmdkResults) return;
+    const q = (cmdkInput?.value || "").trim().toLowerCase();
+    const matches = CMDK_ITEMS.filter(
+      (item) => item.label.toLowerCase().includes(q) || item.kind.toLowerCase().includes(q)
+    );
+    cmdkResults.innerHTML = "";
+    for (const item of matches) {
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cmdk-item-btn";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = item.label;
+      const kindSpan = document.createElement("span");
+      kindSpan.className = "cmdk-kind";
+      kindSpan.textContent = item.kind;
+      btn.append(nameSpan, kindSpan);
+      btn.addEventListener("click", item.action);
+      li.append(btn);
+      cmdkResults.append(li);
+    }
+  }
+
+  function openCmdk() {
+    if (!cmdkDialog) return;
+    if (cmdkInput) cmdkInput.value = "";
+    renderCmdkList();
+    cmdkDialog.showModal();
+    cmdkInput?.focus();
+  }
+
+  document.getElementById("open-cmdk-btn")?.addEventListener("click", openCmdk);
+  document.getElementById("rail-open-cmdk")?.addEventListener("click", openCmdk);
+  document.getElementById("cmdk-close")?.addEventListener("click", () => cmdkDialog?.close());
+  cmdkInput?.addEventListener("input", renderCmdkList);
+
+  cmdkDialog?.addEventListener("click", (event) => {
+    if (event.target === cmdkDialog) cmdkDialog.close();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (cmdkDialog?.open) {
+        cmdkDialog.close();
+      } else {
+        openCmdk();
+      }
+    }
+  });
+
+  /* ---------------- Progressive Scroll Reveals ---------------- */
+  if (
+    "IntersectionObserver" in window &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    const revealEls = document.querySelectorAll(".reveal");
+    revealEls.forEach((el) => el.classList.add("is-waiting"));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.remove("is-waiting");
+            observer.unobserve(entry.target);
+          }
+        }
+      },
+      { threshold: 0.12 }
+    );
+    revealEls.forEach((el) => observer.observe(el));
+  }
+
+  /* ---------------- Bilingual FR / EN Switch ---------------- */
+  const HTML_KEYS = new Set(["heroLead", "faq3A", "faq4A"]);
+  const langToggle = document.getElementById("lang-toggle");
+  const langLabel = document.getElementById("lang-label");
+
+  function renderReleaseCopy() {
+    const dict = I18N[currentLang];
+    const ctaText = document.getElementById("download-cta-text");
+    const ctaFooterText = document.getElementById("download-cta-footer-text");
+    const releaseMeta = document.getElementById("release-meta");
+    const label = latestVersion
+      ? dict.ctaDownloadVersion.replace("{version}", latestVersion)
+      : dict.ctaDownload;
+    if (ctaText) ctaText.textContent = label;
+    if (ctaFooterText) ctaFooterText.textContent = label;
+    if (releaseMeta) {
+      releaseMeta.textContent = latestVersion
+        ? dict.releaseMetaLoaded.replace("{version}", latestVersion)
+        : dict.releaseMetaDefault;
+    }
+  }
+
+  function setLanguage(lang, persist = true) {
+    currentLang = lang === "en" ? "en" : "fr";
+    const dict = I18N[currentLang];
+
+    document.documentElement.lang = currentLang;
+    document.title = dict.pageTitle;
+
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      const key = el.getAttribute("data-i18n");
+      if (!key || !(key in dict)) return;
+      if (HTML_KEYS.has(key)) {
+        el.innerHTML = dict[key];
+      } else {
+        el.textContent = dict[key];
+      }
+    });
+
+    document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-aria");
+      if (key && key in dict) el.setAttribute("aria-label", dict[key]);
+    });
+
+    document.querySelectorAll("[data-i18n-alt]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-alt");
+      if (key && key in dict) el.setAttribute("alt", dict[key]);
+    });
+
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-placeholder");
+      if (key && key in dict) el.setAttribute("placeholder", dict[key]);
+    });
+
+    if (mascotSpeech) {
+      mascotSpeech.textContent = dict.mascotQuotes[quoteIndex % dict.mascotQuotes.length];
+    }
+
+    if (langToggle) langToggle.setAttribute("aria-label", dict.langToggleAria);
+    if (langLabel) langLabel.textContent = dict.langToggleText;
+
+    renderReleaseCopy();
+    renderPlayground();
+    renderMcpState();
+    requestAnimationFrame(() => {
+      const active = tabs.find((t) => t.getAttribute("aria-selected") === "true");
+      if (active) positionTabIndicator(active);
+    });
+
+    if (persist) {
+      try {
+        localStorage.setItem(STORAGE_LANG, currentLang);
+      } catch {}
+    }
+  }
+
+  langToggle?.addEventListener("click", () => {
+    setLanguage(currentLang === "fr" ? "en" : "fr", true);
+  });
+
+  try {
+    const savedLang = localStorage.getItem(STORAGE_LANG);
+    if (savedLang === "en" || savedLang === "fr") {
+      setLanguage(savedLang, false);
+    } else {
+      renderPlayground();
+      renderMcpState();
+    }
+  } catch {
+    renderPlayground();
+    renderMcpState();
+  }
+
+  /* ---------------- Dynamic GitHub Latest Release CTA ---------------- */
+  async function fetchLatestRelease() {
+    const cta = document.getElementById("download-cta");
+    if (!cta) return;
+
+    try {
+      const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+        headers: { Accept: "application/vnd.github+json" }
+      });
+      if (!response.ok) return;
+      const release = await response.json();
+      if (!release || typeof release.tag_name !== "string") return;
+
+      latestVersion = release.tag_name;
+      const assets = Array.isArray(release.assets) ? release.assets : [];
+      const dmgAsset =
+        assets.find((a) => typeof a.name === "string" && a.name.endsWith(".dmg")) ??
+        assets.find((a) => typeof a.name === "string" && a.name.endsWith(".app.tar.gz"));
+
+      const downloadUrl = dmgAsset?.browser_download_url || release.html_url || RELEASE_FALLBACK_URL;
+      cta.href = downloadUrl;
+      const footerCta = document.getElementById("download-cta-footer");
+      if (footerCta) footerCta.href = downloadUrl;
+      renderReleaseCopy();
+    } catch {}
+  }
+
+  fetchLatestRelease();
+})();

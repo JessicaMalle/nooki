@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const saved = localStorage.getItem("nooki-color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch {}
+  </script>
+  <title>Nooki — Git, Docs, Notes & Tâches dans un seul cocon local</title>
+  <meta
+    name="description"
+    content="Arrête de jongler entre 5 outils pour tes projets. Nooki réunit Git, documentation, grimoire de notes, tâches et serveur MCP local dans une app macOS native, gratuite et respectueuse de ta vie privée."
+  >
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+  >
+  <link rel="icon" type="image/png" href="assets/nooki.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="scroll-progress" aria-hidden="true"></div>
+  <div class="grain-overlay" aria-hidden="true"></div>
+
+  <a href="#main-content" class="skip-link visually-hidden" data-i18n="skip">
+    Aller au contenu principal
+  </a>
+
+  <div id="live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#main-content" class="brand">
+        <span class="brand-icon-wrap">
+          <img src="assets/nooki.png" alt="" width="34" height="34" class="brand-icon">
+        </span>
+        <span class="brand-name">Nooki</span>
+      </a>
+
+      <nav class="nav-pill" aria-label="Navigation principale" data-i18n-aria="navLabel">
+        <ul class="nav-links">
+          <li><a href="#playground" data-i18n="navPreview">Essayer</a></li>
+          <li><a href="#piliers" data-i18n="navFeatures">Fonctionnalités</a></li>
+          <li><a href="#faq" data-i18n="navFaq">FAQ</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-controls">
+        <button
+          type="button"
+          id="open-cmdk-btn"
+          class="control-btn control-cmdk"
+          aria-label="Rechercher dans Nooki (⌘K)"
+          data-i18n-aria="cmdkOpenAria"
+        >
+          <span class="cmdk-btn-left">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <span class="cmdk-btn-label" data-i18n="cmdkBtnLabel">Rechercher…</span>
+          </span>
+          <kbd>⌘K</kbd>
+        </button>
+
+        <button
+          type="button"
+          id="lang-toggle"
+          class="control-btn"
+          aria-label="Passer le site en anglais"
+        >
+          <span aria-hidden="true" id="lang-label">EN</span>
+        </button>
+
+        <button
+          type="button"
+          id="theme-toggle"
+          class="control-btn"
+          aria-label="Changer de thème"
+        >
+          <svg class="icon-sun" aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+          <span class="visually-hidden theme-label-dark" data-i18n="themeToDark">Passer en mode sombre</span>
+          <span class="visually-hidden theme-label-light" data-i18n="themeToLight">Passer en mode clair</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="hero-backdrop" aria-hidden="true">
+        <div class="aurora-blob blob-1"></div>
+        <div class="aurora-blob blob-2"></div>
+        <div class="aurora-blob blob-3"></div>
+      </div>
+
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span data-i18n="heroEyebrow">macOS · Local-first · Open-source</span>
+          </p>
+
+          <h1 id="main-content" tabindex="-1">
+            <span data-i18n="heroTitleStart">Arrête de jongler entre</span>
+            <span class="gradient-word" data-i18n="heroTitleAccent">5 outils</span>
+            <span data-i18n="heroTitleEnd">pour tes projets.</span>
+          </h1>
+
+          <p class="hero-lead" data-i18n="heroLead">
+            <strong>Nooki</strong> réunit ton client Git, ta documentation, ton grimoire de notes et tes tâches dans une seule application native rapide — 100&nbsp;% sur ta machine, sans compte ni abonnement.
+          </p>
+
+          <div class="hero-actions">
+            <a
+              id="download-cta"
+              class="btn btn-primary btn-shimmer"
+              href="https://github.com/JessicaMalle/nooki/releases/latest"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span id="download-cta-text" data-i18n="ctaDownload">Télécharger pour macOS</span>
+            </a>
+
+            <a class="btn btn-secondary" href="#playground">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="6 3 20 12 6 21 6 3"></polygon>
+              </svg>
+              <span data-i18n="ctaTry">Essayer la démo interactive</span>
+            </a>
+          </div>
+
+          <p class="hero-meta" id="release-meta" data-i18n="releaseMetaDefault">
+            Gratuit · Open-source · macOS
+          </p>
+        </div>
+
+        <!-- Clean Editorial Mascot Stage -->
+        <div class="mascot-stage" id="mascot-stage">
+          <div class="mascot-orbit" aria-hidden="true"></div>
+
+          <div class="mascot-speech" id="mascot-speech-wrap">
+            <p class="mascot-speech-text" id="mascot-speech" data-i18n="mascotQuote0">
+              Tous tes repos, docs et notes au même endroit.
+            </p>
+            <svg class="comic-tail" viewBox="0 0 36 26" width="34" height="24" aria-hidden="true">
+              <!-- Extruded 2.5D comic shadow of the tail -->
+              <path
+                class="comic-tail-shadow"
+                d="M6 2 C7 13, 13 20, 25 23 C19 16, 20 9, 28 2 Z"
+                transform="translate(0, 4.5)"
+              />
+              <!-- Main filled tail overlapping bottom border cleanly -->
+              <path
+                class="comic-tail-fill"
+                d="M6 -2 C7 11, 13 18, 25 21 C19 14, 20 7, 28 -2 Z"
+              />
+              <path
+                class="comic-tail-stroke"
+                d="M6.8 1.2 C7.8 11.2, 13.4 18, 25 21 C19.2 14, 20.2 7.2, 27.6 1.2"
+                fill="none"
+                stroke-width="2.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </div>
+
+          <button
+            type="button"
+            id="mascot-boop"
+            class="mascot-button"
+            aria-label="Interagir avec Nooki pour afficher une astuce"
+            data-i18n-aria="mascotBoopAria"
+          >
+            <svg
+              id="nooki-svg"
+              class="nooki-avatar-svg"
+              viewBox="62 56 388 398"
+              width="275"
+              height="282"
+              aria-hidden="true"
+            >
+              <defs>
+                <radialGradient id="nk-star-glow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#fef08a" stop-opacity="0.85" />
+                  <stop offset="60%" stop-color="#facc15" stop-opacity="0.28" />
+                  <stop offset="100%" stop-color="#facc15" stop-opacity="0" />
+                </radialGradient>
+                <filter id="nk-shadow" x="-12%" y="-10%" width="124%" height="126%">
+                  <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#5b21b6" flood-opacity="0.24" />
+                </filter>
+              </defs>
+
+              <!-- Animated Vector Sparkles Around Nooki -->
+              <g class="nk-sparkles">
+                <path class="nk-spark nk-s1" d="M108 238 L112.5 224 L117 238 L131 242.5 L117 247 L112.5 261 L108 247 L94 242.5 Z" fill="#a78bfa" />
+                <path class="nk-spark nk-s2" d="M393 166 L398.5 148 L404 166 L422 171.5 L404 177 L398.5 195 L393 177 L375 171.5 Z" fill="#c4b5fd" />
+                <path class="nk-spark nk-s3" d="M415 206 L418.5 194 L422 206 L434 209.5 L422 213 L418.5 225 L415 213 L403 209.5 Z" fill="#f472b6" />
+              </g>
+
+              <g class="nk-body-whole" filter="url(#nk-shadow)">
+                <image href="assets/nooki-full.png" x="0" y="0" width="512" height="512" />
+                <ellipse cx="210.5" cy="203" rx="17" ry="18.5" fill="#4d3463" />
+                <ellipse cx="300" cy="203" rx="17" ry="18.5" fill="#4d3463" />
+                <ellipse class="nk-blush-glow" cx="187" cy="226" rx="18" ry="10.5" fill="#f472b6" />
+                <ellipse class="nk-blush-glow" cx="324" cy="226" rx="18" ry="10.5" fill="#f472b6" />
+
+                <g class="nk-eyes-open">
+                  <g class="nk-eye-track">
+                    <ellipse cx="210.5" cy="203" rx="15" ry="16.5" fill="#1a1126" />
+                    <circle cx="215.2" cy="196.8" r="5.3" fill="#ffffff" />
+                    <circle cx="205.5" cy="209.5" r="2.1" fill="#ffffff" opacity="0.65" />
+                    <ellipse cx="300" cy="203" rx="15" ry="16.5" fill="#1a1126" />
+                    <circle cx="295.3" cy="196.8" r="5.3" fill="#ffffff" />
+                    <circle cx="305" cy="209.5" r="2.1" fill="#ffffff" opacity="0.65" />
+                  </g>
+                </g>
+
+                <g class="nk-eyes-happy" fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round">
+                  <path d="M196 206 Q210.5 189 225 206" />
+                  <path d="M285.5 206 Q300 189 314.5 206" />
+                </g>
+
+                <circle class="nk-book-glow" cx="261.6" cy="328.4" r="26" fill="url(#nk-star-glow)" />
+              </g>
+            </svg>
+          </button>
+
+          <div class="stage-dock">
+            <a href="#playground" class="dock-item" data-jump-tab="tab-git">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>
+              <span data-i18n="dockGit">Git</span>
+            </a>
+            <a href="#playground" class="dock-item" data-jump-tab="tab-docs">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>
+              <span data-i18n="dockDocs">Docs</span>
+            </a>
+            <a href="#playground" class="dock-item" data-jump-tab="tab-tasks">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+              <span data-i18n="dockGrimoire">Grimoire</span>
+            </a>
+            <a href="#piliers" class="dock-item">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path></svg>
+              <span data-i18n="dockMcp">MCP</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PLAYABLE MINI-NOOKI PLAYGROUND -->
+    <section id="playground" class="section section-tinted">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="section-kicker" data-i18n="previewKicker">Démo interactive</p>
+            <h2 data-i18n="previewTitle">Teste Nooki directement ici</h2>
+            <p class="section-intro" data-i18n="previewIntro">
+              Change de projet dans le rail de gauche, génère un commit IA, filtre les docs ou coche des tâches — tout réagit en direct (au clic comme au clavier).
+            </p>
+          </div>
+        </div>
+
+        <div class="mockup-outer reveal">
+          <div class="mockup-glow" aria-hidden="true"></div>
+          <div class="mockup-window" id="nooki-playground">
+            <div class="mockup-titlebar">
+              <div class="traffic-lights" aria-hidden="true">
+                <span class="tl-red"></span>
+                <span class="tl-yellow"></span>
+                <span class="tl-green"></span>
+              </div>
+
+              <div class="mockup-project-path">
+                <strong id="pg-project-name">aetherloom</strong>
+                <span id="pg-project-path">~/Projects/godot/aetherloom</span>
+              </div>
+
+              <div class="mockup-tabs" role="tablist" aria-label="Vues d'un projet Nooki" data-i18n-aria="tabsLabel">
+                <span class="tab-indicator" id="tab-indicator" aria-hidden="true"></span>
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-git"
+                  aria-selected="true"
+                  aria-controls="panel-git"
+                  tabindex="0"
+                  class="mockup-tab"
+                  data-i18n="tabGit"
+                >
+                  Git
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-docs"
+                  aria-selected="false"
+                  aria-controls="panel-docs"
+                  tabindex="-1"
+                  class="mockup-tab"
+                  data-i18n="tabDocs"
+                >
+                  Docs
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-tasks"
+                  aria-selected="false"
+                  aria-controls="panel-tasks"
+                  tabindex="-1"
+                  class="mockup-tab"
+                  data-i18n="tabTasks"
+                >
+                  Grimoire &amp; Tâches
+                </button>
+              </div>
+            </div>
+
+            <div class="mockup-body">
+              <div class="mockup-rail" role="group" aria-label="Projets de démonstration" data-i18n-aria="railAria">
+                <button
+                  type="button"
+                  class="rail-cmd-btn"
+                  id="rail-open-cmdk"
+                  aria-label="Recherche universelle ⌘K"
+                  data-i18n-aria="cmdkOpenAria"
+                >
+                  <img src="assets/nooki.png" alt="" width="36" height="36" class="rail-mascot">
+                  <span class="rail-kbd">⌘K</span>
+                </button>
+
+                <span class="rail-divider" aria-hidden="true"></span>
+
+                <button
+                  type="button"
+                  class="rail-project"
+                  data-project="aetherloom"
+                  aria-pressed="true"
+                  aria-label="Projet aetherloom"
+                >
+                  <span class="rail-dot rail-teal">AL</span>
+                  <span class="rail-badge" id="badge-aetherloom">3</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="rail-project"
+                  data-project="docnook"
+                  aria-pressed="false"
+                  aria-label="Projet docnook"
+                >
+                  <span class="rail-dot rail-purple">DN</span>
+                  <span class="rail-badge" id="badge-docnook">2</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="rail-project"
+                  data-project="kijewoku"
+                  aria-pressed="false"
+                  aria-label="Projet kijewoku"
+                >
+                  <span class="rail-dot rail-amber">KW</span>
+                  <span class="rail-badge" id="badge-kijewoku">1</span>
+                </button>
+              </div>
+
+              <div class="mockup-content">
+                <!-- GIT PANEL -->
+                <div id="panel-git" role="tabpanel" aria-labelledby="tab-git" class="mockup-panel">
+                  <div class="panel-toolbar">
+                    <div class="panel-chips">
+                      <span class="chip chip-purple" id="pg-branch">main</span>
+                      <span class="chip" id="pg-remote-origin">origin ↑3</span>
+                      <span class="chip" id="pg-remote-gitnook">gitnook ↑3</span>
+                    </div>
+
+                    <div class="panel-actions">
+                      <button type="button" id="btn-ai-commit" class="pg-btn pg-btn-soft" data-i18n="pgAiCommit">
+                        ✨ Commit IA
+                      </button>
+                      <button type="button" id="btn-push" class="pg-btn pg-btn-primary" data-i18n="pgPush">
+                        ↑ Tout pousser
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="commit-box" id="pg-commit-box">
+                    <span class="commit-label" data-i18n="pgCommitLabel">Message de commit :</span>
+                    <code id="pg-commit-msg">feat(movement): smooth diagonal jump arc</code>
+                  </div>
+
+                  <ul class="mock-list" id="pg-git-files" role="list"></ul>
+                </div>
+
+                <!-- DOCS PANEL -->
+                <div id="panel-docs" role="tabpanel" aria-labelledby="tab-docs" class="mockup-panel" hidden>
+                  <div class="docs-search-row">
+                    <label for="pg-doc-filter" class="visually-hidden" data-i18n="pgDocFilterLabel">
+                      Filtrer la documentation
+                    </label>
+                    <input
+                      id="pg-doc-filter"
+                      type="search"
+                      class="pg-input"
+                      placeholder="Filtrer les docs (ex: spec, archi, release)…"
+                      data-i18n-placeholder="pgDocFilterPlaceholder"
+                    >
+                    <span class="chip chip-ok" data-i18n="docsLint">✓ 0 lien cassé</span>
+                  </div>
+
+                  <div class="docs-split">
+                    <ul class="mock-list docs-list" id="pg-docs-list" role="list"></ul>
+                    <article class="doc-preview-card" id="pg-doc-preview">
+                      <h3 id="pg-doc-title">ARCHITECTURE.md</h3>
+                      <p id="pg-doc-excerpt"></p>
+                    </article>
+                  </div>
+                </div>
+
+                <!-- TASKS & GRIMOIRE PANEL -->
+                <div id="panel-tasks" role="tabpanel" aria-labelledby="tab-tasks" class="mockup-panel" hidden>
+                  <div class="panel-toolbar">
+                    <div class="panel-chips">
+                      <span class="chip chip-purple" data-i18n="tasksChip">Grimoire lié</span>
+                      <span class="chip" id="pg-tasks-count">2 / 3</span>
+                    </div>
+                  </div>
+
+                  <ul class="mock-list tasks-list" id="pg-tasks-list" role="list"></ul>
+
+                  <form class="add-task-form" id="pg-add-task-form">
+                    <label for="pg-new-task" class="visually-hidden" data-i18n="pgNewTaskLabel">
+                      Ajouter une tâche ou note rapide
+                    </label>
+                    <input
+                      id="pg-new-task"
+                      type="text"
+                      class="pg-input"
+                      placeholder="Ajouter une tâche rapide dans le Grimoire…"
+                      data-i18n-placeholder="pgNewTaskPlaceholder"
+                      maxlength="90"
+                    >
+                    <button type="submit" class="pg-btn pg-btn-primary" data-i18n="pgAddBtn">
+                      + Ajouter
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BENTO GRID: 4 PILLARS -->
+    <section id="piliers" class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="section-kicker" data-i18n="pillarsKicker">Conçu pour durer</p>
+            <h2 data-i18n="pillarsTitle">Tout ce qu'il faut, rien de superflu</h2>
+            <p class="section-intro" data-i18n="pillarsIntro">
+              Quatre briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.
+            </p>
+          </div>
+        </div>
+
+        <ul class="bento-grid" role="list">
+          <li class="bento-card bento-wide reveal">
+            <div class="bento-top">
+              <span class="icon-squircle squircle-purple" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>
+              </span>
+              <span class="bento-tag">GitNook</span>
+            </div>
+            <h3 data-i18n="p1Title">Git clair &amp; push multi-remotes</h3>
+            <p data-i18n="p1Desc">
+              Diff lisible, historique propre, push simultané vers GitHub, GitLab et ton serveur GitNook self-hosted, plus commits assistés par IA.
+            </p>
+            <div class="bento-stage remotes-visual" aria-hidden="true">
+              <span class="node-pill node-main">
+                <img src="assets/nooki.png" alt="" width="20" height="20" class="mini-avatar">
+                Nooki
+              </span>
+              <span class="flow-line"><span class="flow-packet"></span></span>
+              <div class="remote-targets">
+                <span class="node-pill node-ok">GitHub ✓</span>
+                <span class="node-pill node-ok">GitNook ✓</span>
+              </div>
+            </div>
+          </li>
+
+          <li class="bento-card reveal">
+            <div class="bento-top">
+              <span class="icon-squircle squircle-teal" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>
+              </span>
+              <span class="bento-tag">DocNook</span>
+            </div>
+            <h3 data-i18n="p2Title">Docs &amp; recherche ⌘K</h3>
+            <p data-i18n="p2Desc">
+              Édite tes docs Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.
+            </p>
+            <div class="bento-stage search-bars" aria-hidden="true">
+              <div class="bar-row">
+                <span>ARCHITECTURE.md</span>
+                <span class="bar-score">98%</span>
+              </div>
+              <div class="bar-row">
+                <span>API-DESIGN.md</span>
+                <span class="bar-score">91%</span>
+              </div>
+            </div>
+          </li>
+
+          <li class="bento-card reveal">
+            <div class="bento-top">
+              <span class="icon-squircle squircle-amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+              </span>
+              <span class="bento-tag">NoteNook</span>
+            </div>
+            <h3 data-i18n="p3Title">Grimoire, groupes &amp; fenêtres</h3>
+            <p data-i18n="p3Desc">
+              Regroupe tes dépôts façon Discord, ouvre plusieurs fenêtres détachables et renomme tes dossiers sans risque grâce au rollback auto.
+            </p>
+            <div class="bento-stage folder-mosaic" aria-hidden="true">
+              <div class="mosaic-box">
+                <span class="m-tile t1">AL</span>
+                <span class="m-tile t2">KW</span>
+                <span class="m-tile t3">DN</span>
+                <span class="m-tile t4">GN</span>
+              </div>
+              <div class="mosaic-meta">
+                <span class="mosaic-label">Jeux &amp; Apps</span>
+                <span class="mosaic-sub">4 repos · 2 fenêtres</span>
+              </div>
+            </div>
+          </li>
+
+          <li class="bento-card bento-wide reveal">
+            <div class="bento-top">
+              <span class="icon-squircle squircle-pink" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path><path d="m9 12 2 2 4-4"></path></svg>
+              </span>
+              <span class="bento-tag">MCP Guard</span>
+            </div>
+            <h3 data-i18n="p4Title">Serveur MCP local avec garde-fou vie privée</h3>
+            <p data-i18n="p4Desc">
+              Connecte Claude, Cursor ou Antigravity à tes docs et tâches locales. Clique sur l'interrupteur ci-dessous pour voir comment Nooki protège tes carnets privés :
+            </p>
+            <div class="bento-stage mcp-interactive">
+              <button
+                type="button"
+                id="mcp-privacy-toggle"
+                class="mcp-shield-btn"
+                aria-pressed="true"
+              >
+                <span class="shield-dot" aria-hidden="true"></span>
+                <span id="mcp-shield-text" data-i18n="mcpLocked">Journal personnel : Privé 🔒 (bloqué pour l'IA)</span>
+              </button>
+              <code class="mcp-log" id="mcp-log">MCP → access_denied: space "Journal" is marked private</code>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- LOCAL-FIRST PROMISE -->
+    <section class="section section-tinted">
+      <div class="container promise-box reveal">
+        <div>
+          <p class="section-kicker" data-i18n="promiseKicker">Sérénité totale</p>
+          <h2 data-i18n="promiseTitle">Tes fichiers t'appartiennent. Point.</h2>
+          <p data-i18n="promiseDesc">
+            Nooki lit et écrit directement tes dépôts Git et fichiers Markdown sur ton disque. Si tu fermes Nooki demain, 100&nbsp;% de ton travail reste intact, lisible et portable.
+          </p>
+        </div>
+        <ul class="promise-stats" role="list">
+          <li>
+            <strong>0&nbsp;€</strong>
+            <span data-i18n="statFree">Gratuit &amp; open-source</span>
+          </li>
+          <li>
+            <strong>0</strong>
+            <span data-i18n="statAccount">Compte obligatoire</span>
+          </li>
+          <li>
+            <strong>Rust</strong>
+            <span data-i18n="statRust">Natif &amp; léger (Tauri v2)</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section" aria-labelledby="faq-heading">
+      <div class="container container-narrow reveal">
+        <p class="section-kicker" data-i18n="faqKicker">En bref</p>
+        <h2 id="faq-heading" data-i18n="faqTitle">Questions fréquentes</h2>
+
+        <div class="accordion">
+          <details>
+            <summary data-i18n="faq1Q">Est-ce que Nooki est vraiment gratuit et sans compte ?</summary>
+            <div class="faq-answer">
+              <p data-i18n="faq1A">
+                Oui. Nooki est gratuit, open-source et fonctionne entièrement en local sur ton Mac. Tu n'as aucun compte à créer et aucune télémétrie n'est envoyée.
+              </p>
+            </div>
+          </details>
+
+          <details>
+            <summary data-i18n="faq2Q">Sur quels systèmes fonctionne Nooki ?</summary>
+            <div class="faq-answer">
+              <p data-i18n="faq2A">
+                Nooki est actuellement disponible sur macOS (Apple Silicon) avec les mises à jour automatiques intégrées directement dans l'application.
+              </p>
+            </div>
+          </details>
+
+          <details>
+            <summary data-i18n="faq3Q">Est-ce que Nooki modifie mes dépôts Git existants ?</summary>
+            <div class="faq-answer">
+              <p data-i18n="faq3A">
+                Non. Nooki utilise Git normalement et stocke ses propres préférences dans <code>~/.config/nooki/</code> avec sauvegarde automatique avant chaque évolution de schéma.
+              </p>
+            </div>
+          </details>
+
+          <details>
+            <summary data-i18n="faq4Q">Comment fonctionne l'intégration avec mes agents IA (MCP) ?</summary>
+            <div class="faq-answer">
+              <p data-i18n="faq4A">
+                Nooki inclut une CLI (<code>nooki</code> / <code>docnook</code>) avec un serveur MCP local qui expose tes docs et tâches à tes outils IA tout en bloquant l'accès aux espaces marqués privés.
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- LUMINOUS FINAL CTA BANNER -->
+    <section class="section final-cta-section">
+      <div class="container">
+        <div class="final-cta-card reveal">
+          <div class="final-cta-glow" aria-hidden="true"></div>
+          <img src="assets/nooki.png" alt="" width="76" height="76" class="final-cta-mascot">
+          <h2 data-i18n="finalTitle">Prêt à retrouver le calme dans tes projets ?</h2>
+          <p data-i18n="finalDesc">
+            Installe Nooki en 10 secondes sur ton Mac et réunis enfin ton Git, ta doc et ton Grimoire.
+          </p>
+          <div class="final-cta-actions">
+            <a
+              id="download-cta-footer"
+              class="btn btn-primary btn-shimmer"
+              href="https://github.com/JessicaMalle/nooki/releases/latest"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span id="download-cta-footer-text" data-i18n="ctaDownload">Télécharger pour macOS</span>
+            </a>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/JessicaMalle/nooki"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="ctaGithub"
+            >
+              Voir sur GitHub
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/nooki.png" alt="" width="28" height="28" class="brand-icon">
+        <span data-i18n="footerTagline">Nooki — Un cocon local pour tes projets.</span>
+      </div>
+      <nav aria-label="Liens utiles" data-i18n-aria="footerNavLabel">
+        <ul class="footer-links">
+          <li>
+            <a href="https://github.com/JessicaMalle/nooki" target="_blank" rel="noopener noreferrer">GitHub</a>
+          </li>
+          <li>
+            <a href="https://github.com/JessicaMalle/nooki/releases" target="_blank" rel="noopener noreferrer" data-i18n="footerReleases">Versions</a>
+          </li>
+          <li>
+            <a href="https://github.com/JessicaMalle/nooki/issues" target="_blank" rel="noopener noreferrer" data-i18n="footerIssues">Signaler un bug</a>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+
+  <!-- Native accessible <dialog> for ⌘K Command Palette demo -->
+  <dialog id="cmdk-dialog" class="cmdk-dialog" aria-labelledby="cmdk-title">
+    <div class="cmdk-header">
+      <h2 id="cmdk-title" class="visually-hidden" data-i18n="cmdkTitle">Recherche rapide Nooki</h2>
+      <label for="cmdk-input" class="visually-hidden" data-i18n="cmdkInputLabel">Rechercher dans Nooki</label>
+      <input
+        id="cmdk-input"
+        type="search"
+        class="cmdk-input"
+        placeholder="Tape un projet, une doc ou une action…"
+        data-i18n-placeholder="cmdkPlaceholder"
+        autocomplete="off"
+      >
+      <button type="button" id="cmdk-close" class="cmdk-close" aria-label="Fermer" data-i18n-aria="cmdkClose">
+        Esc
+      </button>
+    </div>
+    <ul class="cmdk-results" id="cmdk-results" role="list"></ul>
+  </dialog>
+</body>
+</html>
