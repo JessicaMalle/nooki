@@ -1000,7 +1000,7 @@ dependencies = [
 name = "docnook-core"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dirs 5.0.1",
  "eventsource-stream",
@@ -2569,7 +2569,7 @@ dependencies = [
 name = "nooki-core"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dirs 5.0.1",
  "rusqlite",
@@ -2619,7 +2619,7 @@ dependencies = [
 name = "nooki-git"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "nooki-core",
  "serde",
@@ -2630,7 +2630,7 @@ dependencies = [
 name = "nooki-notes"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "dirs 5.0.1",
  "nooki-core",

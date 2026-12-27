@@ -6,7 +6,7 @@ authors = ["Jessica"]
 edition = "2021"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5"
 nooki-core = { path = "../nooki-core" }

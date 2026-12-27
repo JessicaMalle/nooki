@@ -24,7 +24,7 @@ tree-sitter-javascript = "0.25"
 tree-sitter-python = "0.25"
 tree-sitter-go = "0.25"
 tree-sitter-sequel = "0.3"
-base64 = "0.22"
+base64 = "0.23"
 regex = "1"
 dirs = "5"
 uuid = { version = "1", features = ["v4"] }
