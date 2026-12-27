@@ -54,6 +54,14 @@ fn build_tray_menu(
     }
 
     menu.append(&PredefinedMenuItem::separator(app)?)?;
+    let update_i = MenuItem::with_id(
+        app,
+        "tray_check_updates",
+        "Rechercher une mise à jour…",
+        true,
+        None::<&str>,
+    )?;
+    menu.append(&update_i)?;
     let quit_i = MenuItem::with_id(app, "quit", "Quitter Nooki", true, None::<&str>)?;
     menu.append(&quit_i)?;
     Ok(menu)
@@ -89,6 +97,10 @@ pub fn setup_tray(
             "tray_push" => {
                 show_and_focus_window(app, "main");
                 let _ = app.emit("tray-push", ());
+            }
+            "tray_check_updates" => {
+                show_and_focus_window(app, "main");
+                let _ = app.emit("tray-check-updates", ());
             }
             "quit" => {
                 if let Some(w) = app.try_state::<crate::watcher::MultiSpaceWatcher>() {

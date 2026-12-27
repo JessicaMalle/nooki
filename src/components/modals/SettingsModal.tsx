@@ -3,6 +3,7 @@ import {
   Check,
   Cpu,
   Database,
+  Download,
   Globe,
   Layers,
   Loader2,
@@ -10,8 +11,10 @@ import {
   Server,
   Shield,
   Sliders,
+  Sparkles,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import type { AppUpdaterState } from '@/hooks/useAppUpdater';
 import { useI18n } from '@/i18n';
 import { api, pickDirectory } from '@/lib/tauri';
 import type {
@@ -45,6 +48,7 @@ type SettingsTab = 'general' | 'modules' | 'servers' | 'ai' | 'mcp';
 interface SettingsModalProps {
   open: boolean;
   config: NookiConfig;
+  updater?: AppUpdaterState;
   onClose: () => void;
   onSaveConfig: (next: NookiConfig) => Promise<void>;
   onToast?: (msg: string) => void;
@@ -60,7 +64,14 @@ const MODULE_ITEMS: Array<{ key: keyof Omit<ModulesConfig, 'onboarding_completed
   { key: 'forge', label: 'Forge (GitNook & GitHub)', desc: 'Parcourir les dépôts distants, tokens PAT, clés SSH et 2FA' },
 ];
 
-export function SettingsModal({ open, config, onClose, onSaveConfig, onToast }: SettingsModalProps) {
+export function SettingsModal({
+  open,
+  config,
+  updater,
+  onClose,
+  onSaveConfig,
+  onToast,
+}: SettingsModalProps) {
   const { t } = useI18n();
   const baseId = useId();
   const [tab, setTab] = useState<SettingsTab>('general');
@@ -401,6 +412,100 @@ export function SettingsModal({ open, config, onClose, onSaveConfig, onToast }: 
                   </span>
                 </span>
               </label>
+
+              {/* In-App Updates Card (GitHub Releases + Ed25519 signature) */}
+              {updater && (
+                <div
+                  className="p-4 rounded-2xl border bg-[var(--bg-canvas)] space-y-2.5"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+                      <div>
+                        <div className="font-semibold text-sm text-[var(--text-primary)]">
+                          Mises à jour Nooki
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                          Version installée : v{updater.currentVersion} · GitHub Releases
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {updater.status === 'available' ? (
+                        <button
+                          type="button"
+                          onClick={() => void updater.installUpdate()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-white cursor-pointer"
+                          style={{ backgroundColor: 'var(--accent-strong)' }}
+                        >
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                          Installer v{updater.availableVersion}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={
+                            updater.status === 'checking' ||
+                            updater.status === 'downloading' ||
+                            updater.status === 'installing'
+                          }
+                          onClick={() => void updater.checkForUpdates(false)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] font-medium cursor-pointer disabled:opacity-50"
+                          style={{ borderColor: 'var(--border-strong)' }}
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${updater.status === 'checking' ? 'animate-spin' : ''}`}
+                            aria-hidden="true"
+                          />
+                          {updater.status === 'checking'
+                            ? 'Vérification…'
+                            : 'Vérifier maintenant'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {updater.status === 'up-to-date' && (
+                    <div className="text-[11px] text-[var(--status-success)] inline-flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      Tu utilises déjà la dernière version de Nooki.
+                    </div>
+                  )}
+
+                  {(updater.status === 'downloading' || updater.status === 'installing') && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                        <span>
+                          {updater.status === 'installing'
+                            ? 'Installation et redémarrage…'
+                            : `Téléchargement de v${updater.availableVersion}…`}
+                        </span>
+                        {updater.progressPct !== null && (
+                          <span className="font-mono font-semibold">{updater.progressPct}%</span>
+                        )}
+                      </div>
+                      <div
+                        className="w-full h-1.5 rounded-full overflow-hidden"
+                        style={{ backgroundColor: 'var(--bg-elevated)' }}
+                      >
+                        <div
+                          className="h-full rounded-full transition-all duration-150"
+                          style={{
+                            width: `${updater.progressPct ?? 15}%`,
+                            background: 'var(--brand-gradient)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {updater.status === 'error' && updater.error && (
+                    <div className="text-[11px] text-[var(--status-warning)]">{updater.error}</div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

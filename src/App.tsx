@@ -11,7 +11,9 @@ import { OnboardingModal } from '@/components/shell/OnboardingModal';
 import { ProjectsLibraryModal } from '@/components/shell/ProjectsLibraryModal';
 import { RenameSpaceModal } from '@/components/shell/RenameSpaceModal';
 import { UniversalCommandPalette } from '@/components/shell/UniversalCommandPalette';
+import { UpdateBanner } from '@/components/shell/UpdateBanner';
 import { ModulesProvider } from '@/context/ModulesContext';
+import { useAppUpdater } from '@/hooks/useAppUpdater';
 import { useNookiSync } from '@/hooks/useNookiSync';
 import { useTheme } from '@/hooks/useTheme';
 import { useVaultAutoSync } from '@/hooks/useVaultAutoSync';
@@ -168,6 +170,9 @@ export function App() {
   // Safe background vault auto-sync strictly on Grimoire/Sanctuary spaces (main window only)
   useVaultAutoSync(config.spaces, true);
 
+  // GitHub Releases signed auto-updater
+  const updater = useAppUpdater(true);
+
   const refreshBadges = useCallback(async (cfg?: NookiConfig) => {
     const activeCfg = cfg ?? config;
     try {
@@ -316,6 +321,10 @@ export function App() {
     },
     onTrayAiCommit: () => void handleTrayAiCommit(),
     onTrayPush: () => void handleTrayPush(),
+    onTrayCheckUpdates: () => {
+      setSettingsOpen(true);
+      void updater.checkForUpdates(false);
+    },
   });
 
   // Global Cmd+K universal palette, Cmd+P Mes Projets library & Cmd+\ sidebar width toggle
@@ -819,10 +828,13 @@ export function App() {
           <SettingsModal
             open={settingsOpen}
             config={config}
+            updater={updater}
             onClose={() => setSettingsOpen(false)}
             onSaveConfig={handleSaveConfig}
             onToast={showToast}
           />
+
+          <UpdateBanner updater={updater} />
 
           {toast && (
             <div

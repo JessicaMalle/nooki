@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::fsutil::{ensure_private_dir, write_atomic};
 use crate::migrate::{migrate_from_legacy_sources, LegacySources};
-use crate::models::{NookiConfig, SpaceEntry, SpaceKind};
+use crate::models::{NookiConfig, SpaceEntry, SpaceKind, CURRENT_CONFIG_VERSION};
 
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
 
@@ -57,6 +57,18 @@ pub fn load_nooki_config() -> Result<NookiConfig, String> {
     let mut cfg: NookiConfig = serde_json::from_str(&raw)
         .map_err(|e| format!("Configuration Nooki JSON invalide: {e}"))?;
 
+    // Automatic backup before bumping config schema version across app updates
+    if cfg.config_version < CURRENT_CONFIG_VERSION {
+        if let Some(dir) = path.parent() {
+            let backup = dir.join(format!("config.v{}.bak.json", cfg.config_version));
+            if !backup.exists() {
+                let _ = write_atomic(&backup, raw.as_bytes(), Some(0o600));
+            }
+        }
+        cfg.config_version = CURRENT_CONFIG_VERSION;
+        let _ = save_nooki_config(&cfg);
+    }
+
     // Enforce safety invariant: code projects can never enable background auto-sync.
     for space in &mut cfg.spaces {
         if space.kind == SpaceKind::Project {
@@ -103,4 +115,35 @@ pub fn resolve_default_clone_dir(configured: &str) -> String {
         return home.to_string_lossy().to_string();
     }
     String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn creates_automatic_backup_before_bumping_config_schema_version() {
+        let _guard = config_guard().unwrap();
+        let tmp = TempDir::new().unwrap();
+        let cfg_file = tmp.path().join("config.json");
+        fs::write(&cfg_file, r#"{"spaces":[],"theme":"dark","locale":"fr"}"#).unwrap();
+
+        let prev = std::env::var_os("NOOKI_CONFIG_DIR");
+        // SAFETY: guarded by global CONFIG_LOCK mutex during this test.
+        unsafe {
+            std::env::set_var("NOOKI_CONFIG_DIR", tmp.path());
+        }
+
+        let loaded = load_nooki_config().unwrap();
+        assert_eq!(loaded.config_version, CURRENT_CONFIG_VERSION);
+        assert!(tmp.path().join("config.v0.bak.json").is_file());
+
+        unsafe {
+            match prev {
+                Some(v) => std::env::set_var("NOOKI_CONFIG_DIR", v),
+                None => std::env::remove_var("NOOKI_CONFIG_DIR"),
+            }
+        }
+    }
 }

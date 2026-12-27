@@ -10,6 +10,7 @@ export interface NookiSyncHandlers {
   onSpaceFsChanged?: (event: SpaceFsEvent) => void;
   onTrayAiCommit?: () => void;
   onTrayPush?: () => void;
+  onTrayCheckUpdates?: () => void;
 }
 
 export function useNookiSync(handlers: NookiSyncHandlers) {
@@ -34,6 +35,7 @@ export function useNookiSync(handlers: NookiSyncHandlers) {
           ),
           listen<void>('tray-ai-commit', () => ref.current.onTrayAiCommit?.()),
           listen<void>('tray-push', () => ref.current.onTrayPush?.()),
+          listen<void>('tray-check-updates', () => ref.current.onTrayCheckUpdates?.()),
         ]);
         if (!active) {
           for (const u of subs) u();

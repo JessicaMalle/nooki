@@ -9,6 +9,7 @@ import {
   suggestFolderSlug,
   validateFolderNameClient,
 } from '@/components/shell/RenameSpaceModal';
+import { UpdateBanner } from '@/components/shell/UpdateBanner';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground } from '@/lib/projectIcons';
@@ -374,5 +375,34 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
     });
     expect(onClose).not.toHaveBeenCalled();
     expect(onRenamed).not.toHaveBeenCalled();
+  });
+
+  it('renders UpdateBanner when a new Nooki release is available and triggers install', () => {
+    const installUpdate = vi.fn().mockResolvedValue(undefined);
+    const dismissBanner = vi.fn();
+
+    render(
+      <UpdateBanner
+        updater={{
+          currentVersion: '0.2.0',
+          status: 'available',
+          availableVersion: '0.3.0',
+          releaseNotes: 'Améliorations et correctifs.',
+          releaseDate: null,
+          progressPct: null,
+          downloadedBytes: 0,
+          totalBytes: null,
+          error: null,
+          dismissed: false,
+          checkForUpdates: vi.fn().mockResolvedValue(undefined),
+          installUpdate,
+          dismissBanner,
+        }}
+      />
+    );
+
+    expect(screen.getByText('Nooki v0.3.0 disponible')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Mettre à jour/i }));
+    expect(installUpdate).toHaveBeenCalledTimes(1);
   });
 });

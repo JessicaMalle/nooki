@@ -40,5 +40,16 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNBQjU2N0ZEMkYwMzNEODMKUldTRFBRTXYvV2UxT2p4dDFzVHF6cFRjOFYyUU12c0VHaCtZYjE4V1dQQzVTeFl2aWlXMmJnOHEK",
+      "endpoints": [
+        "https://github.com/JessicaMalle/nooki/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

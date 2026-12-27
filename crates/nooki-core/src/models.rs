@@ -12,6 +12,8 @@ fn default_auto_sync_interval() -> u64 {
     300
 }
 
+pub const CURRENT_CONFIG_VERSION: u32 = 1;
+
 fn default_theme() -> String {
     "system".to_string()
 }
@@ -289,6 +291,8 @@ pub struct MigrationSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NookiConfig {
+    #[serde(default)]
+    pub config_version: u32,
     pub spaces: Vec<SpaceEntry>,
     pub active_space_id: Option<String>,
     pub sanctuary_space_id: Option<String>,
@@ -330,6 +334,7 @@ impl Default for NookiConfig {
             })
             .unwrap_or_default();
         Self {
+            config_version: CURRENT_CONFIG_VERSION,
             spaces: Vec::new(),
             active_space_id: None,
             sanctuary_space_id: None,
