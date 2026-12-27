@@ -27,6 +27,14 @@ for (const file of ['src-tauri/Cargo.toml', 'crates/docnook-cli/Cargo.toml']) {
   const next = raw.replace(/^version = \"[^\"]+\"/m, 'version = \"$VERSION\"');
   fs.writeFileSync(file, next);
 }
+const readme = fs.readFileSync('README.md', 'utf8');
+fs.writeFileSync(
+  'README.md',
+  readme.replace(
+    /https:\/\/badgen\.net\/badge\/release\/v[^/]+\/blue/g,
+    'https://badgen.net/badge/release/v$VERSION/blue'
+  )
+);
 "
 
 cargo check --workspace >/dev/null
@@ -37,7 +45,7 @@ cat <<EOF
 Version mise à jour vers v$VERSION !
 Étapes suivantes pour publier la release automatique sur GitHub (JessicaMalle/nooki) :
 
-  git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml crates/docnook-cli/Cargo.toml Cargo.lock
+  git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml crates/docnook-cli/Cargo.toml Cargo.lock README.md
   git commit -m "Release v$VERSION"
   git tag "v$VERSION"
   git push origin main --tags

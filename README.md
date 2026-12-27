@@ -11,7 +11,7 @@
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml/badge.svg?branch=main" alt="Security Audit" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
-    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/github/tag/JessicaMalle/nooki?label=release&color=blue" alt="Latest Release" /></a>
+    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.2.3/blue" alt="Latest Release" /></a>
   </p>
 </div>
 
@@ -83,13 +83,15 @@ npm run tauri build
 
 ### Publishing a new release (macOS + Windows + Linux)
 
+Run **Actions → Prepare Release → Run workflow** (`patch` / `minor` / `major` or exact version) to open a release PR that bumps every version file and updates the release badge in `README.md`. Merging that PR into `main` automatically runs the quality gate, builds and signs binaries for macOS, Windows, and Linux, generates `latest.json`, and publishes the GitHub Release.
+
+Or from the CLI:
+
 ```bash
 ./scripts/release.sh 0.3.0
 git add -u && git commit -m "chore: release v0.3.0"
 git tag v0.3.0 && git push origin main --tags
 ```
-
-GitHub Actions runs the quality gate, builds and signs binaries for macOS, Windows, and Linux, generates `latest.json`, and publishes the release automatically.
 
 ## Security
 

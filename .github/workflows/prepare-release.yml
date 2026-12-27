@@ -82,6 +82,12 @@ jobs:
               const next = raw.replace(/^version = \"[^\"]+\"/m, 'version = \"$NEXT\"');
               fs.writeFileSync(file, next);
             }
+            const readme = fs.readFileSync('README.md', 'utf8');
+            const updatedReadme = readme.replace(
+              /https:\/\/badgen\.net\/badge\/release\/v[^/]+\/blue/g,
+              'https://badgen.net/badge/release/v$NEXT/blue'
+            );
+            fs.writeFileSync('README.md', updatedReadme);
           "
 
           # Sync Cargo.lock with the bumped workspace crate versions
@@ -105,7 +111,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git checkout -B "$BRANCH"
-          git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml crates/docnook-cli/Cargo.toml Cargo.lock
+          git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml crates/docnook-cli/Cargo.toml Cargo.lock README.md
           git commit -m "chore: release v${NEXT}"
           git push --force-with-lease origin "$BRANCH"
 
@@ -125,6 +131,7 @@ jobs:
           - \`src-tauri/Cargo.toml\`
           - \`crates/docnook-cli/Cargo.toml\`
           - \`Cargo.lock\`
+          - \`README.md\` (release badge)
 
           ### Changes since ${PREV_TAG:-initial commit}
           ${CHANGES:-_No changes listed._}
