@@ -64,6 +64,30 @@ pub enum SpaceKind {
     Sanctuary,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectSortMode {
+    #[default]
+    Manual,
+    Recent,
+    Activity,
+    Alpha,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProjectGroup {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub emoji: Option<String>,
+    #[serde(default)]
+    pub collapsed: bool,
+    #[serde(default)]
+    pub sort_order: i32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpaceEntry {
     pub id: String,
@@ -82,6 +106,10 @@ pub struct SpaceEntry {
     pub push_target: String,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default)]
+    pub group_id: Option<String>,
+    #[serde(default)]
+    pub sort_order: i32,
     #[serde(default)]
     pub pinned_paths: Vec<String>,
     /// Background auto-sync is honored strictly for `Grimoire` and `Sanctuary` spaces, never `Project`.
@@ -260,6 +288,12 @@ pub struct NookiConfig {
     pub spaces: Vec<SpaceEntry>,
     pub active_space_id: Option<String>,
     pub sanctuary_space_id: Option<String>,
+    #[serde(default)]
+    pub project_groups: Vec<ProjectGroup>,
+    #[serde(default)]
+    pub project_sort_mode: ProjectSortMode,
+    #[serde(default = "default_true")]
+    pub project_rail_grouped: bool,
     pub modules: ModulesConfig,
     #[serde(default = "default_theme")]
     pub theme: String,
@@ -293,6 +327,9 @@ impl Default for NookiConfig {
             spaces: Vec::new(),
             active_space_id: None,
             sanctuary_space_id: None,
+            project_groups: Vec::new(),
+            project_sort_mode: ProjectSortMode::Manual,
+            project_rail_grouped: true,
             modules: ModulesConfig::default(),
             theme: default_theme(),
             locale: default_locale(),
@@ -305,6 +342,143 @@ impl Default for NookiConfig {
             mcp: McpConfig::default(),
             migration: None,
         }
+    }
+}
+
+impl NookiConfig {
+    /// Automatically creates missing groups from each project's parent folder name (e.g. `godot`, `apps`)
+    /// and assigns projects to them. When `overwrite_existing` is false, already-grouped projects keep their group.
+    pub fn auto_group_projects_by_parent_folder(&mut self, overwrite_existing: bool) -> usize {
+        use std::collections::HashMap;
+        use std::path::Path;
+
+        use crate::icons::pick_space_color;
+
+        let mut existing_by_name: HashMap<String, String> = self
+            .project_groups
+            .iter()
+            .map(|g| (g.name.trim().to_lowercase(), g.id.clone()))
+            .collect();
+
+        let mut next_order = self
+            .project_groups
+            .iter()
+            .map(|g| g.sort_order)
+            .max()
+            .unwrap_or(-1)
+            + 1;
+        let mut assigned_count = 0usize;
+
+        for space in self
+            .spaces
+            .iter_mut()
+            .filter(|s| s.kind == SpaceKind::Project)
+        {
+            if !overwrite_existing && space.group_id.is_some() {
+                continue;
+            }
+            let Some(parent_name) = Path::new(&space.path)
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+            else {
+                continue;
+            };
+            let key = parent_name.to_lowercase();
+            let group_id = if let Some(id) = existing_by_name.get(&key) {
+                id.clone()
+            } else {
+                let id = uuid::Uuid::new_v4().to_string();
+                let color = pick_space_color(self.project_groups.len());
+                self.project_groups.push(ProjectGroup {
+                    id: id.clone(),
+                    name: parent_name.to_string(),
+                    color: Some(color),
+                    emoji: None,
+                    collapsed: false,
+                    sort_order: next_order,
+                });
+                next_order += 1;
+                existing_by_name.insert(key, id.clone());
+                id
+            };
+            space.group_id = Some(group_id);
+            assigned_count += 1;
+        }
+        assigned_count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_group_by_parent_folder_creates_groups_and_preserves_existing() {
+        let mut cfg = NookiConfig::default();
+        cfg.project_groups.push(ProjectGroup {
+            id: "manual-g".to_string(),
+            name: "Custom".to_string(),
+            color: Some("#7c3aed".to_string()),
+            emoji: Some("✨".to_string()),
+            collapsed: false,
+            sort_order: 0,
+        });
+        let make_proj = |id: &str, name: &str, path: &str, group_id: Option<&str>| SpaceEntry {
+            id: id.to_string(),
+            kind: SpaceKind::Project,
+            name: name.to_string(),
+            path: path.to_string(),
+            color: None,
+            emoji: None,
+            icon_file: None,
+            lucide_icon: None,
+            push_target: "__all__".to_string(),
+            pinned: false,
+            group_id: group_id.map(String::from),
+            sort_order: 0,
+            pinned_paths: Vec::new(),
+            auto_sync_enabled: false,
+            auto_sync_interval_secs: 300,
+            linked_grimoire_id: None,
+            last_opened_at: None,
+        };
+        cfg.spaces.push(make_proj(
+            "p1",
+            "aetherloom",
+            "/Users/j/Projects/godot/aetherloom",
+            None,
+        ));
+        cfg.spaces.push(make_proj(
+            "p2",
+            "docnook",
+            "/Users/j/Projects/apps/docnook",
+            None,
+        ));
+        cfg.spaces.push(make_proj(
+            "p3",
+            "special",
+            "/Users/j/Projects/apps/special",
+            Some("manual-g"),
+        ));
+
+        let moved = cfg.auto_group_projects_by_parent_folder(false);
+        assert_eq!(moved, 2);
+        assert_eq!(cfg.project_groups.len(), 3);
+        assert_eq!(cfg.spaces[2].group_id.as_deref(), Some("manual-g"));
+        assert!(cfg.project_groups.iter().any(|g| g.name == "godot"));
+        assert!(cfg.project_groups.iter().any(|g| g.name == "apps"));
+    }
+
+    #[test]
+    fn deserializes_legacy_nooki_config_without_group_fields() {
+        let legacy = r#"{"spaces":[],"theme":"dark","locale":"fr"}"#;
+        let parsed: NookiConfig = serde_json::from_str(legacy).unwrap();
+        assert!(parsed.project_groups.is_empty());
+        assert_eq!(parsed.project_sort_mode, ProjectSortMode::Manual);
+        assert!(parsed.project_rail_grouped);
     }
 }
 

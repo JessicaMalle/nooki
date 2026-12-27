@@ -42,6 +42,7 @@ import type {
   PathInspection,
   PersistedRunSnapshot,
   PlannedCommit,
+  ProjectSortMode,
   RemoteBlobContent,
   RemoteCommitItem,
   RemoteRepoItem,
@@ -106,6 +107,51 @@ export const api = {
     invoke<string>('open_detached_space_window_cmd', { spaceId, mode }),
   listOpenWindows: () => invoke<OpenWindowInfo[]>('list_open_windows_cmd'),
   focusWindow: (label: string) => invoke<boolean>('focus_window_cmd', { label }),
+
+  // ── Project Groups, Pinning & Rail Sorting ────────────────────────
+  setProjectRailPrefs: (sortMode: ProjectSortMode, grouped: boolean) =>
+    invoke<NookiConfig>('set_project_rail_prefs', { sortMode, grouped }),
+  toggleSpacePinned: (spaceId: string) =>
+    invoke<NookiConfig>('toggle_space_pinned', { spaceId }),
+  createProjectGroup: (name: string, color?: string | null, emoji?: string | null) =>
+    invoke<NookiConfig>('create_project_group', {
+      name,
+      color: color ?? null,
+      emoji: emoji ?? null,
+    }),
+  updateProjectGroup: (
+    groupId: string,
+    name: string,
+    color?: string | null,
+    emoji?: string | null
+  ) =>
+    invoke<NookiConfig>('update_project_group', {
+      groupId,
+      name,
+      color: color ?? null,
+      emoji: emoji ?? null,
+    }),
+  deleteProjectGroup: (groupId: string) =>
+    invoke<NookiConfig>('delete_project_group', { groupId }),
+  toggleProjectGroupCollapsed: (groupId: string) =>
+    invoke<NookiConfig>('toggle_project_group_collapsed', { groupId }),
+  assignProjectGroup: (spaceId: string, groupId: string | null) =>
+    invoke<NookiConfig>('assign_project_group', { spaceId, groupId }),
+  autoGroupProjectsByFolder: (overwriteExisting = false) =>
+    invoke<NookiConfig>('auto_group_projects_by_folder', { overwriteExisting }),
+  reorderProjects: (
+    orderedIds: string[],
+    movedSpaceId?: string | null,
+    newGroupId?: string | null,
+    updateGroup = false
+  ) =>
+    invoke<NookiConfig>('reorder_projects', {
+      orderedIds,
+      movedSpaceId: movedSpaceId ?? null,
+      newGroupId: updateGroup ? (newGroupId ?? null) : undefined,
+    }),
+  reorderProjectGroups: (orderedGroupIds: string[]) =>
+    invoke<NookiConfig>('reorder_project_groups', { orderedGroupIds }),
 
   // ── Full Git Client + AI Commits ──────────────────────────────────
   getGitRepoStatus: (spaceId?: string | null, repoPath?: string | null) =>

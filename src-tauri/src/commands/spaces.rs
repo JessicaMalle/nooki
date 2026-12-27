@@ -11,7 +11,10 @@ use nooki_core::icons::{
     delete_icon_file, pick_space_color, read_icon_as_data_url, save_space_icon_file,
     validate_hex_color, validate_lucide_icon_name,
 };
-use nooki_core::models::{ModulesConfig, NookiConfig, SpaceEntry, SpaceKind, UniversalSearchHit};
+use nooki_core::models::{
+    ModulesConfig, NookiConfig, ProjectGroup, ProjectSortMode, SpaceEntry, SpaceKind,
+    UniversalSearchHit,
+};
 use nooki_core::search::UniversalSearchIndex;
 use tauri::{AppHandle, State, WebviewWindow};
 use uuid::Uuid;
@@ -125,6 +128,8 @@ pub fn add_local_repo(app: AppHandle, path: String) -> Result<RepoSummary, Strin
         lucide_icon: None,
         push_target: "__all__".to_string(),
         pinned: false,
+        group_id: None,
+        sort_order: cfg.spaces.len() as i32,
         pinned_paths: Vec::new(),
         auto_sync_enabled: false,
         auto_sync_interval_secs: 300,
@@ -441,4 +446,240 @@ pub fn list_open_windows_cmd(app: AppHandle) -> Vec<OpenWindowInfo> {
 #[tauri::command]
 pub fn focus_window_cmd(app: AppHandle, label: String) -> bool {
     show_and_focus_window(&app, &label)
+}
+
+#[tauri::command]
+pub fn set_project_rail_prefs(
+    app: AppHandle,
+    sort_mode: ProjectSortMode,
+    grouped: bool,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.project_sort_mode = sort_mode;
+    cfg.project_rail_grouped = grouped;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn toggle_space_pinned(app: AppHandle, space_id: String) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let space = cfg
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == space_id)
+        .ok_or_else(|| "Espace introuvable".to_string())?;
+    space.pinned = !space.pinned;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn create_project_group(
+    app: AppHandle,
+    name: String,
+    color: Option<String>,
+    emoji: Option<String>,
+) -> Result<NookiConfig, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Le nom du groupe ne peut pas être vide".to_string());
+    }
+    let validated_color = match color.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Some(validate_hex_color(c)?),
+        None => None,
+    };
+    let clean_emoji = emoji
+        .as_deref()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(String::from);
+
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let next_order = cfg
+        .project_groups
+        .iter()
+        .map(|g| g.sort_order)
+        .max()
+        .unwrap_or(-1)
+        + 1;
+    let color_final = validated_color.or_else(|| Some(pick_space_color(cfg.project_groups.len())));
+    cfg.project_groups.push(ProjectGroup {
+        id: Uuid::new_v4().to_string(),
+        name: trimmed.to_string(),
+        color: color_final,
+        emoji: clean_emoji,
+        collapsed: false,
+        sort_order: next_order,
+    });
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn update_project_group(
+    app: AppHandle,
+    group_id: String,
+    name: String,
+    color: Option<String>,
+    emoji: Option<String>,
+) -> Result<NookiConfig, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Le nom du groupe ne peut pas être vide".to_string());
+    }
+    let validated_color = match color.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Some(validate_hex_color(c)?),
+        None => None,
+    };
+    let clean_emoji = emoji
+        .as_deref()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(String::from);
+
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let group = cfg
+        .project_groups
+        .iter_mut()
+        .find(|g| g.id == group_id)
+        .ok_or_else(|| "Groupe introuvable".to_string())?;
+    group.name = trimmed.to_string();
+    if validated_color.is_some() {
+        group.color = validated_color;
+    }
+    group.emoji = clean_emoji;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn delete_project_group(app: AppHandle, group_id: String) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.project_groups.retain(|g| g.id != group_id);
+    for s in &mut cfg.spaces {
+        if s.group_id.as_deref() == Some(group_id.as_str()) {
+            s.group_id = None;
+        }
+    }
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn toggle_project_group_collapsed(
+    app: AppHandle,
+    group_id: String,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let group = cfg
+        .project_groups
+        .iter_mut()
+        .find(|g| g.id == group_id)
+        .ok_or_else(|| "Groupe introuvable".to_string())?;
+    group.collapsed = !group.collapsed;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn assign_project_group(
+    app: AppHandle,
+    space_id: String,
+    group_id: Option<String>,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let Some(ref gid) = group_id {
+        if !cfg.project_groups.iter().any(|g| g.id == *gid) {
+            return Err("Groupe cible introuvable".to_string());
+        }
+    }
+    let space = cfg
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == space_id && s.kind == SpaceKind::Project)
+        .ok_or_else(|| "Projet introuvable".to_string())?;
+    space.group_id = group_id;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn auto_group_projects_by_folder(
+    app: AppHandle,
+    overwrite_existing: Option<bool>,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.auto_group_projects_by_parent_folder(overwrite_existing.unwrap_or(false));
+    cfg.project_rail_grouped = true;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn reorder_projects(
+    app: AppHandle,
+    ordered_ids: Vec<String>,
+    moved_space_id: Option<String>,
+    new_group_id: Option<Option<String>>,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let (Some(sid), Some(gid_opt)) = (moved_space_id, new_group_id) {
+        if let Some(ref gid) = gid_opt {
+            if !cfg.project_groups.iter().any(|g| g.id == *gid) {
+                return Err("Groupe cible introuvable".to_string());
+            }
+        }
+        if let Some(space) = cfg
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == sid && s.kind == SpaceKind::Project)
+        {
+            space.group_id = gid_opt;
+        }
+    }
+    for (idx, sid) in ordered_ids.iter().enumerate() {
+        if let Some(space) = cfg.spaces.iter_mut().find(|s| s.id == *sid) {
+            space.sort_order = idx as i32;
+        }
+    }
+    cfg.project_sort_mode = ProjectSortMode::Manual;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn reorder_project_groups(
+    app: AppHandle,
+    ordered_group_ids: Vec<String>,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    for (idx, gid) in ordered_group_ids.iter().enumerate() {
+        if let Some(group) = cfg.project_groups.iter_mut().find(|g| g.id == *gid) {
+            group.sort_order = idx as i32;
+        }
+    }
+    cfg.project_sort_mode = ProjectSortMode::Manual;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
 }

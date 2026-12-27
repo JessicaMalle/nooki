@@ -6,6 +6,16 @@ export type InitialsMode = 'smart' | 'first_two' | 'first_last';
 export type SpaceKind = 'project' | 'grimoire' | 'sanctuary';
 export type EditorViewMode = 'reading' | 'wysiwyg' | 'live' | 'source';
 export type ProjectTabMode = 'git' | 'docs' | 'tasks' | 'linked_notes';
+export type ProjectSortMode = 'manual' | 'recent' | 'activity' | 'alpha';
+
+export interface ProjectGroup {
+  id: string;
+  name: string;
+  color: string | null;
+  emoji: string | null;
+  collapsed: boolean;
+  sort_order: number;
+}
 
 export type AiProvider =
   | 'agy'
@@ -48,6 +58,8 @@ export interface SpaceEntry {
   lucide_icon: string | null;
   push_target: string;
   pinned: boolean;
+  group_id: string | null;
+  sort_order: number;
   pinned_paths: string[];
   auto_sync_enabled: boolean;
   auto_sync_interval_secs: number;
@@ -98,6 +110,9 @@ export interface NookiConfig {
   spaces: SpaceEntry[];
   active_space_id: string | null;
   sanctuary_space_id: string | null;
+  project_groups: ProjectGroup[];
+  project_sort_mode: ProjectSortMode;
+  project_rail_grouped: boolean;
   modules: ModulesConfig;
   theme: ThemeMode;
   locale: Locale;

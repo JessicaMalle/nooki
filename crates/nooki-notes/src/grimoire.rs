@@ -97,6 +97,8 @@ pub fn ensure_default_sanctuary(cfg: &mut NookiConfig) -> Result<String, String>
             lucide_icon: None,
             push_target: "__all__".to_string(),
             pinned: false,
+            group_id: None,
+            sort_order: 0,
             pinned_paths: Vec::new(),
             auto_sync_enabled: false,
             auto_sync_interval_secs: 300,

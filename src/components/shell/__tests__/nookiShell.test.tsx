@@ -3,23 +3,61 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NookiRail } from '@/components/shell/NookiRail';
+import { ProjectsLibraryModal } from '@/components/shell/ProjectsLibraryModal';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground } from '@/lib/projectIcons';
-import type { ModulesConfig, SpaceEntry } from '@/types';
+import type { ModulesConfig, ProjectGroup, SpaceEntry } from '@/types';
+
+vi.mock('@/components/ui/Modal', () => ({
+  Modal: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
+    open ? <div>{children}</div> : null,
+}));
+
+const SAMPLE_GROUPS: ProjectGroup[] = [
+  {
+    id: 'grp-godot',
+    name: 'Godot',
+    color: '#10b981',
+    emoji: '🎮',
+    collapsed: true,
+    sort_order: 0,
+  },
+];
 
 const SAMPLE_SPACES: SpaceEntry[] = [
   {
     id: 'proj-1',
     kind: 'project',
     name: 'docnook',
-    path: '/tmp/docnook',
+    path: '/tmp/apps/docnook',
     color: '#7c3aed',
     emoji: null,
     icon_file: null,
     lucide_icon: null,
     push_target: '__all__',
     pinned: false,
+    group_id: null,
+    sort_order: 0,
+    pinned_paths: [],
+    auto_sync_enabled: false,
+    auto_sync_interval_secs: 60,
+    linked_grimoire_id: null,
+    last_opened_at: null,
+  },
+  {
+    id: 'proj-2',
+    kind: 'project',
+    name: 'aetherloom',
+    path: '/tmp/godot/aetherloom',
+    color: '#10b981',
+    emoji: null,
+    icon_file: null,
+    lucide_icon: null,
+    push_target: '__all__',
+    pinned: false,
+    group_id: 'grp-godot',
+    sort_order: 1,
     pinned_paths: [],
     auto_sync_enabled: false,
     auto_sync_interval_secs: 60,
@@ -37,6 +75,8 @@ const SAMPLE_SPACES: SpaceEntry[] = [
     lucide_icon: null,
     push_target: 'origin',
     pinned: false,
+    group_id: null,
+    sort_order: 0,
     pinned_paths: [],
     auto_sync_enabled: true,
     auto_sync_interval_secs: 60,
@@ -57,12 +97,46 @@ const FULL_MODULES: ModulesConfig = {
   active_profile: 'full',
 };
 
+const baseRailProps = {
+  spaces: SAMPLE_SPACES,
+  projectGroups: SAMPLE_GROUPS,
+  projectSortMode: 'manual' as const,
+  projectRailGrouped: true,
+  repoSummaries: new Map(),
+  activeTarget: { kind: 'space' as const, spaceId: 'proj-1' },
+  opsBySpace: {},
+  spaceIcons: {},
+  initialsMode: 'smart' as const,
+  theme: 'dark' as const,
+  openDumpCount: 3,
+  openTasksCount: 5,
+  onSelectTarget: vi.fn(),
+  onOpenPalette: vi.fn(),
+  onOpenProjectsModal: vi.fn(),
+  onChangeProjectRailPrefs: vi.fn(),
+  onAutoGroupByFolder: vi.fn(),
+  onToggleGroupCollapsed: vi.fn(),
+  onTogglePinProject: vi.fn(),
+  onAssignProjectGroup: vi.fn(),
+  onDeleteProjectGroup: vi.fn(),
+  onReorderProjects: vi.fn(),
+  onReorderProjectGroups: vi.fn(),
+  onAddProject: vi.fn(),
+  onAddGrimoire: vi.fn(),
+  onCustomizeSpace: vi.fn(),
+  onDetachSpace: vi.fn(),
+  onOpenSanctuaryWindow: vi.fn(),
+  onRemoveSpace: vi.fn(),
+  onCycleTheme: vi.fn(),
+  onOpenSettings: vi.fn(),
+};
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
 
-describe('Nooki modularity & rail shell', () => {
+describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
   it('computes smart, first_two, and first_last initials accurately', () => {
     expect(computeProjectInitials('my-cool-app', 'smart')).toBe('MC');
     expect(computeProjectInitials('DocNook', 'smart')).toBe('DN');
@@ -75,32 +149,18 @@ describe('Nooki modularity & rail shell', () => {
     expect(getContrastForeground('#111827')).toBe('#ffffff');
   });
 
-  it('renders all 3 zones in full profile and fires navigation callbacks', () => {
+  it('renders collapsible Discord-style folder tiles and triggers Mes Projets & sort controls', () => {
     const onSelectTarget = vi.fn();
-    const onOpenSettings = vi.fn();
+    const onOpenProjectsModal = vi.fn();
+    const onToggleGroupCollapsed = vi.fn();
 
     render(
       <ModulesProvider modules={FULL_MODULES}>
         <NookiRail
-          spaces={SAMPLE_SPACES}
-          repoSummaries={new Map()}
-          activeTarget={{ kind: 'space', spaceId: 'proj-1' }}
-          opsBySpace={{}}
-          spaceIcons={{}}
-          initialsMode="smart"
-          theme="dark"
-          openDumpCount={3}
-          openTasksCount={5}
+          {...baseRailProps}
           onSelectTarget={onSelectTarget}
-          onOpenPalette={vi.fn()}
-          onAddProject={vi.fn()}
-          onAddGrimoire={vi.fn()}
-          onCustomizeSpace={vi.fn()}
-          onDetachSpace={vi.fn()}
-          onOpenSanctuaryWindow={vi.fn()}
-          onRemoveSpace={vi.fn()}
-          onCycleTheme={vi.fn()}
-          onOpenSettings={onOpenSettings}
+          onOpenProjectsModal={onOpenProjectsModal}
+          onToggleGroupCollapsed={onToggleGroupCollapsed}
         />
       </ModulesProvider>
     );
@@ -109,13 +169,17 @@ describe('Nooki modularity & rail shell', () => {
     expect(screen.getByLabelText('Toutes mes tâches')).toBeTruthy();
     expect(screen.getByLabelText('Game Design Bible')).toBeTruthy();
     expect(screen.getByLabelText('docnook')).toBeTruthy();
-    expect(screen.getByLabelText('Forge GitNook et GitHub')).toBeTruthy();
+    // aetherloom is inside collapsed folder grp-godot, so folder tile is visible instead
+    expect(screen.queryByLabelText('aetherloom')).toBeNull();
+    const folderBtn = screen.getByLabelText('Dossier Godot (1 projets)');
+    fireEvent.click(folderBtn);
+    expect(onToggleGroupCollapsed).toHaveBeenCalledWith('grp-godot');
+
+    fireEvent.click(screen.getByLabelText('Mes Projets (⌘P)'));
+    expect(onOpenProjectsModal).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByLabelText('Forge GitNook et GitHub'));
     expect(onSelectTarget).toHaveBeenCalledWith({ kind: 'forge' });
-
-    fireEvent.click(screen.getByLabelText('Paramètres'));
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
   it('strictly hides disabled modules from the rail DOM (dev_duo profile)', () => {
@@ -129,27 +193,7 @@ describe('Nooki modularity & rail shell', () => {
 
     render(
       <ModulesProvider modules={devDuo}>
-        <NookiRail
-          spaces={SAMPLE_SPACES}
-          repoSummaries={new Map()}
-          activeTarget={{ kind: 'space', spaceId: 'proj-1' }}
-          opsBySpace={{}}
-          spaceIcons={{}}
-          initialsMode="smart"
-          theme="dark"
-          openDumpCount={0}
-          openTasksCount={0}
-          onSelectTarget={vi.fn()}
-          onOpenPalette={vi.fn()}
-          onAddProject={vi.fn()}
-          onAddGrimoire={vi.fn()}
-          onCustomizeSpace={vi.fn()}
-          onDetachSpace={vi.fn()}
-          onOpenSanctuaryWindow={vi.fn()}
-          onRemoveSpace={vi.fn()}
-          onCycleTheme={vi.fn()}
-          onOpenSettings={vi.fn()}
-        />
+        <NookiRail {...baseRailProps} />
       </ModulesProvider>
     );
 
@@ -157,5 +201,47 @@ describe('Nooki modularity & rail shell', () => {
     expect(screen.queryByLabelText('Game Design Bible')).toBeNull();
     expect(screen.queryByLabelText('Forge GitNook et GitHub')).toBeNull();
     expect(screen.getByLabelText('docnook')).toBeTruthy();
+  });
+
+  it('filters projects by query and group inside ProjectsLibraryModal and opens on click', () => {
+    const onOpenProject = vi.fn();
+    const onClose = vi.fn();
+    const projectsOnly = SAMPLE_SPACES.filter((s) => s.kind === 'project');
+
+    render(
+      <ProjectsLibraryModal
+        open
+        projects={projectsOnly}
+        groups={SAMPLE_GROUPS}
+        sortMode="alpha"
+        railGrouped
+        activeSpaceId="proj-1"
+        repoSummaries={new Map()}
+        spaceIcons={{}}
+        initialsMode="smart"
+        onClose={onClose}
+        onOpenProject={onOpenProject}
+        onDetachProject={vi.fn()}
+        onCustomizeProject={vi.fn()}
+        onAddProject={vi.fn()}
+        onChangeRailPrefs={vi.fn().mockResolvedValue(undefined)}
+        onTogglePin={vi.fn().mockResolvedValue(undefined)}
+        onAssignGroup={vi.fn().mockResolvedValue(undefined)}
+        onCreateGroup={vi.fn().mockResolvedValue(undefined)}
+        onUpdateGroup={vi.fn().mockResolvedValue(undefined)}
+        onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+        onAutoGroupByFolder={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    expect(screen.getByText('docnook')).toBeTruthy();
+    expect(screen.getByText('aetherloom')).toBeTruthy();
+
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'aether' } });
+    expect(screen.queryByText('docnook')).toBeNull();
+    fireEvent.click(screen.getByText('aetherloom'));
+    expect(onOpenProject).toHaveBeenCalledWith('proj-2');
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

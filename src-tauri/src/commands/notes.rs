@@ -92,6 +92,8 @@ pub fn add_existing_grimoire(app: AppHandle, path: String) -> Result<GrimoireCar
         lucide_icon: None,
         push_target: "__all__".to_string(),
         pinned: false,
+        group_id: None,
+        sort_order: cfg.spaces.len() as i32,
         pinned_paths: Vec::new(),
         auto_sync_enabled: false,
         auto_sync_interval_secs: 300,
