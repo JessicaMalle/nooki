@@ -9,6 +9,8 @@
   const I18N = {
     fr: {
       pageTitle: "Nooki — Git, Docs, Notes & Tâches dans un seul cocon local",
+      pageDescription:
+        "Arrête de jongler entre 5 outils pour tes projets. Nooki réunit Git, documentation, grimoire de notes, tâches et serveur MCP local dans une app native pour macOS, Windows et Linux.",
       skip: "Aller au contenu principal",
       navLabel: "Navigation principale",
       navWhy: "Pourquoi Nooki",
@@ -139,6 +141,8 @@
     },
     en: {
       pageTitle: "Nooki — Git, Docs, Notes & Tasks in one local studio",
+      pageDescription:
+        "Stop juggling 5 apps for your projects. Nooki brings your Git client, Markdown docs, personal Grimoire notes, tasks, and local MCP server into one fast native app for macOS, Windows & Linux.",
       skip: "Skip to main content",
       navLabel: "Primary navigation",
       navWhy: "Why Nooki",
@@ -1009,6 +1013,10 @@
 
     document.documentElement.lang = currentLang;
     document.title = dict.pageTitle;
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc && dict.pageDescription) {
+      metaDesc.setAttribute("content", dict.pageDescription);
+    }
 
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
@@ -1057,20 +1065,54 @@
     }
   }
 
+  function normalizeLang(value) {
+    if (typeof value !== "string") return null;
+    const lower = value.trim().toLowerCase();
+    if (lower === "en" || lower.startsWith("en-")) return "en";
+    if (lower === "fr" || lower.startsWith("fr-")) return "fr";
+    return null;
+  }
+
+  function resolveInitialLanguage() {
+    try {
+      const paramLang = normalizeLang(new URLSearchParams(window.location.search).get("lang"));
+      if (paramLang) return paramLang;
+    } catch {}
+
+    try {
+      const savedLang = normalizeLang(localStorage.getItem(STORAGE_LANG));
+      if (savedLang) return savedLang;
+    } catch {}
+
+    const browserLangs =
+      Array.isArray(navigator.languages) && navigator.languages.length > 0
+        ? navigator.languages
+        : [navigator.language || ""];
+
+    for (const candidate of browserLangs) {
+      const matched = normalizeLang(candidate);
+      if (matched) return matched;
+    }
+
+    return "en";
+  }
+
   langToggle?.addEventListener("click", () => {
-    setLanguage(currentLang === "fr" ? "en" : "fr", true);
+    const nextLang = currentLang === "fr" ? "en" : "fr";
+    setLanguage(nextLang, true);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("lang")) {
+        url.searchParams.set("lang", nextLang);
+        window.history.replaceState(null, "", url.toString());
+      }
+    } catch {}
   });
 
-  try {
-    const savedLang = localStorage.getItem(STORAGE_LANG);
-    if (savedLang === "en" || savedLang === "fr") {
-      setLanguage(savedLang, false);
-    } else {
-      renderReleaseCopy();
-      renderPlayground();
-      renderMcpState();
-    }
-  } catch {
+  const initialLang = resolveInitialLanguage();
+  if (initialLang !== currentLang) {
+    setLanguage(initialLang, false);
+  } else {
     renderReleaseCopy();
     renderPlayground();
     renderMcpState();

@@ -12,12 +12,17 @@
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml/badge.svg?branch=main" alt="Security Audit" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
     <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.2.3/blue" alt="Latest Release" /></a>
+    <a href="LICENSE"><img src="https://badgen.net/badge/license/MIT/purple" alt="MIT License" /></a>
   </p>
 </div>
 
 ---
 
 **Nooki** is a *local-first* desktop workspace built with **Rust + Tauri v2 + React** that replaces constant context-switching between your Git client, Markdown docs, notebooks, and task lists — **100% on your machine**, with no account, no subscription, and no telemetry.
+
+<p align="center">
+  <img src="docs/assets/nooki-preview.png" alt="Nooki desktop workspace showing project rail, multi-remote Git diff, docs, tasks, and linked Grimoire" width="100%" />
+</p>
 
 ## Key Features
 
@@ -96,3 +101,7 @@ git tag v0.3.0 && git push origin main --tags
 ## Security
 
 See [SECURITY.md](SECURITY.md) for the security architecture (path sandboxing, Git protocol hardening, DOMPurify sanitization) and vulnerability reporting. Dependencies are continuously audited with Dependabot, daily `npm audit` / `cargo audit` (RustSec) checks, and CodeQL.
+
+## License
+
+Nooki is open-source software licensed under the [MIT License](LICENSE).
