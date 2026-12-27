@@ -7,7 +7,7 @@ import { ProjectsLibraryModal } from '@/components/shell/ProjectsLibraryModal';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground } from '@/lib/projectIcons';
-import type { ModulesConfig, ProjectGroup, SpaceEntry } from '@/types';
+import type { ModulesConfig, ProjectGroup, RepoSummary, SpaceEntry } from '@/types';
 
 vi.mock('@/components/ui/Modal', () => ({
   Modal: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
@@ -102,7 +102,8 @@ const baseRailProps = {
   projectGroups: SAMPLE_GROUPS,
   projectSortMode: 'manual' as const,
   projectRailGrouped: true,
-  repoSummaries: new Map(),
+  railWidth: 72,
+  repoSummaries: new Map<string, RepoSummary>(),
   activeTarget: { kind: 'space' as const, spaceId: 'proj-1' },
   opsBySpace: {},
   spaceIcons: {},
@@ -113,6 +114,7 @@ const baseRailProps = {
   onSelectTarget: vi.fn(),
   onOpenPalette: vi.fn(),
   onOpenProjectsModal: vi.fn(),
+  onChangeRailWidth: vi.fn(),
   onChangeProjectRailPrefs: vi.fn(),
   onAutoGroupByFolder: vi.fn(),
   onToggleGroupCollapsed: vi.fn(),
@@ -243,5 +245,76 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
     fireEvent.click(screen.getByText('aetherloom'));
     expect(onOpenProject).toHaveBeenCalledWith('proj-2');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('expands the left rail with full labels and reveals rich hovercard tooltip on repo focus', () => {
+    const onChangeRailWidth = vi.fn();
+    const summaryMap = new Map<string, RepoSummary>([
+      [
+        'proj-1',
+        {
+          id: 'proj-1',
+          name: 'docnook',
+          path: '/tmp/apps/docnook',
+          icon: '📚',
+          description: '',
+          initialized: true,
+          doc_count: 9,
+          is_git_repo: true,
+          branch: 'feat/nooki',
+          doc_dirty_count: 1,
+          code_dirty_count: 2,
+          code_commits_since_doc: 1,
+          recent_code_files: [],
+          ahead: 4,
+          behind: 0,
+          has_remote: true,
+          remotes: ['origin'],
+          last_commit_message: 'Polish expandable left rail',
+          last_commit_timestamp: null,
+          last_opened_at: null,
+        },
+      ],
+    ]);
+
+    const view = render(
+      <ModulesProvider modules={FULL_MODULES}>
+        <NookiRail
+          {...baseRailProps}
+          railWidth={72}
+          repoSummaries={summaryMap}
+          onChangeRailWidth={onChangeRailWidth}
+        />
+      </ModulesProvider>
+    );
+
+    // Focus repo tile -> rich tooltip renders immediately with branch, dirty, ahead & last commit
+    fireEvent.focus(screen.getByLabelText('docnook'));
+    const tip = screen.getByRole('tooltip');
+    expect(tip.textContent).toContain('feat/nooki');
+    expect(tip.textContent).toContain('3 fichiers modifiés');
+    expect(tip.textContent).toContain('4 à pousser');
+    expect(tip.textContent).toContain('Polish expandable left rail');
+
+    // Expand rail button triggers width change to expanded mode
+    fireEvent.click(screen.getByLabelText('Agrandir la barre latérale'));
+    expect(onChangeRailWidth).toHaveBeenCalledWith(248);
+
+    // Expanded rail renders full text labels & collapse button
+    view.rerender(
+      <ModulesProvider modules={FULL_MODULES}>
+        <NookiRail
+          {...baseRailProps}
+          railWidth={248}
+          repoSummaries={summaryMap}
+          onChangeRailWidth={onChangeRailWidth}
+        />
+      </ModulesProvider>
+    );
+
+    expect(screen.getByText('Sas de décharge')).toBeTruthy();
+    expect(screen.getByText('Godot')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Réduire la barre latérale'));
+    expect(onChangeRailWidth).toHaveBeenCalledWith(72);
   });
 });

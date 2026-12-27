@@ -118,6 +118,27 @@
   border-radius: 2px 2px 0 0;
 }
 
+@keyframes nooki-tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.nooki-tooltip {
+  animation: nooki-tooltip-in 120ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nooki-tooltip {
+    animation: none;
+  }
+}
+
 @supports not (scrollbar-color: auto) {
   .scroller {
     scrollbar-width: auto;

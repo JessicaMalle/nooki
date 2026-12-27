@@ -94,6 +94,7 @@ pub fn run() {
             commands::spaces::auto_group_projects_by_folder,
             commands::spaces::reorder_projects,
             commands::spaces::reorder_project_groups,
+            commands::spaces::set_rail_width,
             // Unified Full Git Client + AI Commits
             commands::git::get_git_repo_status,
             commands::git::get_git_file_diff,

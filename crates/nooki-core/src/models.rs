@@ -28,6 +28,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_rail_width() -> u32 {
+    72
+}
+
 fn default_profile() -> String {
     "full".to_string()
 }
@@ -294,6 +298,8 @@ pub struct NookiConfig {
     pub project_sort_mode: ProjectSortMode,
     #[serde(default = "default_true")]
     pub project_rail_grouped: bool,
+    #[serde(default = "default_rail_width")]
+    pub rail_width: u32,
     pub modules: ModulesConfig,
     #[serde(default = "default_theme")]
     pub theme: String,
@@ -330,6 +336,7 @@ impl Default for NookiConfig {
             project_groups: Vec::new(),
             project_sort_mode: ProjectSortMode::Manual,
             project_rail_grouped: true,
+            rail_width: default_rail_width(),
             modules: ModulesConfig::default(),
             theme: default_theme(),
             locale: default_locale(),

@@ -113,6 +113,7 @@ export interface NookiConfig {
   project_groups: ProjectGroup[];
   project_sort_mode: ProjectSortMode;
   project_rail_grouped: boolean;
+  rail_width: number;
   modules: ModulesConfig;
   theme: ThemeMode;
   locale: Locale;

@@ -152,6 +152,7 @@ export const api = {
     }),
   reorderProjectGroups: (orderedGroupIds: string[]) =>
     invoke<NookiConfig>('reorder_project_groups', { orderedGroupIds }),
+  setRailWidth: (width: number) => invoke<NookiConfig>('set_rail_width', { width }),
 
   // ── Full Git Client + AI Commits ──────────────────────────────────
   getGitRepoStatus: (spaceId?: string | null, repoPath?: string | null) =>

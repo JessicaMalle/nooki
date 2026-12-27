@@ -44,6 +44,7 @@ const DEFAULT_CONFIG: NookiConfig = {
   project_groups: [],
   project_sort_mode: 'manual',
   project_rail_grouped: true,
+  rail_width: 72,
   modules: {
     git: true,
     docs: true,
@@ -315,7 +316,7 @@ export function App() {
     onTrayPush: () => void handleTrayPush(),
   });
 
-  // Global Cmd+K universal palette & Cmd+P Mes Projets library shortcuts
+  // Global Cmd+K universal palette, Cmd+P Mes Projets library & Cmd+\ sidebar width toggle
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
@@ -328,11 +329,18 @@ export function App() {
         e.preventDefault();
         setPaletteOpen(false);
         setProjectsModalOpen((prev) => !prev);
+      } else if (e.key === '\\') {
+        e.preventDefault();
+        const nextWidth = (config.rail_width ?? 72) > 120 ? 72 : 248;
+        void api
+          .setRailWidth(nextWidth)
+          .then(setConfig)
+          .catch((err) => showToast(String(err)));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [config.rail_width, showToast]);
 
   const repoSummaryMap = useMemo(() => {
     const map = new Map<string, RepoSummary>();
@@ -455,6 +463,7 @@ export function App() {
             projectGroups={config.project_groups ?? []}
             projectSortMode={config.project_sort_mode ?? 'manual'}
             projectRailGrouped={config.project_rail_grouped ?? true}
+            railWidth={config.rail_width ?? 72}
             repoSummaries={repoSummaryMap}
             activeTarget={activeTarget}
             opsBySpace={opsBySpace}
@@ -466,6 +475,9 @@ export function App() {
             onSelectTarget={handleSelectTarget}
             onOpenPalette={() => setPaletteOpen(true)}
             onOpenProjectsModal={() => setProjectsModalOpen(true)}
+            onChangeRailWidth={(w) =>
+              void runConfigMutation(() => api.setRailWidth(w))
+            }
             onChangeProjectRailPrefs={(mode, grouped) =>
               void runConfigMutation(() => api.setProjectRailPrefs(mode, grouped))
             }

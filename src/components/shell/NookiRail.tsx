@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpDown,
   BookPlus,
   Check,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   Folder,
   FolderOpen,
   FolderPlus,
+  GitBranch,
   Globe,
   Layers,
   LayoutGrid,
@@ -17,6 +20,8 @@ import {
   Monitor,
   Moon,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   Sparkles,
   Star,
@@ -24,6 +29,7 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react';
+import { RailTooltip, type RailTooltipData } from '@/components/shell/RailTooltip';
 import { useModules } from '@/context/ModulesContext';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground, getLucideIconById } from '@/lib/projectIcons';
@@ -49,11 +55,18 @@ export type ActiveNavTarget =
   | { kind: 'forge' }
   | { kind: 'space'; spaceId: string };
 
+const COMPACT_WIDTH = 72;
+const EXPANDED_DEFAULT_WIDTH = 248;
+const EXPAND_SNAP_THRESHOLD = 120;
+const EXPANDED_MIN_WIDTH = 180;
+const EXPANDED_MAX_WIDTH = 360;
+
 interface NookiRailProps {
   spaces: SpaceEntry[];
   projectGroups: ProjectGroup[];
   projectSortMode: ProjectSortMode;
   projectRailGrouped: boolean;
+  railWidth: number;
   repoSummaries: Map<string, RepoSummary>;
   activeTarget: ActiveNavTarget;
   opsBySpace: Record<string, ProjectOpState>;
@@ -65,6 +78,7 @@ interface NookiRailProps {
   onSelectTarget: (target: ActiveNavTarget) => void;
   onOpenPalette: () => void;
   onOpenProjectsModal: () => void;
+  onChangeRailWidth: (width: number) => void;
   onChangeProjectRailPrefs: (sortMode: ProjectSortMode, grouped: boolean) => void;
   onAutoGroupByFolder: () => void;
   onToggleGroupCollapsed: (groupId: string) => void;
@@ -92,15 +106,28 @@ type ContextMenuState =
   | { kind: 'space'; space: SpaceEntry; x: number; y: number }
   | { kind: 'group'; group: ProjectGroup; x: number; y: number };
 
+interface ActiveTooltipState {
+  key: string;
+  data: RailTooltipData;
+  top: number;
+  height: number;
+}
+
 function RailSlot({
   active,
+  expanded,
   children,
 }: {
   active?: boolean;
+  expanded?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative w-full flex items-center justify-center shrink-0">
+    <div
+      className={`relative w-full flex items-center shrink-0 ${
+        expanded ? 'px-2.5' : 'justify-center'
+      }`}
+    >
       <span
         aria-hidden="true"
         className={`absolute left-0 w-[3px] rounded-r-full transition-all duration-150 ${
@@ -127,6 +154,7 @@ export function NookiRail({
   projectGroups,
   projectSortMode,
   projectRailGrouped,
+  railWidth,
   repoSummaries,
   activeTarget,
   opsBySpace,
@@ -138,6 +166,7 @@ export function NookiRail({
   onSelectTarget,
   onOpenPalette,
   onOpenProjectsModal,
+  onChangeRailWidth,
   onChangeProjectRailPrefs,
   onAutoGroupByFolder,
   onToggleGroupCollapsed,
@@ -156,11 +185,86 @@ export function NookiRail({
   onOpenSettings,
 }: NookiRailProps) {
   const modules = useModules();
+  const tooltipId = useId();
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [sortPopoverOpen, setSortPopoverOpen] = useState(false);
   const [sortPopoverTop, setSortPopoverTop] = useState(140);
   const sortTriggerRef = useRef<HTMLButtonElement>(null);
   const sortPopoverRef = useRef<HTMLDivElement>(null);
+
+  // Live smooth drag-resize width
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [isResizing, setIsResizing] = useState(false);
+  const lastExpandedWidthRef = useRef(
+    railWidth > EXPAND_SNAP_THRESHOLD ? railWidth : EXPANDED_DEFAULT_WIDTH
+  );
+
+  useEffect(() => {
+    if (railWidth > EXPAND_SNAP_THRESHOLD) {
+      lastExpandedWidthRef.current = railWidth;
+    }
+  }, [railWidth]);
+
+  const effectiveWidth = dragWidth ?? (railWidth > EXPAND_SNAP_THRESHOLD ? railWidth : COMPACT_WIDTH);
+  const isExpanded = effectiveWidth > EXPAND_SNAP_THRESHOLD;
+
+  // Rich hover tooltip state with instant handoff between icons (interest-delay pattern)
+  const [tooltip, setTooltip] = useState<ActiveTooltipState | null>(null);
+  const tooltipTimerRef = useRef<number | null>(null);
+  const tooltipVisibleRef = useRef(false);
+  tooltipVisibleRef.current = Boolean(tooltip);
+
+  const hideTooltip = useCallback(() => {
+    if (tooltipTimerRef.current) {
+      window.clearTimeout(tooltipTimerRef.current);
+      tooltipTimerRef.current = null;
+    }
+    setTooltip(null);
+  }, []);
+
+  const showTooltipFor = useCallback(
+    (key: string, data: RailTooltipData, el: HTMLElement, delayMs?: number) => {
+      if (menu || sortPopoverOpen || isResizing) return;
+      if (tooltipTimerRef.current) {
+        window.clearTimeout(tooltipTimerRef.current);
+        tooltipTimerRef.current = null;
+      }
+      const rect = el.getBoundingClientRect();
+      const apply = () => {
+        setTooltip({
+          key,
+          data,
+          top: rect.top,
+          height: rect.height,
+        });
+      };
+      // Zero delay when gliding directly from an already-open tooltip to the next rail item
+      const resolvedDelay =
+        delayMs !== undefined
+          ? delayMs
+          : tooltipVisibleRef.current
+            ? 0
+            : isExpanded
+              ? 320
+              : 130;
+      if (resolvedDelay <= 0) {
+        apply();
+      } else {
+        tooltipTimerRef.current = window.setTimeout(apply, resolvedDelay);
+      }
+    },
+    [menu, sortPopoverOpen, isResizing, isExpanded]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (tooltipTimerRef.current) window.clearTimeout(tooltipTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (menu || sortPopoverOpen || isResizing) hideTooltip();
+  }, [menu, sortPopoverOpen, isResizing, hideTooltip]);
 
   // Drag & Drop state
   const [dragItem, setDragItem] = useState<
@@ -170,9 +274,14 @@ export function NookiRail({
 
   const grimoires = useMemo(() => spaces.filter((s) => s.kind === 'grimoire'), [spaces]);
   const projects = useMemo(() => spaces.filter((s) => s.kind === 'project'), [spaces]);
+  const groupMap = useMemo(() => {
+    const map = new Map<string, ProjectGroup>();
+    for (const g of projectGroups) map.set(g.id, g);
+    return map;
+  }, [projectGroups]);
+
   const showProjectsZone = modules.git || modules.docs;
   const showMindZone = modules.sanctuary || modules.tasks || modules.grimoires;
-
   const activeSpaceId = activeTarget.kind === 'space' ? activeTarget.spaceId : null;
 
   const layout = useMemo(
@@ -198,6 +307,7 @@ export function NookiRail({
   );
 
   const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
+  const themeLabel = theme === 'light' ? 'Clair' : theme === 'dark' ? 'Sombre' : 'Système';
 
   useEffect(() => {
     if (!menu) return;
@@ -235,10 +345,61 @@ export function NookiRail({
     };
   }, [sortPopoverOpen]);
 
+  // Dismiss tooltip on Escape
+  useEffect(() => {
+    if (!tooltip) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') hideTooltip();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [tooltip, hideTooltip]);
+
+  const toggleRailExpanded = useCallback(() => {
+    hideTooltip();
+    if (isExpanded) {
+      onChangeRailWidth(COMPACT_WIDTH);
+    } else {
+      onChangeRailWidth(
+        Math.max(EXPANDED_MIN_WIDTH, Math.min(EXPANDED_MAX_WIDTH, lastExpandedWidthRef.current))
+      );
+    }
+  }, [isExpanded, onChangeRailWidth, hideTooltip]);
+
+  // Smooth horizontal drag resize on right rail edge
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    hideTooltip();
+    setIsResizing(true);
+    let latestWidth = effectiveWidth;
+
+    const onMove = (ev: PointerEvent) => {
+      const raw = ev.clientX;
+      if (raw <= EXPAND_SNAP_THRESHOLD) {
+        latestWidth = COMPACT_WIDTH;
+      } else {
+        latestWidth = Math.max(EXPANDED_MIN_WIDTH, Math.min(EXPANDED_MAX_WIDTH, Math.round(raw)));
+      }
+      setDragWidth(latestWidth);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setIsResizing(false);
+      setDragWidth(null);
+      if (latestWidth !== railWidth) {
+        onChangeRailWidth(latestWidth);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   const isSpaceActive = (id: string) =>
     activeTarget.kind === 'space' && activeTarget.spaceId === id;
 
-  // Ordered flat list of current visible projects to compute clean reorder arrays
   const currentProjectOrderIds = useMemo(() => {
     const out: string[] = [];
     for (const p of layout.pinned) out.push(p.id);
@@ -273,7 +434,6 @@ export function NookiRail({
       const idx = ids.indexOf(folder.group.id);
       if (idx === -1) ids.push(dragItem.id);
       else ids.splice(idx, 0, dragItem.id);
-      // Preserve any empty groups not visible in the rail at the end
       const visibleSet = new Set(ids);
       for (const g of projectGroups) {
         if (!visibleSet.has(g.id)) ids.push(g.id);
@@ -284,7 +444,7 @@ export function NookiRail({
     setDropTargetKey(null);
   };
 
-  const renderProjectTile = (proj: SpaceEntry, insideFolder = false) => {
+  const renderProjectItem = (proj: SpaceEntry, insideFolder = false) => {
     const active = isSpaceActive(proj.id);
     const op = opsBySpace[proj.id];
     const summary = repoSummaries.get(proj.id);
@@ -296,41 +456,175 @@ export function NookiRail({
     const fg = getContrastForeground(bg);
     const initials = computeProjectInitials(proj.name, initialsMode);
     const dropKey = `proj:${proj.id}`;
-    const isDropTarget = dropTargetKey === dropKey && dragItem?.kind === 'project' && dragItem.id !== proj.id;
+    const isDropTarget =
+      dropTargetKey === dropKey && dragItem?.kind === 'project' && dragItem.id !== proj.id;
+    const tooltipKey = `proj:${proj.id}`;
+    const tooltipPayload: RailTooltipData = {
+      kind: 'project',
+      space: proj,
+      summary,
+      group: proj.group_id ? groupMap.get(proj.group_id) : undefined,
+      iconUrl,
+    };
 
+    const commonDragHandlers = {
+      draggable: true,
+      onDragStart: (e: React.DragEvent) => {
+        hideTooltip();
+        setDragItem({ kind: 'project', id: proj.id });
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', proj.id);
+      },
+      onDragEnd: () => {
+        setDragItem(null);
+        setDropTargetKey(null);
+      },
+      onDragOver: (e: React.DragEvent) => {
+        if (dragItem?.kind === 'project' && dragItem.id !== proj.id) {
+          e.preventDefault();
+          setDropTargetKey(dropKey);
+        }
+      },
+      onDragLeave: () => {
+        if (dropTargetKey === dropKey) setDropTargetKey(null);
+      },
+      onDrop: (e: React.DragEvent) => {
+        e.preventDefault();
+        handleDropProjectOnProject(proj);
+      },
+    };
+
+    if (isExpanded) {
+      const row = (
+        <button
+          type="button"
+          {...commonDragHandlers}
+          onMouseEnter={(e) => showTooltipFor(tooltipKey, tooltipPayload, e.currentTarget)}
+          onMouseLeave={hideTooltip}
+          onFocus={(e) => showTooltipFor(tooltipKey, tooltipPayload, e.currentTarget, 0)}
+          onBlur={hideTooltip}
+          onClick={() => {
+            hideTooltip();
+            onSelectTarget({ kind: 'space', spaceId: proj.id });
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            hideTooltip();
+            setMenu({ kind: 'space', space: proj, x: e.clientX, y: e.clientY });
+          }}
+          aria-label={proj.name}
+          aria-describedby={tooltip?.key === tooltipKey ? tooltipId : undefined}
+          className={`w-full h-9 px-2 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+            active
+              ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          } ${isDropTarget ? 'ring-2 ring-[var(--accent)]' : ''}`}
+        >
+          <span
+            className="relative w-7 h-7 rounded-lg flex items-center justify-center font-semibold text-[10px] shrink-0"
+            style={{
+              backgroundColor: iconUrl ? 'var(--bg-surface)' : bg,
+              color: fg,
+            }}
+          >
+            {iconUrl ? (
+              <img
+                src={iconUrl}
+                alt=""
+                className="w-full h-full block object-cover rounded-lg pointer-events-none"
+              />
+            ) : LucideIcon ? (
+              <LucideIcon className="w-3.5 h-3.5 pointer-events-none" aria-hidden="true" />
+            ) : (
+              <span className="pointer-events-none">{initials}</span>
+            )}
+            {proj.pinned && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-1 -left-1 w-3 h-3 rounded-full flex items-center justify-center text-white ring-1"
+                style={{
+                  backgroundColor: '#f59e0b',
+                  ['--tw-ring-color' as string]: 'var(--bg-rail)',
+                }}
+              >
+                <Star className="w-2 h-2 fill-current" />
+              </span>
+            )}
+          </span>
+
+          <div className="flex-1 min-w-0">
+            <div className="text-[12.5px] leading-tight truncate">{proj.name}</div>
+            {summary?.branch && (
+              <div className="text-[10px] font-mono text-[var(--text-muted)] truncate flex items-center gap-1 mt-0.5">
+                <GitBranch className="w-2.5 h-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                <span className="truncate">{summary.branch}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />}
+            {!isBusy && metrics.dirtyCount > 0 && (
+              <span
+                className="min-w-[18px] h-[18px] px-1 rounded-full text-[9.5px] font-bold flex items-center justify-center text-white"
+                style={{ backgroundColor: 'var(--accent-strong)' }}
+              >
+                {metrics.dirtyCount > 99 ? '99+' : metrics.dirtyCount}
+              </span>
+            )}
+            {!isBusy && metrics.dirtyCount === 0 && metrics.aheadCount > 0 && (
+              <span
+                className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold"
+                style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                ↑{metrics.aheadCount}
+              </span>
+            )}
+            {metrics.hasDrift && (
+              <span
+                aria-hidden="true"
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: 'var(--status-warning)' }}
+              />
+            )}
+          </div>
+        </button>
+      );
+
+      if (insideFolder) {
+        return (
+          <div key={proj.id} className="w-full">
+            {row}
+          </div>
+        );
+      }
+      return (
+        <RailSlot key={proj.id} active={active} expanded>
+          {row}
+        </RailSlot>
+      );
+    }
+
+    // Compact 40x40 Icon Tile
     const tile = (
       <button
         type="button"
-        draggable
-        onDragStart={(e) => {
-          setDragItem({ kind: 'project', id: proj.id });
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', proj.id);
+        {...commonDragHandlers}
+        onMouseEnter={(e) => showTooltipFor(tooltipKey, tooltipPayload, e.currentTarget)}
+        onMouseLeave={hideTooltip}
+        onFocus={(e) => showTooltipFor(tooltipKey, tooltipPayload, e.currentTarget, 0)}
+        onBlur={hideTooltip}
+        onClick={() => {
+          hideTooltip();
+          onSelectTarget({ kind: 'space', spaceId: proj.id });
         }}
-        onDragEnd={() => {
-          setDragItem(null);
-          setDropTargetKey(null);
-        }}
-        onDragOver={(e) => {
-          if (dragItem?.kind === 'project' && dragItem.id !== proj.id) {
-            e.preventDefault();
-            setDropTargetKey(dropKey);
-          }
-        }}
-        onDragLeave={() => {
-          if (dropTargetKey === dropKey) setDropTargetKey(null);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          handleDropProjectOnProject(proj);
-        }}
-        onClick={() => onSelectTarget({ kind: 'space', spaceId: proj.id })}
         onContextMenu={(e) => {
           e.preventDefault();
+          hideTooltip();
           setMenu({ kind: 'space', space: proj, x: e.clientX, y: e.clientY });
         }}
-        title={`${proj.name}${summary?.branch ? ` (${summary.branch})` : ''}${metrics.dirtyCount > 0 ? ` · ${metrics.dirtyCount} modif(s)` : ''}${metrics.aheadCount > 0 ? ` · ↑${metrics.aheadCount}` : ''}${metrics.hasDrift ? ' · doc en drift' : ''}`}
         aria-label={proj.name}
+        aria-describedby={tooltip?.key === tooltipKey ? tooltipId : undefined}
         className={`relative w-10 h-10 rounded-xl flex items-center justify-center font-semibold text-xs transition-all cursor-pointer ${
           active ? 'shadow-md opacity-100' : 'opacity-85 hover:opacity-100'
         } ${isDropTarget ? 'ring-2 ring-[var(--accent)] ring-offset-2 ring-offset-[var(--bg-rail)]' : ''}`}
@@ -351,7 +645,6 @@ export function NookiRail({
           <span className="pointer-events-none">{initials}</span>
         )}
 
-        {/* Tiny star indicator on pinned favorites */}
         {proj.pinned && (
           <span
             aria-hidden="true"
@@ -365,7 +658,6 @@ export function NookiRail({
           </span>
         )}
 
-        {/* Top-right dirty badge */}
         {metrics.dirtyCount > 0 && !isBusy && (
           <span
             className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold flex items-center justify-center text-white ring-2"
@@ -378,7 +670,6 @@ export function NookiRail({
           </span>
         )}
 
-        {/* Bottom-right op/drift status */}
         {isBusy ? (
           <span
             className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[var(--bg-surface)] flex items-center justify-center shadow ring-2"
@@ -438,7 +729,113 @@ export function NookiRail({
     const dropKey = `folder:${group.id}`;
     const isDropOver = dropTargetKey === dropKey && dragItem !== null;
     const folderColor = group.color || '#7c3aed';
+    const tooltipKey = `folder:${group.id}`;
+    const tooltipPayload: RailTooltipData = { kind: 'folder', folder };
 
+    if (isExpanded) {
+      return (
+        <div key={group.id} className="w-full px-2.5 shrink-0">
+          <div
+            onDragOver={(e) => {
+              if (dragItem) {
+                e.preventDefault();
+                setDropTargetKey(dropKey);
+              }
+            }}
+            onDragLeave={() => {
+              if (dropTargetKey === dropKey) setDropTargetKey(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              handleDropOnFolder(folder);
+            }}
+            className={`rounded-xl border transition-all ${
+              isDropOver ? 'ring-2 ring-[var(--accent)]' : ''
+            }`}
+            style={{
+              backgroundColor: hexWithAlpha(folderColor, group.collapsed ? 0.08 : 0.07),
+              borderColor: hexWithAlpha(folderColor, group.collapsed ? 0.2 : 0.24),
+            }}
+          >
+            <button
+              type="button"
+              draggable
+              onDragStart={(e) => {
+                hideTooltip();
+                setDragItem({ kind: 'group', id: group.id });
+                e.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragEnd={() => {
+                setDragItem(null);
+                setDropTargetKey(null);
+              }}
+              onMouseEnter={(e) => showTooltipFor(tooltipKey, tooltipPayload, e.currentTarget)}
+              onMouseLeave={hideTooltip}
+              onClick={() => {
+                hideTooltip();
+                onToggleGroupCollapsed(group.id);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                hideTooltip();
+                setMenu({ kind: 'group', group, x: e.clientX, y: e.clientY });
+              }}
+              aria-label={
+                group.collapsed
+                  ? `Dossier ${group.name} (${members.length} projets)`
+                  : `Replier le dossier ${group.name}`
+              }
+              aria-expanded={!group.collapsed}
+              className="w-full h-8 px-2 flex items-center justify-between gap-2 text-left rounded-xl hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                {group.collapsed ? (
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                )}
+                {group.emoji ? (
+                  <span className="text-xs leading-none shrink-0">{group.emoji}</span>
+                ) : (
+                  <Folder className="w-3.5 h-3.5 shrink-0" style={{ color: folderColor }} />
+                )}
+                <span className="text-xs font-semibold truncate text-[var(--text-primary)]">
+                  {group.name}
+                </span>
+              </span>
+
+              <span className="flex items-center gap-1.5 shrink-0">
+                {group.collapsed && totalDirty > 0 && (
+                  <span
+                    className="min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold flex items-center justify-center text-white"
+                    style={{ backgroundColor: 'var(--accent-strong)' }}
+                  >
+                    {totalDirty > 99 ? '99+' : totalDirty}
+                  </span>
+                )}
+                {group.collapsed && hasDrift && (
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: 'var(--status-warning)' }}
+                  />
+                )}
+                <span className="text-[10px] font-mono text-[var(--text-muted)]">
+                  {members.length}
+                </span>
+              </span>
+            </button>
+
+            {!group.collapsed && (
+              <div className="px-1.5 pb-1.5 pt-0.5 flex flex-col gap-0.5">
+                {members.map((m) => renderProjectItem(m, true))}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // Compact Discord-style Folder Tile
     if (group.collapsed) {
       return (
         <RailSlot key={group.id} active={hasActiveChild}>
@@ -446,6 +843,7 @@ export function NookiRail({
             type="button"
             draggable
             onDragStart={(e) => {
+              hideTooltip();
               setDragItem({ kind: 'group', id: group.id });
               e.dataTransfer.effectAllowed = 'move';
             }}
@@ -466,14 +864,22 @@ export function NookiRail({
               e.preventDefault();
               handleDropOnFolder(folder);
             }}
-            onClick={() => onToggleGroupCollapsed(group.id)}
+            onMouseEnter={(e) => showTooltipFor(tooltipKey, tooltipPayload, e.currentTarget)}
+            onMouseLeave={hideTooltip}
+            onFocus={(e) => showTooltipFor(tooltipKey, tooltipPayload, e.currentTarget, 0)}
+            onBlur={hideTooltip}
+            onClick={() => {
+              hideTooltip();
+              onToggleGroupCollapsed(group.id);
+            }}
             onContextMenu={(e) => {
               e.preventDefault();
+              hideTooltip();
               setMenu({ kind: 'group', group, x: e.clientX, y: e.clientY });
             }}
             aria-label={`Dossier ${group.name} (${members.length} projets)`}
             aria-expanded="false"
-            title={`${group.name} (${members.length} projet${members.length > 1 ? 's' : ''}) — cliquer pour déplier`}
+            aria-describedby={tooltip?.key === tooltipKey ? tooltipId : undefined}
             className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
               isDropOver ? 'ring-2 ring-[var(--accent)] scale-105' : 'hover:brightness-105'
             }`}
@@ -485,7 +891,6 @@ export function NookiRail({
             {group.emoji ? (
               <span className="text-base leading-none pointer-events-none">{group.emoji}</span>
             ) : (
-              /* Discord-style 2x2 mini mosaic of its member projects */
               <div className="grid grid-cols-2 gap-[3px] p-1.5 w-full h-full pointer-events-none">
                 {members.slice(0, 4).map((m) => {
                   const mColor = m.color || folderColor;
@@ -511,7 +916,6 @@ export function NookiRail({
               </div>
             )}
 
-            {/* Aggregated dirty badge */}
             {totalDirty > 0 && !hasBusyChild && (
               <span
                 className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold flex items-center justify-center text-white ring-2"
@@ -546,7 +950,7 @@ export function NookiRail({
       );
     }
 
-    /* Expanded Discord-style soft vertical capsule, mathematically centered */
+    // Expanded Compact Capsule
     return (
       <div key={group.id} className="relative w-full flex flex-col items-center shrink-0">
         {hasActiveChild && (
@@ -582,6 +986,7 @@ export function NookiRail({
             type="button"
             draggable
             onDragStart={(e) => {
+              hideTooltip();
               setDragItem({ kind: 'group', id: group.id });
               e.dataTransfer.effectAllowed = 'move';
             }}
@@ -589,14 +994,19 @@ export function NookiRail({
               setDragItem(null);
               setDropTargetKey(null);
             }}
-            onClick={() => onToggleGroupCollapsed(group.id)}
+            onMouseEnter={(e) => showTooltipFor(tooltipKey, tooltipPayload, e.currentTarget)}
+            onMouseLeave={hideTooltip}
+            onClick={() => {
+              hideTooltip();
+              onToggleGroupCollapsed(group.id);
+            }}
             onContextMenu={(e) => {
               e.preventDefault();
+              hideTooltip();
               setMenu({ kind: 'group', group, x: e.clientX, y: e.clientY });
             }}
             aria-label={`Replier le dossier ${group.name}`}
             aria-expanded="true"
-            title={`${group.name} (${members.length}) — cliquer pour replier`}
             className="w-9 h-7 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
             style={{ color: folderColor }}
           >
@@ -607,7 +1017,7 @@ export function NookiRail({
             )}
           </button>
 
-          {members.map((m) => renderProjectTile(m, true))}
+          {members.map((m) => renderProjectItem(m, true))}
         </div>
       </div>
     );
@@ -616,104 +1026,272 @@ export function NookiRail({
   return (
     <aside
       aria-label="Nooki Navigation Rail"
-      className="w-[72px] shrink-0 h-full flex flex-col items-center py-3 border-r select-none overflow-hidden"
+      className={`relative shrink-0 h-full flex flex-col py-3 border-r select-none overflow-hidden ${
+        isResizing ? '' : 'transition-[width] duration-150 ease-out'
+      }`}
       style={{
+        width: `${effectiveWidth}px`,
         backgroundColor: 'var(--bg-rail)',
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Top Nooki Brand — Universal Command Palette (⌘K) */}
-      <div className="w-full flex flex-col items-center pb-3 shrink-0">
-        <button
-          type="button"
-          onClick={onOpenPalette}
-          title="Nooki — Recherche globale & Commandes (⌘K)"
-          aria-label="Recherche universelle (⌘K)"
-          className="w-10 h-10 rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15 transition-opacity hover:opacity-90 cursor-pointer"
-        >
-          <img src="/nooki.png" alt="Nooki" className="w-full h-full block object-cover" />
-        </button>
-      </div>
+      {/* Top Nooki Brand Bar */}
+      {isExpanded ? (
+        <div className="w-full px-3 pb-3 flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenPalette}
+            aria-label="Recherche universelle (⌘K)"
+            className="flex-1 min-w-0 flex items-center gap-2.5 p-1 -ml-1 rounded-xl hover:bg-[var(--bg-hover)] transition-colors cursor-pointer text-left"
+          >
+            <img
+              src="/nooki.png"
+              alt="Nooki"
+              className="w-8 h-8 rounded-lg block object-cover shrink-0 shadow-xs ring-1 ring-black/10 dark:ring-white/15"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-[13.5px] font-bold tracking-tight leading-none">Nooki</div>
+              <div className="text-[10px] text-[var(--text-muted)] mt-0.5 truncate">
+                Recherche · ⌘K
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleRailExpanded}
+            aria-label="Réduire la barre latérale"
+            title="Réduire la barre latérale (⌘\)"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+          >
+            <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      ) : (
+        <div className="w-full flex flex-col items-center gap-2 pb-2.5 shrink-0">
+          <button
+            type="button"
+            onMouseEnter={(e) =>
+              showTooltipFor(
+                'brand',
+                { kind: 'simple', title: 'Nooki — Recherche & Commandes', shortcut: '⌘K' },
+                e.currentTarget
+              )
+            }
+            onMouseLeave={hideTooltip}
+            onClick={() => {
+              hideTooltip();
+              onOpenPalette();
+            }}
+            aria-label="Recherche universelle (⌘K)"
+            className="w-10 h-10 rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15 transition-opacity hover:opacity-90 cursor-pointer"
+          >
+            <img src="/nooki.png" alt="Nooki" className="w-full h-full block object-cover" />
+          </button>
+
+          <button
+            type="button"
+            onMouseEnter={(e) =>
+              showTooltipFor(
+                'expand-rail',
+                { kind: 'simple', title: 'Agrandir la barre latérale', shortcut: '⌘\\' },
+                e.currentTarget
+              )
+            }
+            onMouseLeave={hideTooltip}
+            onClick={toggleRailExpanded}
+            aria-label="Agrandir la barre latérale"
+            className="w-10 h-7 rounded-lg border flex items-center justify-center bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors cursor-pointer shadow-2xs"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* Scrollable Zones 1 & 2 */}
-      <div className="flex-1 w-full overflow-y-auto rail-scroll flex flex-col items-center gap-3 pb-3">
+      <div
+        className={`flex-1 w-full overflow-y-auto flex flex-col gap-3 pb-3 ${
+          isExpanded ? 'scroller' : 'rail-scroll items-center'
+        }`}
+      >
         {/* ZONE 1: Mind & Sanctuary */}
         {showMindZone && (
-          <div className="w-full flex flex-col items-center gap-2">
-            <div className="w-7 h-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
+          <div className={`w-full flex flex-col ${isExpanded ? 'gap-1' : 'items-center gap-2'}`}>
+            {isExpanded ? (
+              <div className="px-3.5 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Esprit
+              </div>
+            ) : (
+              <div className="w-7 h-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
+            )}
 
             {modules.sanctuary && (
-              <RailSlot active={activeTarget.kind === 'sanctuary'}>
-                <button
-                  type="button"
-                  onClick={() => onSelectTarget({ kind: 'sanctuary' })}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    onOpenSanctuaryWindow();
-                  }}
-                  title={
-                    openDumpCount > 0
-                      ? `Sas de décharge mentale (${openDumpCount} à trier · clic droit : fenêtre Zen)`
-                      : 'Sas de décharge mentale (clic droit : fenêtre Zen)'
-                  }
-                  aria-label="Sas de décharge mentale"
-                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                    activeTarget.kind === 'sanctuary'
-                      ? 'shadow-sm text-white'
-                      : 'text-[var(--accent)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border'
-                  }`}
-                  style={{
-                    background:
-                      activeTarget.kind === 'sanctuary' ? 'var(--brand-gradient)' : undefined,
-                    borderColor:
-                      activeTarget.kind === 'sanctuary' ? 'transparent' : 'var(--border-subtle)',
-                  }}
-                >
-                  <Sparkles className="w-[18px] h-[18px]" aria-hidden="true" />
-                  {openDumpCount > 0 && (
-                    <span
-                      className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold flex items-center justify-center text-white ring-2"
-                      style={{
-                        backgroundColor: 'var(--accent-rose)',
-                        ['--tw-ring-color' as string]: 'var(--bg-rail)',
-                      }}
-                    >
-                      {openDumpCount > 9 ? '9+' : openDumpCount}
+              <RailSlot active={activeTarget.kind === 'sanctuary'} expanded={isExpanded}>
+                {isExpanded ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTarget({ kind: 'sanctuary' })}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      onOpenSanctuaryWindow();
+                    }}
+                    aria-label="Sas de décharge mentale"
+                    className={`w-full h-9 px-2.5 rounded-xl flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                      activeTarget.kind === 'sanctuary'
+                        ? 'text-white font-semibold shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                    style={{
+                      background:
+                        activeTarget.kind === 'sanctuary' ? 'var(--brand-gradient)' : undefined,
+                    }}
+                  >
+                    <span className="inline-flex items-center gap-2.5 min-w-0">
+                      <Sparkles
+                        className={`w-4 h-4 shrink-0 ${
+                          activeTarget.kind === 'sanctuary' ? 'text-white' : 'text-[var(--accent)]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">Sas de décharge</span>
                     </span>
-                  )}
-                </button>
+                    {openDumpCount > 0 && (
+                      <span
+                        className="min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] font-bold flex items-center justify-center text-white shrink-0"
+                        style={{
+                          backgroundColor:
+                            activeTarget.kind === 'sanctuary'
+                              ? 'rgba(255,255,255,0.25)'
+                              : 'var(--accent-rose)',
+                        }}
+                      >
+                        {openDumpCount}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onMouseEnter={(e) =>
+                      showTooltipFor(
+                        'sanctuary',
+                        {
+                          kind: 'simple',
+                          title: 'Sas de décharge mentale',
+                          subtitle:
+                            openDumpCount > 0
+                              ? `${openDumpCount} à trier · Clic droit : fenêtre Zen`
+                              : 'Clic droit : fenêtre Zen détachée',
+                        },
+                        e.currentTarget
+                      )
+                    }
+                    onMouseLeave={hideTooltip}
+                    onClick={() => {
+                      hideTooltip();
+                      onSelectTarget({ kind: 'sanctuary' });
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      hideTooltip();
+                      onOpenSanctuaryWindow();
+                    }}
+                    aria-label="Sas de décharge mentale"
+                    className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                      activeTarget.kind === 'sanctuary'
+                        ? 'shadow-sm text-white'
+                        : 'text-[var(--accent)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border'
+                    }`}
+                    style={{
+                      background:
+                        activeTarget.kind === 'sanctuary' ? 'var(--brand-gradient)' : undefined,
+                      borderColor:
+                        activeTarget.kind === 'sanctuary' ? 'transparent' : 'var(--border-subtle)',
+                    }}
+                  >
+                    <Sparkles className="w-[18px] h-[18px]" aria-hidden="true" />
+                    {openDumpCount > 0 && (
+                      <span
+                        className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold flex items-center justify-center text-white ring-2"
+                        style={{
+                          backgroundColor: 'var(--accent-rose)',
+                          ['--tw-ring-color' as string]: 'var(--bg-rail)',
+                        }}
+                      >
+                        {openDumpCount > 9 ? '9+' : openDumpCount}
+                      </span>
+                    )}
+                  </button>
+                )}
               </RailSlot>
             )}
 
             {modules.tasks && (
-              <RailSlot active={activeTarget.kind === 'tasks'}>
-                <button
-                  type="button"
-                  onClick={() => onSelectTarget({ kind: 'tasks' })}
-                  title={
-                    openTasksCount > 0
-                      ? `Toutes mes tâches (${openTasksCount} ouvertes)`
-                      : 'Toutes mes tâches'
-                  }
-                  aria-label="Toutes mes tâches"
-                  className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                    activeTarget.kind === 'tasks'
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <CheckSquare className="w-[18px] h-[18px]" aria-hidden="true" />
-                  {openTasksCount > 0 && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2"
-                      style={{
-                        backgroundColor: 'var(--accent)',
-                        ['--tw-ring-color' as string]: 'var(--bg-rail)',
-                      }}
-                    />
-                  )}
-                </button>
+              <RailSlot active={activeTarget.kind === 'tasks'} expanded={isExpanded}>
+                {isExpanded ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTarget({ kind: 'tasks' })}
+                    aria-label="Toutes mes tâches"
+                    className={`w-full h-9 px-2.5 rounded-xl flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                      activeTarget.kind === 'tasks'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5 min-w-0">
+                      <CheckSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">Toutes mes tâches</span>
+                    </span>
+                    {openTasksCount > 0 && (
+                      <span className="text-[10.5px] font-mono text-[var(--text-muted)] shrink-0">
+                        {openTasksCount}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onMouseEnter={(e) =>
+                      showTooltipFor(
+                        'tasks',
+                        {
+                          kind: 'simple',
+                          title: 'Toutes mes tâches',
+                          subtitle:
+                            openTasksCount > 0
+                              ? `${openTasksCount} ouverte${openTasksCount > 1 ? 's' : ''}`
+                              : 'Aucune tâche ouverte',
+                        },
+                        e.currentTarget
+                      )
+                    }
+                    onMouseLeave={hideTooltip}
+                    onClick={() => {
+                      hideTooltip();
+                      onSelectTarget({ kind: 'tasks' });
+                    }}
+                    aria-label="Toutes mes tâches"
+                    className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                      activeTarget.kind === 'tasks'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <CheckSquare className="w-[18px] h-[18px]" aria-hidden="true" />
+                    {openTasksCount > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2"
+                        style={{
+                          backgroundColor: 'var(--accent)',
+                          ['--tw-ring-color' as string]: 'var(--bg-rail)',
+                        }}
+                      />
+                    )}
+                  </button>
+                )}
               </RailSlot>
             )}
 
@@ -722,171 +1300,418 @@ export function NookiRail({
                 {grimoires.map((g) => {
                   const active = isSpaceActive(g.id);
                   return (
-                    <RailSlot key={g.id} active={active}>
-                      <button
-                        type="button"
-                        onClick={() => onSelectTarget({ kind: 'space', spaceId: g.id })}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          setMenu({ kind: 'space', space: g, x: e.clientX, y: e.clientY });
-                        }}
-                        title={`${g.name} (Grimoire)`}
-                        aria-label={g.name}
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center text-base transition-colors cursor-pointer border ${
-                          active
-                            ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
-                            : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]'
-                        }`}
-                        style={{
-                          borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                        }}
-                      >
-                        <span>{g.emoji || '📓'}</span>
-                      </button>
+                    <RailSlot key={g.id} active={active} expanded={isExpanded}>
+                      {isExpanded ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectTarget({ kind: 'space', spaceId: g.id })}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            setMenu({ kind: 'space', space: g, x: e.clientX, y: e.clientY });
+                          }}
+                          aria-label={g.name}
+                          className={`w-full h-9 px-2.5 rounded-xl flex items-center gap-2.5 text-xs transition-colors cursor-pointer text-left ${
+                            active
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <span className="text-sm leading-none shrink-0">{g.emoji || '📓'}</span>
+                          <span className="truncate">{g.name}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onMouseEnter={(e) =>
+                            showTooltipFor(
+                              `grim:${g.id}`,
+                              { kind: 'simple', title: g.name, subtitle: 'Grimoire Markdown' },
+                              e.currentTarget
+                            )
+                          }
+                          onMouseLeave={hideTooltip}
+                          onClick={() => {
+                            hideTooltip();
+                            onSelectTarget({ kind: 'space', spaceId: g.id });
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            hideTooltip();
+                            setMenu({ kind: 'space', space: g, x: e.clientX, y: e.clientY });
+                          }}
+                          aria-label={g.name}
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center text-base transition-colors cursor-pointer border ${
+                            active
+                              ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
+                              : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]'
+                          }`}
+                          style={{
+                            borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                          }}
+                        >
+                          <span>{g.emoji || '📓'}</span>
+                        </button>
+                      )}
                     </RailSlot>
                   );
                 })}
-                <RailSlot>
-                  <button
-                    type="button"
-                    onClick={onAddGrimoire}
-                    title="Nouveau / Ouvrir un Grimoire"
-                    aria-label="Ajouter un Grimoire"
-                    className="w-10 h-10 rounded-xl flex items-center justify-center border border-dashed text-[var(--text-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <BookPlus className="w-[17px] h-[17px]" aria-hidden="true" />
-                  </button>
+                <RailSlot expanded={isExpanded}>
+                  {isExpanded ? (
+                    <button
+                      type="button"
+                      onClick={onAddGrimoire}
+                      aria-label="Ajouter un Grimoire"
+                      className="w-full h-8 px-2.5 rounded-xl flex items-center gap-2 text-xs text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                    >
+                      <BookPlus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">Nouveau Grimoire</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onMouseEnter={(e) =>
+                        showTooltipFor(
+                          'add-grimoire',
+                          { kind: 'simple', title: 'Ajouter / Ouvrir un Grimoire' },
+                          e.currentTarget
+                        )
+                      }
+                      onMouseLeave={hideTooltip}
+                      onClick={() => {
+                        hideTooltip();
+                        onAddGrimoire();
+                      }}
+                      aria-label="Ajouter un Grimoire"
+                      className="w-10 h-10 rounded-xl flex items-center justify-center border border-dashed text-[var(--text-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <BookPlus className="w-[17px] h-[17px]" aria-hidden="true" />
+                    </button>
+                  )}
                 </RailSlot>
               </>
             )}
           </div>
         )}
 
-        {/* ZONE 2: Code Projects — Mes Projets (⌘P) + Quick Sort + Pinned + Discord Folders */}
+        {/* ZONE 2: Code Projects */}
         {showProjectsZone && (
-          <div className="w-full flex flex-col items-center gap-2">
-            <div className="w-7 h-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
+          <div className={`w-full flex flex-col ${isExpanded ? 'gap-1.5' : 'items-center gap-2'}`}>
+            {isExpanded ? (
+              <div className="px-3.5 pt-2 flex items-center justify-between gap-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Projets ({projects.length})
+                </span>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={onOpenProjectsModal}
+                    title="Mes Projets (⌘P)"
+                    aria-label="Mes Projets (⌘P)"
+                    className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    ref={sortTriggerRef}
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={sortPopoverOpen}
+                    onClick={() => {
+                      const rect = sortTriggerRef.current?.getBoundingClientRect();
+                      if (rect) setSortPopoverTop(Math.min(rect.top, window.innerHeight - 280));
+                      setSortPopoverOpen((v) => !v);
+                    }}
+                    title={`Tri : ${SORT_MODE_LABELS[projectSortMode]}`}
+                    aria-label="Trier et grouper les projets"
+                    className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer ${
+                      sortPopoverOpen
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onAddProject}
+                    title="Ajouter un projet"
+                    aria-label="Ajouter un projet"
+                    className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="w-7 h-px" style={{ backgroundColor: 'var(--border-subtle)' }} />
 
-            {/* Top quick-access controls: Mes Projets modal (⊞) + compact sort/group trigger */}
-            <RailSlot>
-              <button
-                type="button"
-                onClick={onOpenProjectsModal}
-                title={`Mes Projets (${projects.length}) — ouvrir la bibliothèque & groupes (⌘P)`}
-                aria-label="Mes Projets (⌘P)"
-                className="w-10 h-10 rounded-xl flex items-center justify-center border bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <LayoutGrid className="w-[17px] h-[17px]" aria-hidden="true" />
-              </button>
-            </RailSlot>
+                <RailSlot>
+                  <button
+                    type="button"
+                    onMouseEnter={(e) =>
+                      showTooltipFor(
+                        'projects-modal',
+                        {
+                          kind: 'simple',
+                          title: `Mes Projets (${projects.length})`,
+                          subtitle: 'Bibliothèque, filtres & groupes',
+                          shortcut: '⌘P',
+                        },
+                        e.currentTarget
+                      )
+                    }
+                    onMouseLeave={hideTooltip}
+                    onClick={() => {
+                      hideTooltip();
+                      onOpenProjectsModal();
+                    }}
+                    aria-label="Mes Projets (⌘P)"
+                    className="w-10 h-10 rounded-xl flex items-center justify-center border bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors cursor-pointer"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <LayoutGrid className="w-[17px] h-[17px]" aria-hidden="true" />
+                  </button>
+                </RailSlot>
 
-            <RailSlot>
-              <button
-                ref={sortTriggerRef}
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={sortPopoverOpen}
-                onClick={() => {
-                  const rect = sortTriggerRef.current?.getBoundingClientRect();
-                  if (rect) setSortPopoverTop(Math.min(rect.top, window.innerHeight - 280));
-                  setSortPopoverOpen((v) => !v);
-                }}
-                title={`Tri : ${SORT_MODE_LABELS[projectSortMode]} · ${projectRailGrouped ? 'Groupé' : 'À plat'}`}
-                aria-label="Trier et grouper les projets"
-                className={`w-10 h-7 rounded-lg flex items-center justify-center gap-1 text-[10px] transition-colors cursor-pointer ${
-                  sortPopoverOpen
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </RailSlot>
+                <RailSlot>
+                  <button
+                    ref={sortTriggerRef}
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={sortPopoverOpen}
+                    onMouseEnter={(e) =>
+                      showTooltipFor(
+                        'sort-btn',
+                        {
+                          kind: 'simple',
+                          title: 'Trier & grouper',
+                          subtitle: `${SORT_MODE_LABELS[projectSortMode]} · ${projectRailGrouped ? 'Groupé' : 'À plat'}`,
+                        },
+                        e.currentTarget
+                      )
+                    }
+                    onMouseLeave={hideTooltip}
+                    onClick={() => {
+                      hideTooltip();
+                      const rect = sortTriggerRef.current?.getBoundingClientRect();
+                      if (rect) setSortPopoverTop(Math.min(rect.top, window.innerHeight - 280));
+                      setSortPopoverOpen((v) => !v);
+                    }}
+                    aria-label="Trier et grouper les projets"
+                    className={`w-10 h-7 rounded-lg flex items-center justify-center gap-1 text-[10px] transition-colors cursor-pointer ${
+                      sortPopoverOpen
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </RailSlot>
+              </>
+            )}
 
-            {/* Pinned Favorites (never duplicated inside folders) */}
+            {/* Pinned Favorites */}
             {layout.pinned.length > 0 && (
               <>
-                <div className="w-full flex flex-col items-center gap-2">
-                  {layout.pinned.map((proj) => renderProjectTile(proj, false))}
+                <div className={`w-full flex flex-col ${isExpanded ? 'gap-0.5' : 'items-center gap-2'}`}>
+                  {layout.pinned.map((proj) => renderProjectItem(proj, false))}
                 </div>
                 {(layout.folders.length > 0 || layout.ungrouped.length > 0) && (
-                  <div className="w-5 h-px my-0.5" style={{ backgroundColor: 'var(--border-subtle)' }} />
+                  <div
+                    className={isExpanded ? 'mx-3.5 h-px my-0.5' : 'w-5 h-px my-0.5'}
+                    style={{ backgroundColor: 'var(--border-subtle)' }}
+                  />
                 )}
               </>
             )}
 
-            {/* Collapsible Discord-style Project Folders */}
+            {/* Collapsible Folders */}
             {layout.folders.map((folder) => renderFolder(folder))}
 
             {/* Ungrouped (or flat unpinned) projects */}
-            {layout.ungrouped.map((proj) => renderProjectTile(proj, false))}
+            {layout.ungrouped.map((proj) => renderProjectItem(proj, false))}
 
-            {/* Add Project Button */}
-            <RailSlot>
-              <button
-                type="button"
-                onClick={onAddProject}
-                title="Ajouter, scanner, initialiser ou cloner un projet Git"
-                aria-label="Ajouter un projet"
-                className="w-10 h-10 rounded-xl flex items-center justify-center border border-dashed text-[var(--text-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <FolderPlus className="w-[17px] h-[17px]" aria-hidden="true" />
-              </button>
-            </RailSlot>
+            {/* Add Project Button (Compact mode) */}
+            {!isExpanded && (
+              <RailSlot>
+                <button
+                  type="button"
+                  onMouseEnter={(e) =>
+                    showTooltipFor(
+                      'add-project',
+                      { kind: 'simple', title: 'Ajouter un projet Git' },
+                      e.currentTarget
+                    )
+                  }
+                  onMouseLeave={hideTooltip}
+                  onClick={() => {
+                    hideTooltip();
+                    onAddProject();
+                  }}
+                  aria-label="Ajouter un projet"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center border border-dashed text-[var(--text-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <FolderPlus className="w-[17px] h-[17px]" aria-hidden="true" />
+                </button>
+              </RailSlot>
+            )}
           </div>
         )}
       </div>
 
       {/* ZONE 3: Forge & System */}
       <div
-        className="w-full flex flex-col items-center gap-1.5 pt-2.5 border-t shrink-0"
+        className={`w-full flex flex-col pt-2.5 border-t shrink-0 ${
+          isExpanded ? 'gap-1' : 'items-center gap-1.5'
+        }`}
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         {modules.forge && (
-          <RailSlot active={activeTarget.kind === 'forge'}>
-            <button
-              type="button"
-              onClick={() => onSelectTarget({ kind: 'forge' })}
-              title="Forge (GitNook & GitHub)"
-              aria-label="Forge GitNook et GitHub"
-              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                activeTarget.kind === 'forge'
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <Globe className="w-[18px] h-[18px]" aria-hidden="true" />
-            </button>
+          <RailSlot active={activeTarget.kind === 'forge'} expanded={isExpanded}>
+            {isExpanded ? (
+              <button
+                type="button"
+                onClick={() => onSelectTarget({ kind: 'forge' })}
+                aria-label="Forge GitNook et GitHub"
+                className={`w-full h-9 px-2.5 rounded-xl flex items-center gap-2.5 text-xs transition-colors cursor-pointer ${
+                  activeTarget.kind === 'forge'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Globe className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Forge (GitNook & GitHub)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onMouseEnter={(e) =>
+                  showTooltipFor(
+                    'forge',
+                    { kind: 'simple', title: 'Forge', subtitle: 'GitNook Server & GitHub' },
+                    e.currentTarget
+                  )
+                }
+                onMouseLeave={hideTooltip}
+                onClick={() => {
+                  hideTooltip();
+                  onSelectTarget({ kind: 'forge' });
+                }}
+                aria-label="Forge GitNook et GitHub"
+                className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                  activeTarget.kind === 'forge'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Globe className="w-[18px] h-[18px]" aria-hidden="true" />
+              </button>
+            )}
           </RailSlot>
         )}
 
-        <RailSlot>
-          <button
-            type="button"
-            onClick={onCycleTheme}
-            title={`Thème : ${theme}`}
-            aria-label="Changer de thème"
-            className="w-10 h-10 rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-          >
-            <ThemeIcon className="w-[18px] h-[18px]" aria-hidden="true" />
-          </button>
+        <RailSlot expanded={isExpanded}>
+          {isExpanded ? (
+            <button
+              type="button"
+              onClick={onCycleTheme}
+              aria-label="Changer de thème"
+              className="w-full h-9 px-2.5 rounded-xl flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <ThemeIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Thème</span>
+              </span>
+              <span className="text-[10.5px] text-[var(--text-muted)]">{themeLabel}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onMouseEnter={(e) =>
+                showTooltipFor(
+                  'theme',
+                  { kind: 'simple', title: `Thème : ${themeLabel}` },
+                  e.currentTarget
+                )
+              }
+              onMouseLeave={hideTooltip}
+              onClick={() => {
+                hideTooltip();
+                onCycleTheme();
+              }}
+              aria-label="Changer de thème"
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <ThemeIcon className="w-[18px] h-[18px]" aria-hidden="true" />
+            </button>
+          )}
         </RailSlot>
 
-        <RailSlot>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title="Paramètres & Modules"
-            aria-label="Paramètres"
-            className="w-10 h-10 rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-          >
-            <Settings className="w-[18px] h-[18px]" aria-hidden="true" />
-          </button>
+        <RailSlot expanded={isExpanded}>
+          {isExpanded ? (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Paramètres"
+              className="w-full h-9 px-2.5 rounded-xl flex items-center gap-2.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Paramètres & Modules</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onMouseEnter={(e) =>
+                showTooltipFor(
+                  'settings',
+                  { kind: 'simple', title: 'Paramètres & Modules' },
+                  e.currentTarget
+                )
+              }
+              onMouseLeave={hideTooltip}
+              onClick={() => {
+                hideTooltip();
+                onOpenSettings();
+              }}
+              aria-label="Paramètres"
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Settings className="w-[18px] h-[18px]" aria-hidden="true" />
+            </button>
+          )}
         </RailSlot>
       </div>
+
+      {/* Smooth Drag-Resize Handle on Right Edge (double-click to toggle compact/expanded) */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Redimensionner la barre latérale"
+        title="Glisser pour redimensionner · Double-clic pour basculer (⌘\)"
+        onPointerDown={handleResizePointerDown}
+        onDoubleClick={toggleRailExpanded}
+        className={`absolute top-0 right-0 bottom-0 w-1.5 cursor-col-resize transition-colors z-20 ${
+          isResizing
+            ? 'bg-[var(--accent)] opacity-70'
+            : 'hover:bg-[var(--accent)] hover:opacity-45'
+        }`}
+      />
+
+      {/* Floating Rich Hover Tooltip */}
+      {tooltip && (
+        <RailTooltip
+          id={tooltipId}
+          data={tooltip.data}
+          anchorTop={tooltip.top}
+          anchorHeight={tooltip.height}
+          railWidth={effectiveWidth}
+          initialsMode={initialsMode}
+          repoSummaries={repoSummaries}
+        />
+      )}
 
       {/* Quick Sort & Grouping Popover anchored right beside the rail */}
       {sortPopoverOpen && (
@@ -897,12 +1722,11 @@ export function NookiRail({
           className="fixed z-50 w-60 rounded-2xl border p-2 shadow-xl text-xs flex flex-col gap-1.5"
           style={{
             top: sortPopoverTop,
-            left: 78,
+            left: effectiveWidth + 6,
             backgroundColor: 'var(--bg-surface)',
             borderColor: 'var(--border-strong)',
           }}
         >
-          {/* Grouped vs Flat Segmented Switch */}
           <div
             className="grid grid-cols-2 p-0.5 rounded-xl border"
             style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
@@ -995,7 +1819,7 @@ export function NookiRail({
         </div>
       )}
 
-      {/* Right-click context menu on space tiles or folder tiles */}
+      {/* Right-click context menus */}
       {menu && menu.kind === 'space' && (
         <div
           role="menu"
@@ -1056,7 +1880,6 @@ export function NookiRail({
             </button>
           )}
 
-          {/* Quick group assignment for Projects */}
           {menu.space.kind === 'project' && projectGroups.length > 0 && (
             <>
               <hr

@@ -683,3 +683,17 @@ pub fn reorder_project_groups(
     broadcast_sync(&app, "nooki:config-updated", &cfg);
     Ok(cfg)
 }
+
+#[tauri::command]
+pub fn set_rail_width(app: AppHandle, width: u32) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.rail_width = if width <= 120 {
+        72
+    } else {
+        width.clamp(180, 360)
+    };
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
