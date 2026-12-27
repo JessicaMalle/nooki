@@ -15,7 +15,7 @@
   <title>Nooki — Git, Docs, Notes & Tâches dans un seul cocon local</title>
   <meta
     name="description"
-    content="Arrête de jongler entre 5 outils pour tes projets. Nooki réunit Git, documentation, grimoire de notes, tâches et serveur MCP local dans une app macOS native, gratuite et respectueuse de ta vie privée."
+    content="Arrête de jongler entre 5 outils pour tes projets. Nooki réunit Git, documentation, grimoire de notes, tâches et serveur MCP local dans une app native pour macOS, Windows et Linux."
   >
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -114,7 +114,7 @@
         <div class="hero-copy">
           <p class="eyebrow">
             <span class="eyebrow-dot" aria-hidden="true"></span>
-            <span data-i18n="heroEyebrow">macOS · Local-first · Open-source</span>
+            <span data-i18n="heroEyebrow">macOS · Windows · Linux · Open-source</span>
           </p>
 
           <h1 id="main-content" tabindex="-1">
@@ -138,7 +138,7 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span id="download-cta-text" data-i18n="ctaDownload">Télécharger pour macOS</span>
+              <span id="download-cta-text">Télécharger pour macOS</span>
             </a>
 
             <a class="btn btn-secondary" href="#playground">
@@ -150,8 +150,16 @@
           </div>
 
           <p class="hero-meta" id="release-meta" data-i18n="releaseMetaDefault">
-            Gratuit · Open-source · macOS
+            Gratuit · Open-source · Local-first
           </p>
+
+          <div class="platform-links" aria-label="Téléchargements par plateforme" data-i18n-aria="platformLinksAria">
+            <a id="dl-macos" href="https://github.com/JessicaMalle/nooki/releases/latest">macOS (.dmg)</a>
+            <span aria-hidden="true">·</span>
+            <a id="dl-windows" href="https://github.com/JessicaMalle/nooki/releases/latest">Windows (.exe)</a>
+            <span aria-hidden="true">·</span>
+            <a id="dl-linux" href="https://github.com/JessicaMalle/nooki/releases/latest">Linux (.AppImage)</a>
+          </div>
         </div>
 
         <!-- Clean Editorial Mascot Stage -->
@@ -626,7 +634,7 @@
             <summary data-i18n="faq1Q">Est-ce que Nooki est vraiment gratuit et sans compte ?</summary>
             <div class="faq-answer">
               <p data-i18n="faq1A">
-                Oui. Nooki est gratuit, open-source et fonctionne entièrement en local sur ton Mac. Tu n'as aucun compte à créer et aucune télémétrie n'est envoyée.
+                Oui. Nooki est gratuit, open-source et fonctionne entièrement en local sur ton ordinateur. Tu n'as aucun compte à créer et aucune télémétrie n'est envoyée.
               </p>
             </div>
           </details>
@@ -635,7 +643,7 @@
             <summary data-i18n="faq2Q">Sur quels systèmes fonctionne Nooki ?</summary>
             <div class="faq-answer">
               <p data-i18n="faq2A">
-                Nooki est actuellement disponible sur macOS (Apple Silicon) avec les mises à jour automatiques intégrées directement dans l'application.
+                Nooki est disponible sur macOS (Apple Silicon), Windows (x64) et Linux (AppImage, .deb et .rpm), avec les mises à jour automatiques intégrées directement dans l'application.
               </p>
             </div>
           </details>
@@ -669,7 +677,7 @@
           <img src="assets/nooki.png" alt="" width="76" height="76" class="final-cta-mascot">
           <h2 data-i18n="finalTitle">Prêt à retrouver le calme dans tes projets ?</h2>
           <p data-i18n="finalDesc">
-            Installe Nooki en 10 secondes sur ton Mac et réunis enfin ton Git, ta doc et ton Grimoire.
+            Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin ton Git, ta doc et ton Grimoire.
           </p>
           <div class="final-cta-actions">
             <a
@@ -682,7 +690,7 @@
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
               </svg>
-              <span id="download-cta-footer-text" data-i18n="ctaDownload">Télécharger pour macOS</span>
+              <span id="download-cta-footer-text">Télécharger pour macOS</span>
             </a>
             <a
               class="btn btn-secondary"

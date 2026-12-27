@@ -30,12 +30,40 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
-  release-macos:
-    name: Build & Publish Nooki (macOS Apple Silicon)
+  build-release:
+    name: Build Nooki (${{ matrix.label }})
     needs: quality-gate
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Apple Silicon
+            platform: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --config src-tauri/tauri.release.conf.json
+          - label: Windows x64
+            platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: --target x86_64-pc-windows-msvc --config src-tauri/tauri.release.conf.json
+          - label: Linux x64
+            platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            args: --target x86_64-unknown-linux-gnu --config src-tauri/tauri.release.conf.json
+
+    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Linux Tauri dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev
 
       - uses: actions/setup-node@v4
         with:
@@ -44,14 +72,18 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: ${{ matrix.target }}
 
       - uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
 
       - name: Install frontend dependencies
         run: npm ci
 
       - name: Configure Apple signing fallback (ad-hoc if no Developer ID configured)
+        if: matrix.platform == 'macos-latest'
+        shell: bash
         run: |
           if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
             echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
@@ -59,13 +91,14 @@ jobs:
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
 
-      - name: Build signed Tauri app, updater bundle & GitHub Release
+      - name: Build signed Tauri app & upload release assets
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Optional Apple Developer ID & Notarization secrets (enable seamless Gatekeeper bypass when set)
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          # Optional Apple Developer ID & Notarization secrets
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -79,7 +112,30 @@ jobs:
             ## Nooki v__VERSION__
 
             - **Mise à jour automatique** : déjà sur Nooki ? L'app te propose la mise à jour directement au lancement (ou via *Paramètres → Général → Vérifier maintenant*).
-            - **Première installation macOS (Apple Silicon)** : télécharge le `.dmg` ci-dessous et glisse **Nooki.app** dans `/Applications`.
-          releaseDraft: false
+            - **macOS (Apple Silicon)** : télécharge le `.dmg` et glisse **Nooki.app** dans `/Applications`.
+            - **Windows (x64)** : télécharge l'installeur `.exe` (NSIS) ou `.msi`.
+            - **Linux (x64)** : télécharge l'`.AppImage` (universel) ou le paquet `.deb` / `.rpm`.
+          releaseDraft: true
           prerelease: false
-          args: --target aarch64-apple-darwin --config src-tauri/tauri.release.conf.json
+          args: ${{ matrix.args }}
+
+  publish-release:
+    name: Publish Multi-Platform Release
+    needs: build-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish draft GitHub release once all platforms are uploaded
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .id" | head -n 1)
+          if [ -n "$RELEASE_ID" ]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -F draft=false
+            echo "Published release ${TAG} (id=${RELEASE_ID})"
+          else
+            echo "Release ${TAG} is already published or not found as draft."
+          fi

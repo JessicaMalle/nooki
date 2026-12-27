@@ -21,22 +21,23 @@
       langToggleText: "EN",
       themeToDark: "Passer en mode sombre",
       themeToLight: "Passer en mode clair",
-      heroEyebrow: "macOS · Local-first · Open-source",
+      heroEyebrow: "macOS · Windows · Linux · Open-source",
       heroTitleStart: "Arrête de jongler entre",
       heroTitleAccent: "5 outils",
       heroTitleEnd: "pour tes projets.",
       heroLead:
         "<strong>Nooki</strong> réunit ton client Git, ta documentation, ton grimoire de notes et tes tâches dans une seule application native rapide — 100\u00a0% sur ta machine, sans compte ni abonnement.",
-      ctaDownload: "Télécharger pour macOS",
-      ctaDownloadVersion: "Télécharger Nooki {version} (macOS)",
+      ctaDownloadOs: "Télécharger pour {os}",
+      ctaDownloadOsVersion: "Télécharger Nooki {version} ({os})",
       ctaTry: "Essayer la démo interactive",
-      releaseMetaDefault: "Gratuit · Open-source · macOS",
-      releaseMetaLoaded: "Version {version} · Gratuit & open-source · macOS",
+      releaseMetaDefault: "Gratuit · Open-source · Local-first",
+      releaseMetaLoaded: "Version {version} · Gratuit & open-source · Local-first",
+      platformLinksAria: "Téléchargements par plateforme",
       mascotAlt: "Mascotte Nooki, un petit raton laveur violet stylisé",
       mascotBoopAria: "Cliquer sur Nooki pour afficher une astuce",
       mascotQuotes: [
         "Tous tes repos, docs et notes au même endroit.",
-        "Zéro compte cloud, zéro abonnement, 100 % sur ton Mac.",
+        "Zéro compte cloud, zéro abonnement, 100 % sur ta machine.",
         "Appuie sur ⌘K pour chercher partout instantanément.",
         "Renomme tes dossiers sans stress : rollback inclus."
       ],
@@ -114,10 +115,10 @@
       faqTitle: "Questions fréquentes",
       faq1Q: "Est-ce que Nooki est vraiment gratuit et sans compte ?",
       faq1A:
-        "Oui. Nooki est gratuit, open-source et fonctionne entièrement en local sur ton Mac. Tu n'as aucun compte à créer et aucune télémétrie n'est envoyée.",
+        "Oui. Nooki est gratuit, open-source et fonctionne entièrement en local sur ton ordinateur. Tu n'as aucun compte à créer et aucune télémétrie n'est envoyée.",
       faq2Q: "Sur quels systèmes fonctionne Nooki ?",
       faq2A:
-        "Nooki est actuellement disponible sur macOS (Apple Silicon) avec les mises à jour automatiques intégrées directement dans l'application.",
+        "Nooki est disponible sur macOS (Apple Silicon), Windows (x64) et Linux (AppImage, .deb et .rpm), avec les mises à jour automatiques intégrées directement dans l'application.",
       faq3Q: "Est-ce que Nooki modifie mes dépôts Git existants ?",
       faq3A:
         "Non. Nooki utilise Git normalement et stocke ses propres préférences dans <code>~/.config/nooki/</code> avec sauvegarde automatique avant chaque évolution de schéma.",
@@ -129,7 +130,7 @@
       footerReleases: "Versions",
       footerIssues: "Signaler un bug",
       finalTitle: "Prêt à retrouver le calme dans tes projets ?",
-      finalDesc: "Installe Nooki en 10 secondes sur ton Mac et réunis enfin ton Git, ta doc et ton Grimoire.",
+      finalDesc: "Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin ton Git, ta doc et ton Grimoire.",
       ctaGithub: "Voir sur GitHub",
       cmdkTitle: "Recherche rapide Nooki",
       cmdkInputLabel: "Rechercher dans Nooki",
@@ -150,17 +151,18 @@
       langToggleText: "FR",
       themeToDark: "Switch to dark theme",
       themeToLight: "Switch to light theme",
-      heroEyebrow: "macOS · Local-first · Open-source",
+      heroEyebrow: "macOS · Windows · Linux · Open-source",
       heroTitleStart: "Stop juggling",
       heroTitleAccent: "5 apps",
       heroTitleEnd: "for your projects.",
       heroLead:
         "<strong>Nooki</strong> brings your Git client, documentation, personal Grimoire notes, and tasks into one fast native app — 100% on your machine, no account and no subscription.",
-      ctaDownload: "Download for macOS",
-      ctaDownloadVersion: "Download Nooki {version} (macOS)",
+      ctaDownloadOs: "Download for {os}",
+      ctaDownloadOsVersion: "Download Nooki {version} ({os})",
       ctaTry: "Try the interactive demo",
-      releaseMetaDefault: "Free · Open-source · macOS",
-      releaseMetaLoaded: "Version {version} · Free & open-source · macOS",
+      releaseMetaDefault: "Free · Open-source · Local-first",
+      releaseMetaLoaded: "Version {version} · Free & open-source · Local-first",
+      platformLinksAria: "Downloads by platform",
       mascotAlt: "Nooki mascot, a stylized purple raccoon",
       mascotBoopAria: "Click Nooki to cycle tips",
       mascotQuotes: [
@@ -243,10 +245,10 @@
       faqTitle: "Frequently asked questions",
       faq1Q: "Is Nooki really free with no account required?",
       faq1A:
-        "Yes. Nooki is free, open-source, and runs 100% locally on your Mac. No sign-up, no subscription, and no telemetry.",
+        "Yes. Nooki is free, open-source, and runs 100% locally on your computer. No sign-up, no subscription, and no telemetry.",
       faq2Q: "Which platforms does Nooki support?",
       faq2A:
-        "Nooki currently ships for macOS (Apple Silicon) with built-in automatic updates.",
+        "Nooki ships for macOS (Apple Silicon), Windows (x64), and Linux (AppImage, .deb, and .rpm) with built-in automatic updates.",
       faq3Q: "Does Nooki alter my existing Git repositories?",
       faq3A:
         "No. Nooki uses standard Git and keeps its own preferences in <code>~/.config/nooki/</code> with automatic backups before any schema migration.",
@@ -258,7 +260,7 @@
       footerReleases: "Releases",
       footerIssues: "Report a bug",
       finalTitle: "Ready to bring calm back to your projects?",
-      finalDesc: "Install Nooki in 10 seconds on your Mac and unify your Git, docs, and Grimoire.",
+      finalDesc: "Install Nooki in 10 seconds on macOS, Windows, or Linux and unify your Git, docs, and Grimoire.",
       ctaGithub: "View on GitHub",
       cmdkTitle: "Nooki quick search",
       cmdkInputLabel: "Search in Nooki",
@@ -939,20 +941,65 @@
   const langToggle = document.getElementById("lang-toggle");
   const langLabel = document.getElementById("lang-label");
 
+  /* ---------------- OS Detection & Multi-Platform GitHub Releases ---------------- */
+  function detectPlatform() {
+    const raw = (
+      navigator.userAgentData?.platform ||
+      navigator.platform ||
+      navigator.userAgent ||
+      ""
+    ).toLowerCase();
+    if (raw.includes("win")) return "windows";
+    if (raw.includes("linux") && !raw.includes("android")) return "linux";
+    return "macos";
+  }
+
+  const OS_LABELS = {
+    macos: "macOS",
+    windows: "Windows",
+    linux: "Linux"
+  };
+
+  const detectedOs = detectPlatform();
+  const platformUrls = {
+    macos: RELEASE_FALLBACK_URL,
+    windows: RELEASE_FALLBACK_URL,
+    linux: RELEASE_FALLBACK_URL
+  };
+
   function renderReleaseCopy() {
     const dict = I18N[currentLang];
+    const osName = OS_LABELS[detectedOs];
+    const cta = document.getElementById("download-cta");
+    const footerCta = document.getElementById("download-cta-footer");
     const ctaText = document.getElementById("download-cta-text");
     const ctaFooterText = document.getElementById("download-cta-footer-text");
     const releaseMeta = document.getElementById("release-meta");
+
     const label = latestVersion
-      ? dict.ctaDownloadVersion.replace("{version}", latestVersion)
-      : dict.ctaDownload;
+      ? dict.ctaDownloadOsVersion.replace("{version}", latestVersion).replace("{os}", osName)
+      : dict.ctaDownloadOs.replace("{os}", osName);
+
     if (ctaText) ctaText.textContent = label;
     if (ctaFooterText) ctaFooterText.textContent = label;
+    if (cta) cta.href = platformUrls[detectedOs];
+    if (footerCta) footerCta.href = platformUrls[detectedOs];
+
     if (releaseMeta) {
       releaseMeta.textContent = latestVersion
         ? dict.releaseMetaLoaded.replace("{version}", latestVersion)
         : dict.releaseMetaDefault;
+    }
+
+    for (const os of ["macos", "windows", "linux"]) {
+      const link = document.getElementById(`dl-${os}`);
+      if (!link) continue;
+      link.href = platformUrls[os];
+      if (os === detectedOs) {
+        link.setAttribute("aria-current", "true");
+      } else {
+        link.removeAttribute("aria-current");
+      }
     }
   }
 
@@ -1019,19 +1066,18 @@
     if (savedLang === "en" || savedLang === "fr") {
       setLanguage(savedLang, false);
     } else {
+      renderReleaseCopy();
       renderPlayground();
       renderMcpState();
     }
   } catch {
+    renderReleaseCopy();
     renderPlayground();
     renderMcpState();
   }
 
   /* ---------------- Dynamic GitHub Latest Release CTA ---------------- */
   async function fetchLatestRelease() {
-    const cta = document.getElementById("download-cta");
-    if (!cta) return;
-
     try {
       const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
         headers: { Accept: "application/vnd.github+json" }
@@ -1041,15 +1087,26 @@
       if (!release || typeof release.tag_name !== "string") return;
 
       latestVersion = release.tag_name;
+      const fallback = release.html_url || RELEASE_FALLBACK_URL;
       const assets = Array.isArray(release.assets) ? release.assets : [];
-      const dmgAsset =
-        assets.find((a) => typeof a.name === "string" && a.name.endsWith(".dmg")) ??
-        assets.find((a) => typeof a.name === "string" && a.name.endsWith(".app.tar.gz"));
+      const findAsset = (pred) => assets.find((a) => typeof a.name === "string" && pred(a.name));
 
-      const downloadUrl = dmgAsset?.browser_download_url || release.html_url || RELEASE_FALLBACK_URL;
-      cta.href = downloadUrl;
-      const footerCta = document.getElementById("download-cta-footer");
-      if (footerCta) footerCta.href = downloadUrl;
+      const macAsset =
+        findAsset((n) => n.endsWith(".dmg")) ??
+        findAsset((n) => n.endsWith(".app.tar.gz"));
+      const winAsset =
+        findAsset((n) => n.endsWith("-setup.exe")) ??
+        findAsset((n) => n.endsWith(".msi")) ??
+        findAsset((n) => n.endsWith(".exe"));
+      const linuxAsset =
+        findAsset((n) => n.endsWith(".AppImage")) ??
+        findAsset((n) => n.endsWith(".deb")) ??
+        findAsset((n) => n.endsWith(".rpm"));
+
+      platformUrls.macos = macAsset?.browser_download_url || fallback;
+      platformUrls.windows = winAsset?.browser_download_url || fallback;
+      platformUrls.linux = linuxAsset?.browser_download_url || fallback;
+
       renderReleaseCopy();
     } catch {}
   }
