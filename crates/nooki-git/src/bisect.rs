@@ -81,17 +81,21 @@ fn read_commit_info(repo_path: &str, rev: &str) -> Option<CommitInfo> {
 
 fn parse_culprit_hash(output: &str) -> Option<String> {
     for line in output.lines() {
-        if let Some((first, _)) = line.split_once(" is the first bad commit") {
-            let trimmed = first.trim();
-            if trimmed.len() >= 7 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
-                return Some(trimmed.to_string());
-            }
-        }
-        if let Some((_, rest)) = line.split_once("# first bad commit: [") {
-            if let Some((hash, _)) = rest.split_once(']') {
-                let trimmed = hash.trim();
+        for needle in [" is the first bad commit", " is the first 'bad' commit"] {
+            if let Some((first, _)) = line.split_once(needle) {
+                let trimmed = first.trim();
                 if trimmed.len() >= 7 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
                     return Some(trimmed.to_string());
+                }
+            }
+        }
+        for needle in ["# first bad commit: [", "# first 'bad' commit: ["] {
+            if let Some((_, rest)) = line.split_once(needle) {
+                if let Some((hash, _)) = rest.split_once(']') {
+                    let trimmed = hash.trim();
+                    if trimmed.len() >= 7 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+                        return Some(trimmed.to_string());
+                    }
                 }
             }
         }
@@ -205,6 +209,26 @@ mod tests {
     use crate::ops::init_git_repo;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn parses_quoted_and_unquoted_bisect_culprit_lines() {
+        assert_eq!(
+            parse_culprit_hash("f276934e3e12de5d1fba1efea51ed560c30a4e17 is the first bad commit"),
+            Some("f276934e3e12de5d1fba1efea51ed560c30a4e17".to_string())
+        );
+        assert_eq!(
+            parse_culprit_hash(
+                "f276934e3e12de5d1fba1efea51ed560c30a4e17 is the first 'bad' commit"
+            ),
+            Some("f276934e3e12de5d1fba1efea51ed560c30a4e17".to_string())
+        );
+        assert_eq!(
+            parse_culprit_hash(
+                "# first 'bad' commit: [f276934e3e12de5d1fba1efea51ed560c30a4e17] commit #5"
+            ),
+            Some("f276934e3e12de5d1fba1efea51ed560c30a4e17".to_string())
+        );
+    }
 
     #[test]
     fn finds_exact_culprit_commit_and_resets_cleanly() {
