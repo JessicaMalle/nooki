@@ -33,6 +33,7 @@ interface WorkspaceLayoutProps {
   repos: RepoSummary[];
   activeRepoId: string;
   initialRelPath: string | null;
+  embeddedInNooki?: boolean;
   onSwitchRepo: (repoId: string) => void;
   onAddLocalRepo: () => void;
   onOpenScanModal: () => void;
@@ -88,6 +89,7 @@ export function WorkspaceLayout({
   repos,
   activeRepoId,
   initialRelPath,
+  embeddedInNooki = false,
   onSwitchRepo,
   onAddLocalRepo,
   onOpenScanModal,
@@ -601,6 +603,7 @@ export function WorkspaceLayout({
           sections={workspace?.sections ?? []}
           activeRelPath={activeRelPath}
           pageDriftMap={pageDriftMap}
+          embeddedInNooki={embeddedInNooki}
           onSelectPage={selectPage}
           onNewPage={(dir) => setNewPageDir(dir)}
           onSwitchRepo={onSwitchRepo}
@@ -617,7 +620,7 @@ export function WorkspaceLayout({
       <div className="flex-1 flex flex-col min-w-0">
         {/* Whisper-quiet top bar */}
         <header
-          className="titlebar-drag h-12 shrink-0 flex items-center justify-between px-6 border-b bg-[var(--bg-canvas)]"
+          className={`${embeddedInNooki ? 'h-11 bg-[var(--bg-surface)]' : 'titlebar-drag h-12 bg-[var(--bg-canvas)]'} shrink-0 flex items-center justify-between px-5 border-b`}
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <div className="titlebar-no-drag flex items-center gap-3 min-w-0">

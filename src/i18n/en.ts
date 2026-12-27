@@ -1,8 +1,8 @@
 import type { Translations } from './fr';
 
 export const en: Translations = {
-  appName: 'DocNook',
-  tagline: 'Understand and stay in control of your AI-generated projects.',
+  appName: 'Nooki',
+  tagline: 'Git, living docs, markdown grimoires, and calm focus in one studio.',
   common: {
     cancel: 'Cancel',
     save: 'Save',
@@ -35,9 +35,9 @@ export const en: Translations = {
       'Add a local project folder to browse its documentation, visualize architecture diagrams, and stay in control of AI-generated code.',
     pagesCount: (n: number) => `${n} page${n === 1 ? '' : 's'}`,
     docChanges: (n: number) => `${n} doc change${n === 1 ? '' : 's'}`,
-    removeFromLibrary: 'Remove from DocNook (keeps all files on disk)',
+    removeFromLibrary: 'Remove from Nooki (keeps all files on disk)',
     removeRepoConfirm: (name: string) =>
-      `Remove “${name}” from DocNook? Files will remain on disk.`,
+      `Remove “${name}” from Nooki? Files will remain on disk.`,
   },
   workspace: {
     switchProject: 'Switch project',

@@ -23,6 +23,10 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
+          if (id.includes('mermaid') || id.includes('cytoscape') || id.includes('d3-')) {
+            return 'mermaid';
+          }
+          if (id.includes('@codemirror') || id.includes('@lezer')) return 'codemirror';
           if (id.includes('highlight.js') || id.includes('lowlight')) return 'highlight';
           if (id.includes('@tiptap') || id.includes('prosemirror')) return 'editor-engine';
           if (id.includes('marked') || id.includes('dompurify')) return 'markdown';

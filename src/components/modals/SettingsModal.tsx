@@ -1,11 +1,31 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Cpu, RefreshCw } from 'lucide-react';
+import {
+  Check,
+  Cpu,
+  Database,
+  Globe,
+  Layers,
+  Loader2,
+  RefreshCw,
+  Server,
+  Shield,
+  Sliders,
+} from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { useI18n } from '@/i18n';
-import { api } from '@/lib/tauri';
-import type { AiConfig, AiProvider, AppConfig, CliAvailability, Locale, ThemeMode } from '@/types';
+import { api, pickDirectory } from '@/lib/tauri';
+import type {
+  AiProvider,
+  CliAvailability,
+  InitialsMode,
+  Locale,
+  ModulesConfig,
+  NookiConfig,
+  ThemeMode,
+  UnifiedAiConfig,
+} from '@/types';
 
-const DEFAULT_AI: AiConfig = {
+const DEFAULT_AI: UnifiedAiConfig = {
   provider: 'agy',
   model: '',
   fast_model: '',
@@ -16,21 +36,42 @@ const DEFAULT_AI: AiConfig = {
   hard_timeout_secs: 300,
   max_turns: 4,
   concurrency: 3,
+  commit_language: 'fr',
+  preview_before_commit: false,
 };
+
+type SettingsTab = 'general' | 'modules' | 'servers' | 'ai' | 'mcp';
 
 interface SettingsModalProps {
   open: boolean;
-  config: AppConfig;
+  config: NookiConfig;
   onClose: () => void;
-  onSaveConfig: (next: AppConfig) => Promise<void>;
+  onSaveConfig: (next: NookiConfig) => Promise<void>;
+  onToast?: (msg: string) => void;
 }
 
-export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsModalProps) {
+const MODULE_ITEMS: Array<{ key: keyof Omit<ModulesConfig, 'onboarding_completed' | 'active_profile'>; label: string; desc: string }> = [
+  { key: 'git', label: 'Client Git & AI Commits', desc: 'Diff visuel, historique, multi-remotes et commits intelligents' },
+  { key: 'docs', label: 'Studio Documentation', desc: 'Éditeur Notion, schémas Mermaid, AST RepoMap et santé doc' },
+  { key: 'ai_harness', label: 'Harness IA (Drift & Bootstrap)', desc: 'Synchronisation IA de la documentation et planificateur' },
+  { key: 'grimoires', label: 'Grimoires (Notes Markdown)', desc: 'Coffre local-first avec wikilinks, backlinks et 4 modes d’édition' },
+  { key: 'sanctuary', label: 'Sas de décharge mentale (Zen)', desc: 'Espace apaisant + fenêtre Zen détachable et triage IA' },
+  { key: 'tasks', label: 'Tâches Cross-Espaces', desc: 'Vue unifiée de toutes les cases - [ ] (Grimoires + Projets)' },
+  { key: 'forge', label: 'Forge (GitNook & GitHub)', desc: 'Parcourir les dépôts distants, tokens PAT, clés SSH et 2FA' },
+];
+
+export function SettingsModal({ open, config, onClose, onSaveConfig, onToast }: SettingsModalProps) {
   const { t } = useI18n();
   const baseId = useId();
-  const [draft, setDraft] = useState<AppConfig>(config);
+  const [tab, setTab] = useState<SettingsTab>('general');
+  const [draft, setDraft] = useState<NookiConfig>(config);
   const [cli, setCli] = useState<CliAvailability | null>(null);
   const [refreshingCli, setRefreshingCli] = useState(false);
+  const [testingGn, setTestingGn] = useState(false);
+  const [gnStatus, setGnStatus] = useState<string | null>(null);
+  const [testingGh, setTestingGh] = useState(false);
+  const [ghStatus, setGhStatus] = useState<string | null>(null);
+  const [reindexing, setReindexing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -45,6 +86,8 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
         ai: { ...DEFAULT_AI, ...(current.ai ?? {}) },
       });
       setError(null);
+      setGnStatus(null);
+      setGhStatus(null);
       api
         .checkAiAvailability()
         .then(setCli)
@@ -61,6 +104,55 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
       // ignore transient errors
     } finally {
       setRefreshingCli(false);
+    }
+  };
+
+  const applyProfileToDraft = (profile: 'full' | 'dev_duo' | 'sanctuary') => {
+    if (profile === 'full') {
+      setDraft((d) => ({
+        ...d,
+        modules: {
+          ...d.modules,
+          git: true,
+          docs: true,
+          ai_harness: true,
+          grimoires: true,
+          sanctuary: true,
+          tasks: true,
+          forge: true,
+          active_profile: 'full',
+        },
+      }));
+    } else if (profile === 'dev_duo') {
+      setDraft((d) => ({
+        ...d,
+        modules: {
+          ...d.modules,
+          git: true,
+          docs: true,
+          ai_harness: true,
+          grimoires: false,
+          sanctuary: false,
+          tasks: true,
+          forge: true,
+          active_profile: 'dev_duo',
+        },
+      }));
+    } else {
+      setDraft((d) => ({
+        ...d,
+        modules: {
+          ...d.modules,
+          git: false,
+          docs: false,
+          ai_harness: false,
+          grimoires: true,
+          sanctuary: true,
+          tasks: true,
+          forge: false,
+          active_profile: 'sanctuary',
+        },
+      }));
     }
   };
 
@@ -131,7 +223,7 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
     },
     {
       id: 'local_open_ai',
-      title: 'Ollama / Local',
+      title: 'Ollama / MLX Local',
       fastDefault: cli?.local_default_model ?? 'qwen2.5-coder:14b',
       reasoningDefault: cli?.local_default_model ?? 'qwen2.5-coder:14b',
       ready: true,
@@ -159,337 +251,789 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={t.settings.title} maxWidthClass="w-[620px]">
-      <div className="p-6 space-y-6 overflow-y-auto scroller">
-        {/* AI Harness Runtime */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-[var(--accent)]" />
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                {t.settings.aiSection}
-              </h2>
-            </div>
-
-            <button
-              type="button"
-              disabled={refreshingCli}
-              onClick={() => void handleRefreshModels()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] border bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer disabled:opacity-50"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <RefreshCw className={`w-3 h-3 ${refreshingCli ? 'animate-spin' : ''}`} />
-              {refreshingCli ? t.settings.aiRefreshingModels : t.settings.aiRefreshModels}
-            </button>
-          </div>
-
-          <p className="text-xs text-[var(--text-secondary)]">{t.settings.aiDesc}</p>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {providers.map((p) => {
-              const active = draft.ai.provider === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() =>
-                    setDraft({
-                      ...draft,
-                      ai: { ...draft.ai, provider: p.id },
-                    })
-                  }
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    active
-                      ? 'bg-[var(--accent-soft)]'
-                      : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)]'
-                  }`}
-                  style={{ borderColor: active ? 'var(--accent)' : 'var(--border-subtle)' }}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-semibold truncate">{p.title}</span>
-                    {!p.needsKey && !p.needsBaseUrl && (
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        title={p.ready ? t.settings.aiCliReady : t.settings.aiCliMissing}
-                        style={{
-                          backgroundColor: p.ready
-                            ? 'var(--status-success)'
-                            : 'var(--status-danger)',
-                        }}
-                      />
-                    )}
-                  </div>
-                  <div className="text-[10px] font-mono text-[var(--text-muted)] truncate mt-1">
-                    {p.fastDefault}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 2-tier Model Routing */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor={`${baseId}-fast-model`}
-                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
-              >
-                {t.settings.aiFastModelLabel}
-              </label>
-              <input
-                id={`${baseId}-fast-model`}
-                type="text"
-                placeholder={t.settings.aiModelPlaceholder(selectedProvider.fastDefault)}
-                value={draft.ai.fast_model}
-                onChange={(e) =>
-                  setDraft({ ...draft, ai: { ...draft.ai, fast_model: e.target.value } })
-                }
-                className="w-full px-3 py-2 rounded-xl border text-xs font-mono bg-[var(--bg-canvas)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor={`${baseId}-reasoning-model`}
-                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
-              >
-                {t.settings.aiReasoningModelLabel}
-              </label>
-              <input
-                id={`${baseId}-reasoning-model`}
-                type="text"
-                placeholder={t.settings.aiModelPlaceholder(selectedProvider.reasoningDefault)}
-                value={draft.ai.reasoning_model}
-                onChange={(e) =>
-                  setDraft({ ...draft, ai: { ...draft.ai, reasoning_model: e.target.value } })
-                }
-                className="w-full px-3 py-2 rounded-xl border text-xs font-mono bg-[var(--bg-canvas)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              />
-            </div>
-          </div>
-
-          {selectedProvider.needsKey && (
-            <div>
-              <label
-                htmlFor={`${baseId}-api-key`}
-                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
-              >
-                {t.settings.aiApiKeyLabel} ({selectedProvider.title})
-              </label>
-              <input
-                id={`${baseId}-api-key`}
-                type="password"
-                placeholder="sk-... / AIza..."
-                value={draft.ai.api_key}
-                onChange={(e) =>
-                  setDraft({ ...draft, ai: { ...draft.ai, api_key: e.target.value } })
-                }
-                className="w-full px-3 py-2 rounded-xl border text-xs font-mono bg-[var(--bg-canvas)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              />
-            </div>
-          )}
-
-          {selectedProvider.needsBaseUrl && (
-            <div>
-              <label
-                htmlFor={`${baseId}-base-url`}
-                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
-              >
-                {t.settings.aiBaseUrlLabel}
-              </label>
-              <input
-                id={`${baseId}-base-url`}
-                type="url"
-                placeholder="http://localhost:11434/v1"
-                value={draft.ai.base_url}
-                onChange={(e) =>
-                  setDraft({ ...draft, ai: { ...draft.ai, base_url: e.target.value } })
-                }
-                className="w-full px-3 py-2 rounded-xl border text-xs font-mono bg-[var(--bg-canvas)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              />
-            </div>
-          )}
-
-          {/* Native collapsible disclosure for Harness anti-timeout budgets */}
-          <details
-            className="rounded-xl border bg-[var(--bg-canvas)] px-3.5 py-2.5"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <summary className="cursor-pointer select-none text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-              {t.settings.aiAdvancedSummary}
-            </summary>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3">
-              <div>
-                <label
-                  htmlFor={`${baseId}-idle`}
-                  className="block text-[11px] text-[var(--text-muted)] mb-1"
-                >
-                  {t.settings.aiIdleTimeoutLabel}
-                </label>
-                <input
-                  id={`${baseId}-idle`}
-                  type="number"
-                  min={10}
-                  max={600}
-                  value={draft.ai.idle_timeout_secs}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      ai: {
-                        ...draft.ai,
-                        idle_timeout_secs: Math.max(10, Number(e.target.value) || 45),
-                      },
-                    })
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono bg-[var(--bg-surface)]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor={`${baseId}-hard`}
-                  className="block text-[11px] text-[var(--text-muted)] mb-1"
-                >
-                  {t.settings.aiHardTimeoutLabel}
-                </label>
-                <input
-                  id={`${baseId}-hard`}
-                  type="number"
-                  min={30}
-                  max={1800}
-                  value={draft.ai.hard_timeout_secs}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      ai: {
-                        ...draft.ai,
-                        hard_timeout_secs: Math.max(30, Number(e.target.value) || 300),
-                      },
-                    })
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono bg-[var(--bg-surface)]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor={`${baseId}-turns`}
-                  className="block text-[11px] text-[var(--text-muted)] mb-1"
-                >
-                  {t.settings.aiMaxTurnsLabel}
-                </label>
-                <input
-                  id={`${baseId}-turns`}
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={draft.ai.max_turns}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      ai: { ...draft.ai, max_turns: Math.max(1, Number(e.target.value) || 4) },
-                    })
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono bg-[var(--bg-surface)]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor={`${baseId}-concurrency`}
-                  className="block text-[11px] text-[var(--text-muted)] mb-1"
-                >
-                  {t.settings.aiConcurrencyLabel}
-                </label>
-                <input
-                  id={`${baseId}-concurrency`}
-                  type="number"
-                  min={1}
-                  max={6}
-                  value={draft.ai.concurrency}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      ai: {
-                        ...draft.ai,
-                        concurrency: Math.max(1, Math.min(6, Number(e.target.value) || 3)),
-                      },
-                    })
-                  }
-                  className="w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono bg-[var(--bg-surface)]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                />
-              </div>
-            </div>
-          </details>
-        </section>
-
-        {/* Appearance & Language */}
-        <section
-          className="space-y-3 pt-4 border-t"
+    <Modal open={open} onClose={onClose} title="Paramètres Nooki" maxWidthClass="w-[700px]">
+      <div className="flex flex-col max-h-[78vh] overflow-hidden">
+        {/* Tabs Navigation */}
+        <div
+          className="px-5 pt-3 pb-2 border-b flex flex-wrap gap-1.5 shrink-0"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            {t.settings.appearance}
-          </h2>
+          {(
+            [
+              ['general', 'Général', Sliders],
+              ['modules', 'Modules', Layers],
+              ['servers', 'Serveurs', Server],
+              ['ai', 'IA Nooki', Cpu],
+              ['mcp', 'MCP & Index', Database],
+            ] as const
+          ).map(([id, label, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer transition-colors ${
+                tab === id
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {label}
+            </button>
+          ))}
+        </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
+        {/* Tab Body */}
+        <div className="p-6 space-y-5 overflow-y-auto scroller flex-1 text-xs">
+          {tab === 'general' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor={`${baseId}-theme`}
+                    className="block font-medium text-[var(--text-secondary)] mb-1"
+                  >
+                    {t.settings.themeLabel}
+                  </label>
+                  <select
+                    id={`${baseId}-theme`}
+                    value={draft.theme}
+                    onChange={(e) => setDraft({ ...draft, theme: e.target.value as ThemeMode })}
+                    className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <option value="system">{t.settings.themeSystem}</option>
+                    <option value="light">{t.settings.themeLight}</option>
+                    <option value="dark">{t.settings.themeDark}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor={`${baseId}-locale`}
+                    className="block font-medium text-[var(--text-secondary)] mb-1"
+                  >
+                    {t.settings.localeLabel}
+                  </label>
+                  <select
+                    id={`${baseId}-locale`}
+                    value={draft.locale}
+                    onChange={(e) => setDraft({ ...draft, locale: e.target.value as Locale })}
+                    className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <option value="fr">Français</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor={`${baseId}-initials`}
+                  className="block font-medium text-[var(--text-secondary)] mb-1"
+                >
+                  Initiales des tuiles projets (rail gauche)
+                </label>
+                <select
+                  id={`${baseId}-initials`}
+                  value={draft.initials_mode}
+                  onChange={(e) =>
+                    setDraft({ ...draft, initials_mode: e.target.value as InitialsMode })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <option value="smart">Smart (ex. docnook → DN, my-app → MA)</option>
+                  <option value="first_two">2 premières lettres (ex. DO)</option>
+                  <option value="first_last">Première & dernière lettre (ex. DK)</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor={`${baseId}-clone-dir`}
+                  className="block font-medium text-[var(--text-secondary)] mb-1"
+                >
+                  Dossier par défaut pour cloner / créer des projets
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id={`${baseId}-clone-dir`}
+                    type="text"
+                    value={draft.default_clone_dir}
+                    onChange={(e) => setDraft({ ...draft, default_clone_dir: e.target.value })}
+                    placeholder="~/Projects/apps"
+                    className="flex-1 px-3 py-2 rounded-xl border font-mono bg-[var(--bg-canvas)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const dir = await pickDirectory('Dossier de projets par défaut');
+                      if (dir) setDraft((d) => ({ ...d, default_clone_dir: dir }));
+                    }}
+                    className="px-3 py-2 rounded-xl border hover:bg-[var(--bg-elevated)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    Parcourir
+                  </button>
+                </div>
+              </div>
+
               <label
-                htmlFor={`${baseId}-theme`}
-                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
-              >
-                {t.settings.themeLabel}
-              </label>
-              <select
-                id={`${baseId}-theme`}
-                value={draft.theme}
-                onChange={(e) => setDraft({ ...draft, theme: e.target.value as ThemeMode })}
-                className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
+                className="flex items-start gap-2.5 p-3 rounded-xl border bg-[var(--bg-canvas)] cursor-pointer"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
-                <option value="system">{t.settings.themeSystem}</option>
-                <option value="light">{t.settings.themeLight}</option>
-                <option value="dark">{t.settings.themeDark}</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor={`${baseId}-locale`}
-                className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
-              >
-                {t.settings.localeLabel}
+                <input
+                  type="checkbox"
+                  checked={draft.close_to_tray}
+                  onChange={(e) => setDraft({ ...draft, close_to_tray: e.target.checked })}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className="block text-[var(--text-primary)]">
+                    Garder Nooki dans la barre de menu macOS à la fermeture
+                  </strong>
+                  <span className="text-[var(--text-muted)]">
+                    Fermer la fenêtre principale masque Nooki en arrière-plan pour un accès instantané
+                    (Capture rapide, Sas Zen, AI Commit).
+                  </span>
+                </span>
               </label>
-              <select
-                id={`${baseId}-locale`}
-                value={draft.locale}
-                onChange={(e) => setDraft({ ...draft, locale: e.target.value as Locale })}
-                className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
+            </div>
+          )}
+
+          {tab === 'modules' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ['full', 'Suite Complète'],
+                    ['dev_duo', 'Dev Studio (Git + Docs)'],
+                    ['sanctuary', 'Sanctuaire & Grimoires'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => applyProfileToDraft(id)}
+                    className={`px-3 py-1.5 rounded-xl border font-medium cursor-pointer ${
+                      draft.modules.active_profile === id
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
+                        : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                    }`}
+                    style={{
+                      borderColor:
+                        draft.modules.active_profile === id
+                          ? 'var(--accent)'
+                          : 'var(--border-subtle)',
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                {MODULE_ITEMS.map(({ key, label, desc }) => (
+                  <label
+                    key={key}
+                    className="flex items-start justify-between gap-3 p-3 rounded-xl border bg-[var(--bg-canvas)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div>
+                      <div className="font-semibold text-[var(--text-primary)]">{label}</div>
+                      <div className="text-[var(--text-muted)] mt-0.5">{desc}</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={draft.modules[key]}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          modules: {
+                            ...draft.modules,
+                            [key]: e.target.checked,
+                            active_profile: 'custom',
+                          },
+                        })
+                      }
+                      className="mt-1 w-4 h-4"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'servers' && (
+            <div className="space-y-5">
+              {/* GitNook Self-Hosted Server */}
+              <div
+                className="p-4 rounded-2xl border space-y-3 bg-[var(--bg-canvas)]"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
-                <option value="fr">Français</option>
-                <option value="en">English</option>
-              </select>
+                <div className="flex items-center justify-between">
+                  <div className="font-semibold text-sm flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-[var(--accent)]" />
+                    Serveur GitNook (self-hosted)
+                  </div>
+                  <button
+                    type="button"
+                    disabled={testingGn || !draft.gitnook.url.trim()}
+                    onClick={async () => {
+                      setTestingGn(true);
+                      setGnStatus(null);
+                      try {
+                        const info = await api.testGitNookConnection(
+                          draft.gitnook.url,
+                          draft.gitnook.token
+                        );
+                        setDraft((d) => ({
+                          ...d,
+                          gitnook: {
+                            ...d.gitnook,
+                            username: info.username || d.gitnook.username,
+                            ssh_host: info.ssh_host || d.gitnook.ssh_host,
+                            ssh_port: info.ssh_port || d.gitnook.ssh_port,
+                          },
+                        }));
+                        setGnStatus(
+                          `Connecté en tant que @${info.username}${info.version ? ` (v${info.version})` : ''}`
+                        );
+                      } catch (e) {
+                        setGnStatus(`Erreur : ${String(e)}`);
+                      } finally {
+                        setTestingGn(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border hover:bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-50"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  >
+                    {testingGn ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3 text-[var(--accent)]" />}
+                    Tester la connexion
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="url"
+                    value={draft.gitnook.url}
+                    onChange={(e) =>
+                      setDraft({ ...draft, gitnook: { ...draft.gitnook, url: e.target.value } })
+                    }
+                    placeholder="https://git.mon-domaine.fr"
+                    className="px-3 py-2 rounded-xl border font-mono bg-[var(--bg-surface)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                  <input
+                    type="password"
+                    value={draft.gitnook.token}
+                    onChange={(e) =>
+                      setDraft({ ...draft, gitnook: { ...draft.gitnook, token: e.target.value } })
+                    }
+                    placeholder="Token PAT (gnp_...)"
+                    className="px-3 py-2 rounded-xl border font-mono bg-[var(--bg-surface)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                  <input
+                    type="text"
+                    value={draft.gitnook.username}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        gitnook: { ...draft.gitnook, username: e.target.value },
+                      })
+                    }
+                    placeholder="Nom d'utilisateur"
+                    className="px-3 py-2 rounded-xl border bg-[var(--bg-surface)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                  <div className="grid grid-cols-[1fr_80px] gap-2">
+                    <input
+                      type="text"
+                      value={draft.gitnook.ssh_host}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          gitnook: { ...draft.gitnook, ssh_host: e.target.value },
+                        })
+                      }
+                      placeholder="Hôte SSH"
+                      className="px-3 py-2 rounded-xl border font-mono bg-[var(--bg-surface)]"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+                    <input
+                      type="number"
+                      value={draft.gitnook.ssh_port}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          gitnook: { ...draft.gitnook, ssh_port: Number(e.target.value) || 2222 },
+                        })
+                      }
+                      className="px-2.5 py-2 rounded-xl border font-mono bg-[var(--bg-surface)]"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                </div>
+                {gnStatus && <div className="text-[11px] text-[var(--accent)]">{gnStatus}</div>}
+              </div>
+
+              {/* GitHub Integration */}
+              <div
+                className="p-4 rounded-2xl border space-y-3 bg-[var(--bg-canvas)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-semibold text-sm">GitHub (CLI `gh` ou PAT)</div>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const det = await api.detectGitHubConfig();
+                          setDraft((d) => ({
+                            ...d,
+                            github: {
+                              ...d.github,
+                              username: det.username || d.github.username,
+                            },
+                          }));
+                          setGhStatus(
+                            det.detected && det.username
+                              ? `Détecté (@${det.username} via ${det.source})`
+                              : 'Aucune session gh/SSH détectée'
+                          );
+                        } catch (e) {
+                          setGhStatus(String(e));
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg border hover:bg-[var(--bg-elevated)] cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      Auto-détecter
+                    </button>
+                    <button
+                      type="button"
+                      disabled={testingGh || !draft.github.token.trim()}
+                      onClick={async () => {
+                        setTestingGh(true);
+                        try {
+                          const user = await api.testGitHubConnection(draft.github.token);
+                          setDraft((d) => ({ ...d, github: { ...d.github, username: user } }));
+                          setGhStatus(`Connecté à GitHub en tant que @${user}`);
+                        } catch (e) {
+                          setGhStatus(`Erreur : ${String(e)}`);
+                        } finally {
+                          setTestingGh(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg border hover:bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-50"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      Tester
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={draft.github.username}
+                    onChange={(e) =>
+                      setDraft({ ...draft, github: { ...draft.github, username: e.target.value } })
+                    }
+                    placeholder="Username GitHub"
+                    className="px-3 py-2 rounded-xl border bg-[var(--bg-surface)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                  <input
+                    type="password"
+                    value={draft.github.token}
+                    onChange={(e) =>
+                      setDraft({ ...draft, github: { ...draft.github, token: e.target.value } })
+                    }
+                    placeholder="Token PAT (ghp_...) optionnel si gh CLI"
+                    className="px-3 py-2 rounded-xl border font-mono bg-[var(--bg-surface)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                </div>
+                {ghStatus && <div className="text-[11px] text-[var(--accent)]">{ghStatus}</div>}
+              </div>
             </div>
-          </div>
-        </section>
+          )}
 
-        {error && (
-          <div className="text-xs text-[var(--status-danger)]" role="alert">
-            {error}
-          </div>
-        )}
+          {tab === 'ai' && (
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[var(--text-secondary)]">
+                  Un seul moteur IA partagé entre les AI Commits, le triage du Sas et le Harness de
+                  documentation.
+                </p>
+                <button
+                  type="button"
+                  disabled={refreshingCli}
+                  onClick={() => void handleRefreshModels()}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] border bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer shrink-0 disabled:opacity-50"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <RefreshCw className={`w-3 h-3 ${refreshingCli ? 'animate-spin' : ''}`} />
+                  {refreshingCli ? t.settings.aiRefreshingModels : t.settings.aiRefreshModels}
+                </button>
+              </div>
 
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {providers.map((p) => {
+                  const active = draft.ai.provider === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          ai: { ...draft.ai, provider: p.id },
+                        })
+                      }
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[var(--accent-soft)]'
+                          : 'bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)]'
+                      }`}
+                      style={{ borderColor: active ? 'var(--accent)' : 'var(--border-subtle)' }}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold truncate">{p.title}</span>
+                        {!p.needsKey && !p.needsBaseUrl && (
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            title={p.ready ? t.settings.aiCliReady : t.settings.aiCliMissing}
+                            style={{
+                              backgroundColor: p.ready
+                                ? 'var(--status-success)'
+                                : 'var(--status-danger)',
+                            }}
+                          />
+                        )}
+                      </div>
+                      <div className="text-[10px] font-mono text-[var(--text-muted)] truncate mt-1">
+                        {p.fastDefault}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor={`${baseId}-fast-model`}
+                    className="block font-medium text-[var(--text-secondary)] mb-1"
+                  >
+                    {t.settings.aiFastModelLabel}
+                  </label>
+                  <input
+                    id={`${baseId}-fast-model`}
+                    type="text"
+                    placeholder={t.settings.aiModelPlaceholder(selectedProvider.fastDefault)}
+                    value={draft.ai.fast_model}
+                    onChange={(e) =>
+                      setDraft({ ...draft, ai: { ...draft.ai, fast_model: e.target.value } })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border font-mono bg-[var(--bg-canvas)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor={`${baseId}-reasoning-model`}
+                    className="block font-medium text-[var(--text-secondary)] mb-1"
+                  >
+                    {t.settings.aiReasoningModelLabel}
+                  </label>
+                  <input
+                    id={`${baseId}-reasoning-model`}
+                    type="text"
+                    placeholder={t.settings.aiModelPlaceholder(selectedProvider.reasoningDefault)}
+                    value={draft.ai.reasoning_model}
+                    onChange={(e) =>
+                      setDraft({ ...draft, ai: { ...draft.ai, reasoning_model: e.target.value } })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border font-mono bg-[var(--bg-canvas)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                </div>
+              </div>
+
+              {selectedProvider.needsKey && (
+                <div>
+                  <label
+                    htmlFor={`${baseId}-api-key`}
+                    className="block font-medium text-[var(--text-secondary)] mb-1"
+                  >
+                    {t.settings.aiApiKeyLabel} ({selectedProvider.title})
+                  </label>
+                  <input
+                    id={`${baseId}-api-key`}
+                    type="password"
+                    placeholder="sk-... / AIza..."
+                    value={draft.ai.api_key}
+                    onChange={(e) =>
+                      setDraft({ ...draft, ai: { ...draft.ai, api_key: e.target.value } })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border font-mono bg-[var(--bg-canvas)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                </div>
+              )}
+
+              {selectedProvider.needsBaseUrl && (
+                <div>
+                  <label
+                    htmlFor={`${baseId}-base-url`}
+                    className="block font-medium text-[var(--text-secondary)] mb-1"
+                  >
+                    {t.settings.aiBaseUrlLabel} (Ollama / MLX Server)
+                  </label>
+                  <input
+                    id={`${baseId}-base-url`}
+                    type="url"
+                    placeholder="http://localhost:11434/v1"
+                    value={draft.ai.base_url}
+                    onChange={(e) =>
+                      setDraft({ ...draft, ai: { ...draft.ai, base_url: e.target.value } })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border font-mono bg-[var(--bg-canvas)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                </div>
+              )}
+
+              {/* Git AI Commit Preferences */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label
+                    htmlFor={`${baseId}-commit-lang`}
+                    className="block font-medium text-[var(--text-secondary)] mb-1"
+                  >
+                    Langue des messages AI Commit
+                  </label>
+                  <select
+                    id={`${baseId}-commit-lang`}
+                    value={draft.ai.commit_language}
+                    onChange={(e) =>
+                      setDraft({ ...draft, ai: { ...draft.ai, commit_language: e.target.value } })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border bg-[var(--bg-canvas)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <option value="fr">Français</option>
+                    <option value="en">English</option>
+                  </select>
+                </div>
+
+                <label
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl border bg-[var(--bg-canvas)] cursor-pointer self-end"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={draft.ai.preview_before_commit}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        ai: { ...draft.ai, preview_before_commit: e.target.checked },
+                      })
+                    }
+                  />
+                  <span>Toujours prévisualiser le plan avant AI Commit</span>
+                </label>
+              </div>
+
+              <details
+                className="rounded-xl border bg-[var(--bg-canvas)] px-3.5 py-2.5"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <summary className="cursor-pointer select-none font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  {t.settings.aiAdvancedSummary}
+                </summary>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3">
+                  <div>
+                    <label htmlFor={`${baseId}-idle`} className="block text-[11px] text-[var(--text-muted)] mb-1">
+                      {t.settings.aiIdleTimeoutLabel}
+                    </label>
+                    <input
+                      id={`${baseId}-idle`}
+                      type="number"
+                      min={10}
+                      max={600}
+                      value={draft.ai.idle_timeout_secs}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          ai: {
+                            ...draft.ai,
+                            idle_timeout_secs: Math.max(10, Number(e.target.value) || 45),
+                          },
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border font-mono bg-[var(--bg-surface)]"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`${baseId}-hard`} className="block text-[11px] text-[var(--text-muted)] mb-1">
+                      {t.settings.aiHardTimeoutLabel}
+                    </label>
+                    <input
+                      id={`${baseId}-hard`}
+                      type="number"
+                      min={30}
+                      max={1800}
+                      value={draft.ai.hard_timeout_secs}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          ai: {
+                            ...draft.ai,
+                            hard_timeout_secs: Math.max(30, Number(e.target.value) || 300),
+                          },
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border font-mono bg-[var(--bg-surface)]"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`${baseId}-turns`} className="block text-[11px] text-[var(--text-muted)] mb-1">
+                      {t.settings.aiMaxTurnsLabel}
+                    </label>
+                    <input
+                      id={`${baseId}-turns`}
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={draft.ai.max_turns}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          ai: { ...draft.ai, max_turns: Math.max(1, Number(e.target.value) || 4) },
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border font-mono bg-[var(--bg-surface)]"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`${baseId}-concurrency`} className="block text-[11px] text-[var(--text-muted)] mb-1">
+                      {t.settings.aiConcurrencyLabel}
+                    </label>
+                    <input
+                      id={`${baseId}-concurrency`}
+                      type="number"
+                      min={1}
+                      max={6}
+                      value={draft.ai.concurrency}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          ai: {
+                            ...draft.ai,
+                            concurrency: Math.max(1, Math.min(6, Number(e.target.value) || 3)),
+                          },
+                        })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border font-mono bg-[var(--bg-surface)]"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                </div>
+              </details>
+            </section>
+          )}
+
+          {tab === 'mcp' && (
+            <div className="space-y-4">
+              <div
+                className="p-4 rounded-2xl border space-y-3 bg-[var(--bg-canvas)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="font-semibold text-sm flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-[var(--accent)]" />
+                  Confidentialité du serveur MCP (`nooki mcp`)
+                </div>
+                <p className="text-[var(--text-secondary)]">
+                  Par défaut, les agents IA connectés en MCP (Claude Code, Cursor, Antigravity)
+                  voient uniquement tes <strong>Projets</strong> (RepoMap, Docs, Drift, Tâches projet).
+                  Tes Grimoires personnels et ton Sas de décharge restent <strong>strictement privés</strong>.
+                </p>
+                <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={draft.mcp.expose_notes}
+                    onChange={(e) =>
+                      setDraft({ ...draft, mcp: { ...draft.mcp, expose_notes: e.target.checked } })
+                    }
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong className="block text-[var(--text-primary)]">
+                      Autoriser le MCP à lire mes Grimoires et capturer dans le Sas (opt-in)
+                    </strong>
+                    <span className="text-[var(--text-muted)]">
+                      Active les outils MCP <code>capture_thought</code> et <code>search_grimoires</code>.
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <div
+                className="p-4 rounded-2xl border flex items-center justify-between gap-3 bg-[var(--bg-canvas)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div>
+                  <div className="font-semibold text-sm">Index universel SQLite FTS5</div>
+                  <div className="text-[var(--text-muted)] mt-0.5">
+                    Alimente la palette ⌘K instantanée sur tous tes Projets, Grimoires et le Sas.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={reindexing}
+                  onClick={async () => {
+                    setReindexing(true);
+                    try {
+                      const count = await api.rebuildSearchIndex();
+                      onToast?.(`Index FTS5 reconstruit (${count} documents indexés)`);
+                    } catch (e) {
+                      setError(String(e));
+                    } finally {
+                      setReindexing(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border hover:bg-[var(--bg-elevated)] font-medium cursor-pointer shrink-0 disabled:opacity-50"
+                  style={{ borderColor: 'var(--border-strong)' }}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${reindexing ? 'animate-spin' : ''}`} />
+                  Réindexer
+                </button>
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="text-xs text-[var(--status-danger)]" role="alert">
+              {error}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
         <div
-          className="flex justify-end gap-2 pt-3 border-t"
+          className="flex justify-end gap-2 px-6 py-3.5 border-t shrink-0"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <button
@@ -502,8 +1046,8 @@ export function SettingsModal({ open, config, onClose, onSaveConfig }: SettingsM
           <button
             type="button"
             disabled={saving}
-            onClick={handleSave}
-            className="px-4 py-2 rounded-xl text-sm font-medium text-white cursor-pointer"
+            onClick={() => void handleSave()}
+            className="px-4 py-2 rounded-xl text-sm font-medium text-white cursor-pointer disabled:opacity-50"
             style={{ backgroundColor: 'var(--accent)' }}
           >
             {saving ? t.common.saving : t.common.save}

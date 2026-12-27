@@ -1,12 +1,12 @@
 [package]
-name = "docnook"
-version = "0.1.0"
-description = "Local-first Notion-like documentation studio for Git repositories in the Nook suite"
+name = "nooki-desktop"
+version = "0.2.0"
+description = "Nooki — Unified cozy local-first desktop workspace for Git, Docs, Grimoires & Sanctuary"
 authors = ["Jessica"]
 edition = "2021"
 
 [lib]
-name = "docnook_lib"
+name = "nooki_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -14,7 +14,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 docnook-core = { path = "../crates/docnook-core" }
-tauri = { version = "2", features = ["protocol-asset"] }
+nooki-core = { path = "../crates/nooki-core" }
+nooki-forge = { path = "../crates/nooki-forge" }
+nooki-git = { path = "../crates/nooki-git" }
+nooki-notes = { path = "../crates/nooki-notes" }
+tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }

@@ -1,5 +1,6 @@
 pub mod acp;
 pub mod cli_bridge;
+pub mod commits;
 pub mod drift;
 pub mod native;
 pub mod orchestrator;
@@ -8,6 +9,7 @@ pub mod prompts;
 pub mod runtime;
 pub mod sensors;
 pub mod toolbelt;
+pub mod triage;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

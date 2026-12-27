@@ -8,8 +8,17 @@ interface ModalProps {
   hideHeader?: boolean;
   locked?: boolean;
   maxWidthClass?: string;
+  maxWidth?: string;
   children: React.ReactNode;
 }
+
+const MAX_WIDTH_MAP: Record<string, string> = {
+  'max-w-sm': 'w-[420px]',
+  'max-w-md': 'w-[500px]',
+  'max-w-lg': 'w-[580px]',
+  'max-w-xl': 'w-[660px]',
+  'max-w-2xl': 'w-[760px]',
+};
 
 export function Modal({
   open,
@@ -17,9 +26,12 @@ export function Modal({
   title,
   hideHeader = false,
   locked = false,
-  maxWidthClass = 'w-[600px]',
+  maxWidthClass,
+  maxWidth,
   children,
 }: ModalProps) {
+  const resolvedWidth =
+    maxWidthClass ?? (maxWidth ? (MAX_WIDTH_MAP[maxWidth] ?? `w-[600px] ${maxWidth}`) : 'w-[600px]');
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const pressedOutsideRef = useRef(false);
@@ -93,7 +105,7 @@ export function Modal({
       aria-labelledby={title ? titleId : undefined}
       aria-label={!title ? 'Dialog' : undefined}
       {...({ closedby: locked ? 'none' : 'any' } as Record<string, string>)}
-      className={`dn-dialog ${maxWidthClass}`}
+      className={`dn-dialog ${resolvedWidth}`}
     >
       {!hideHeader && title && (
         <div

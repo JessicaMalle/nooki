@@ -2,6 +2,11 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 export type Locale = 'fr' | 'en';
 export type PageStatus = 'draft' | 'review' | 'done';
 export type AiRole = 'fast' | 'reasoning';
+export type InitialsMode = 'smart' | 'first_two' | 'first_last';
+export type SpaceKind = 'project' | 'grimoire' | 'sanctuary';
+export type EditorViewMode = 'reading' | 'wysiwyg' | 'live' | 'source';
+export type ProjectTabMode = 'git' | 'docs' | 'tasks' | 'linked_notes';
+
 export type AiProvider =
   | 'agy'
   | 'claude'
@@ -23,7 +28,447 @@ export interface AiConfig {
   hard_timeout_secs: number;
   max_turns: number;
   concurrency: number;
+  commit_language?: string;
+  preview_before_commit?: boolean;
 }
+
+export interface UnifiedAiConfig extends AiConfig {
+  commit_language: string;
+  preview_before_commit: boolean;
+}
+
+export interface SpaceEntry {
+  id: string;
+  kind: SpaceKind;
+  name: string;
+  path: string;
+  color: string | null;
+  emoji: string | null;
+  icon_file: string | null;
+  lucide_icon: string | null;
+  push_target: string;
+  pinned: boolean;
+  pinned_paths: string[];
+  auto_sync_enabled: boolean;
+  auto_sync_interval_secs: number;
+  linked_grimoire_id: string | null;
+  last_opened_at: number | null;
+}
+
+export interface ModulesConfig {
+  git: boolean;
+  docs: boolean;
+  ai_harness: boolean;
+  grimoires: boolean;
+  sanctuary: boolean;
+  tasks: boolean;
+  forge: boolean;
+  onboarding_completed: boolean;
+  active_profile: string;
+}
+
+export interface GitNookConfig {
+  url: string;
+  token: string;
+  username: string;
+  ssh_host: string;
+  ssh_port: number;
+}
+
+export interface GitHubConfig {
+  username: string;
+  token: string;
+}
+
+export interface McpConfig {
+  expose_notes: boolean;
+}
+
+export interface MigrationSummary {
+  from_gitnook_desktop: boolean;
+  from_docnook: boolean;
+  from_notenook: boolean;
+  imported_projects: number;
+  imported_grimoires: number;
+  imported_sanctuary: boolean;
+  migrated_at: number | null;
+}
+
+export interface NookiConfig {
+  spaces: SpaceEntry[];
+  active_space_id: string | null;
+  sanctuary_space_id: string | null;
+  modules: ModulesConfig;
+  theme: ThemeMode;
+  locale: Locale;
+  initials_mode: InitialsMode;
+  close_to_tray: boolean;
+  default_clone_dir: string;
+  gitnook: GitNookConfig;
+  github: GitHubConfig;
+  ai: UnifiedAiConfig;
+  mcp: McpConfig;
+  migration: MigrationSummary | null;
+}
+
+export interface UniversalSearchHit {
+  kind: 'space' | 'doc' | 'note' | 'task' | 'dump' | string;
+  space_id: string;
+  space_name: string;
+  space_kind: SpaceKind;
+  rel_path: string | null;
+  title: string;
+  snippet: string;
+  icon: string;
+  score: number;
+}
+
+export interface OpenWindowInfo {
+  label: string;
+  title: string;
+  visible: boolean;
+}
+
+export interface SpaceFsEvent {
+  space_id: string;
+  kind: 'docs' | 'notes' | 'dump' | 'git' | string;
+  paths: string[];
+}
+
+// ── Git Client Types ─────────────────────────────────────────────────
+
+export interface ChangedFile {
+  path: string;
+  status: string;
+  staged: boolean;
+  additions: number;
+  deletions: number;
+}
+
+export interface CommitInfo {
+  hash: string;
+  short_hash: string;
+  message: string;
+  author: string;
+  date_relative: string;
+  is_pushed: boolean;
+}
+
+export interface RemoteInfo {
+  name: string;
+  url: string;
+  ahead: number;
+  behind: number;
+  has_tracking: boolean;
+}
+
+export interface RepoStatus {
+  repo_path: string;
+  repo_name: string;
+  branch: string;
+  ahead: number;
+  behind: number;
+  has_upstream: boolean;
+  files: ChangedFile[];
+  remotes: RemoteInfo[];
+}
+
+export interface PlannedCommit {
+  message: string;
+  files: string[];
+}
+
+export interface ExecutedCommit {
+  hash: string;
+  message: string;
+  files: string[];
+}
+
+export interface AiCommitPlanResponse {
+  model_used: string;
+  commits: PlannedCommit[];
+  impacted_doc_pages: PageDriftInfo[];
+}
+
+export interface AiCommitResult {
+  model_used: string;
+  commits: ExecutedCommit[];
+}
+
+export interface RemotePushOutcome {
+  remote: string;
+  ok: boolean;
+  summary: string;
+}
+
+export interface MultiPushResult {
+  branch: string;
+  results: RemotePushOutcome[];
+}
+
+export interface PathInspection {
+  exists: boolean;
+  is_dir: boolean;
+  is_git_repo: boolean;
+  is_empty: boolean;
+}
+
+export interface ProjectOpState {
+  committing: boolean;
+  pushing: boolean;
+  pulling: boolean;
+  fetching: boolean;
+  badge?: 'done' | 'error';
+}
+
+// ── Forge Types (GitNook Server + GitHub) ────────────────────────────
+
+export interface GitNookConnectionInfo {
+  username: string;
+  ssh_host: string;
+  ssh_port: number;
+  version?: string;
+}
+
+export interface RemoteRepoItem {
+  provider: string;
+  owner: string;
+  name: string;
+  full_name: string;
+  description: string;
+  is_private: boolean;
+  default_branch: string;
+  http_url: string;
+  ssh_url: string;
+  updated_at: string;
+  pinned?: boolean;
+  language?: string;
+  stars?: number;
+}
+
+export interface GitNookLinkResult {
+  remote_url: string;
+  created: boolean;
+}
+
+export interface RemoteTreeEntry {
+  name: string;
+  path: string;
+  kind: 'tree' | 'blob' | string;
+  size: number | null;
+}
+
+export interface RemoteBlobContent {
+  path: string;
+  content: string;
+  is_binary: boolean;
+  size: number;
+}
+
+export interface RemoteCommitItem {
+  hash: string;
+  short_hash: string;
+  message: string;
+  author: string;
+  date: string;
+}
+
+export interface GitNookPatItem {
+  id: number;
+  name: string;
+  prefix: string;
+  created_at: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+}
+
+export interface GitNookSshKeyItem {
+  id: number;
+  name: string;
+  fingerprint: string;
+  created_at: string;
+}
+
+export interface GitNookSecurityStatus {
+  totp_enabled: boolean;
+  active_sessions: number;
+  pat_count: number;
+  ssh_key_count: number;
+  recent_events: Array<Record<string, unknown>>;
+}
+
+export interface GitHubLocalConfig {
+  detected: boolean;
+  authenticated: boolean;
+  can_create_repo: boolean;
+  username: string;
+  source: string;
+  preferred_protocol: string;
+  gh_installed: boolean;
+  ssh_available: boolean;
+}
+
+export interface GitHubLinkResult {
+  remote_url: string;
+  created: boolean;
+  username: string;
+}
+
+// ── Notes, Grimoires, Sanctuary & Tasks Types ────────────────────────
+
+export interface GrimoireCard {
+  id: string;
+  path: string;
+  slug: string;
+  displayName: string;
+  description: string;
+  emoji: string;
+  visibility: string;
+  lastCommitMessage: string | null;
+  lastCommitTimestamp: number | null;
+  branch: string | null;
+  dirtyCount: number;
+  ahead: number;
+  behind: number;
+  hasRemote: boolean;
+  remoteUrl: string | null;
+  isGitRepo: boolean;
+  isDumpVault: boolean;
+  missingOnDisk: boolean;
+  autoSyncEnabled: boolean;
+  autoSyncIntervalSecs: number;
+  pinnedPaths: string[];
+  assetsDir: string;
+  captureMode: string;
+  journalDir: string;
+  inboxFile: string;
+}
+
+export interface GrimoireSettingsUpdate {
+  id: string;
+  name?: string;
+  slug?: string;
+  description?: string;
+  emoji?: string;
+  visibility?: string;
+  assetsDir?: string;
+  captureMode?: string;
+  journalDir?: string;
+  inboxFile?: string;
+  autoSyncEnabled?: boolean;
+  autoSyncIntervalSecs?: number;
+  remoteUrl?: string;
+}
+
+export interface FileTreeNode {
+  name: string;
+  path: string;
+  isDir: boolean;
+  children: FileTreeNode[];
+}
+
+export interface NoteIndexItem {
+  path: string;
+  title: string;
+  tags: string[];
+  wikilinks: string[];
+  updatedAt: number;
+  excerpt: string;
+}
+
+export interface BacklinkItem {
+  sourcePath: string;
+  sourceTitle: string;
+  snippet: string;
+  lineNumber: number;
+}
+
+export interface NoteSearchResult {
+  path: string;
+  title: string;
+  lineNumber: number;
+  snippet: string;
+  score: number;
+}
+
+export interface DumpEntry {
+  id: string;
+  filePath: string;
+  content: string;
+  createdAt: string;
+  category: string | null;
+  status: string;
+  movedTo: string | null;
+}
+
+export interface DumpTriageSuggestion {
+  suggested_title: string;
+  suggested_category: string;
+  suggested_action: 'grimoire_note' | 'project_doc' | 'project_task' | 'archive' | string;
+  target_space_id: string | null;
+  target_section: string | null;
+  extracted_tasks: string[];
+  cleaned_markdown: string;
+  model_used: string;
+}
+
+export interface TodoItem {
+  id: string;
+  path: string;
+  noteTitle: string;
+  lineNumber: number;
+  text: string;
+  completed: boolean;
+  tags: string[];
+  dueDate: string | null;
+}
+
+export interface GlobalTodoItem extends TodoItem {
+  spaceId: string;
+  spaceName: string;
+  spaceKind: SpaceKind;
+  spaceEmoji: string;
+}
+
+export interface VaultGitStatusFile {
+  path: string;
+  status: string;
+}
+
+export interface VaultGitStatusInfo {
+  branch: string;
+  hasRemote: boolean;
+  remoteUrl: string | null;
+  ahead: number;
+  behind: number;
+  files: VaultGitStatusFile[];
+  suggestedMessage: string;
+}
+
+export interface VaultConflictFile {
+  path: string;
+  localContent: string;
+  remoteContent: string;
+}
+
+export type VaultConflictChoice = 'keep_local' | 'keep_remote' | 'keep_both';
+
+export interface VaultConflictResolution {
+  path: string;
+  choice: VaultConflictChoice;
+  localContent: string;
+  remoteContent: string;
+}
+
+export interface VaultSyncResult {
+  status: string;
+  committed: boolean;
+  pushed: boolean;
+  conflicts: VaultConflictFile[];
+  message: string;
+}
+
+// ── Existing DocNook Types (preserved 100% for backward compatibility) ──
 
 export interface CliAvailability {
   agy_available: boolean;
@@ -257,33 +702,6 @@ export interface IndexStats {
 export interface RepoIndexSummary {
   stats: IndexStats;
   top_files: string[];
-}
-
-export interface GitNookConfig {
-  url: string;
-  token: string;
-  username: string;
-  ssh_host: string;
-  ssh_port: number;
-}
-
-export interface GitNookConnectionInfo {
-  username: string;
-  ssh_host: string;
-  ssh_port: number;
-}
-
-export interface RemoteRepoItem {
-  provider: string;
-  owner: string;
-  name: string;
-  full_name: string;
-  description: string;
-  is_private: boolean;
-  default_branch: string;
-  http_url: string;
-  ssh_url: string;
-  updated_at: string;
 }
 
 export interface RepoEntry {

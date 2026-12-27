@@ -3,7 +3,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
   {
-    ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'src-tauri/**'],
+    ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'src-tauri/**', 'target/**', 'ml/**'],
   },
   {
     files: ['**/*.{ts,tsx}'],

@@ -19,7 +19,7 @@ if [[ ! -d "$BUNDLE_DIR" && -d "src-tauri/target/release/bundle" ]]; then
   BUNDLE_DIR="src-tauri/target/release/bundle"
 fi
 
-APP_PATH="$BUNDLE_DIR/macos/DocNook.app"
+APP_PATH="$BUNDLE_DIR/macos/Nooki.app"
 DMG_PATH="$(find "$BUNDLE_DIR/dmg" -maxdepth 1 -type f -name '*.dmg' -print -quit)"
 
 codesign --verify --deep --strict "$APP_PATH"

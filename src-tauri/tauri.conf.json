@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DocNook",
-  "version": "0.1.0",
-  "identifier": "com.docnook.app",
+  "productName": "Nooki",
+  "version": "0.2.0",
+  "identifier": "com.nooki.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1424",
@@ -12,9 +12,10 @@
   "app": {
     "windows": [
       {
-        "title": "DocNook",
-        "width": 1340,
-        "height": 860,
+        "label": "main",
+        "title": "Nooki",
+        "width": 1380,
+        "height": 880,
         "minWidth": 960,
         "minHeight": 620,
         "titleBarStyle": "Visible",

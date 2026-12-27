@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -9,13 +11,15 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use docnook_core::config::load_config;
-use docnook_core::docs::{is_root_doc_file, load_manifest, read_doc_page};
+use docnook_core::docs::{is_root_doc_file, load_manifest, parse_frontmatter, read_doc_page};
 use docnook_core::harness::drift::compute_doc_health_with_index;
 use docnook_core::harness::orchestrator::{
     apply_page_proposals, execute_multi_page_run, propose_bootstrap_blueprint,
     specs_from_blueprint, specs_from_drift, MultiPageRunRequest,
 };
-use docnook_core::harness::sensors::{run_all_sensors, SensorContext};
+use docnook_core::harness::packer::{build_context_pack, PackRequest};
+use docnook_core::harness::prompts::{extract_markdown_output, strip_outer_markdown_fence};
+use docnook_core::harness::sensors::{build_repair_prompt, run_all_sensors, SensorContext};
 use docnook_core::index::index_repository;
 use docnook_core::mcp::serve_mcp_stdio;
 use docnook_core::models::{
@@ -81,6 +85,95 @@ enum Commands {
     },
     /// Start the DocNook MCP server over stdio (JSON-RPC 2.0)
     Mcp,
+    /// Export an exact Harness ContextPack (or Blueprint prompt) as JSON for ML dataset & eval pipelines
+    ExportPack {
+        /// Target documentation rel_path for edit/sync tasks (omit for new page generation)
+        #[arg(long)]
+        target: Option<String>,
+        /// Target section directory for page generation (e.g. docs/02-architecture)
+        #[arg(long)]
+        section_dir: Option<String>,
+        /// Instruction sent to the documentation writer
+        #[arg(long, default_value = "")]
+        instruction: String,
+        /// Optional path to a file containing the instruction
+        #[arg(long)]
+        instruction_file: Option<PathBuf>,
+        /// Locale (`fr` or `en`)
+        #[arg(long, default_value = "fr")]
+        locale: String,
+        /// Include tool-use guidance in the system prefix
+        #[arg(long)]
+        allow_tools: bool,
+        /// Use rich context budget instead of compact budget
+        #[arg(long)]
+        rich_mode: bool,
+        /// Optional comma-separated explicit source file paths
+        #[arg(long, value_delimiter = ',')]
+        sources: Vec<String>,
+        /// Optional file containing a custom current page body (overrides reading --target from disk)
+        #[arg(long)]
+        current_body_file: Option<PathBuf>,
+        /// Export the Bootstrap Blueprint prompt instead of a page ContextPack
+        #[arg(long)]
+        blueprint_pack: bool,
+    },
+    /// Verify candidate Markdown against all 4 deterministic DocNook sensors (reads --file or stdin)
+    VerifyMarkdown {
+        /// Path to candidate Markdown file (reads stdin when omitted)
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Documentation rel_path (e.g. docs/02-architecture/index.md or README.md)
+        #[arg(long)]
+        target: Option<String>,
+        /// Override root-file detection (forbids YAML frontmatter)
+        #[arg(long)]
+        is_root_file: Option<bool>,
+        /// Expect a valid YAML frontmatter header (for newly generated docs/ pages)
+        #[arg(long)]
+        expect_frontmatter: bool,
+        /// Optional original Markdown body file (enables manual-block & deletion guard)
+        #[arg(long)]
+        original_body_file: Option<PathBuf>,
+        /// Original instruction (used by the deletion guard to detect explicit condensation requests)
+        #[arg(long, default_value = "")]
+        instruction: String,
+        /// Optional comma-separated planned doc paths allowed as link/reference targets
+        #[arg(long, value_delimiter = ',')]
+        planned_paths: Vec<String>,
+        /// Include exact self-repair prompt when sensor errors are found
+        #[arg(long)]
+        emit_repair_prompt: bool,
+        /// Locale for repair prompt (`fr` or `en`)
+        #[arg(long, default_value = "fr")]
+        locale: String,
+    },
+    /// Drop a quick thought into Nooki's Mental Dump Sanctuary
+    Dump {
+        /// Thought text
+        text: String,
+        /// Optional category tag
+        #[arg(long, short = 'c')]
+        category: Option<String>,
+    },
+    /// List Markdown tasks (`- [ ]`) in this project (or across all Nooki spaces with --all)
+    Tasks {
+        /// Aggregate tasks across all Nooki Projects and Grimoires
+        #[arg(long)]
+        all: bool,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Plan (and optionally execute) AI commits for the current Git repository
+    Commit {
+        /// Execute the planned commits immediately instead of dry-run preview
+        #[arg(long)]
+        apply: bool,
+        /// Commit language (`en` or `fr`)
+        #[arg(long, default_value = "en")]
+        lang: String,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -99,6 +192,284 @@ struct CheckCommandReport {
     critical_drift_pages: usize,
     health: DocHealthReport,
     pages: Vec<CheckedPageReport>,
+}
+
+#[derive(Debug, Serialize)]
+struct ExportPackReport {
+    repo_root: String,
+    repo_name: String,
+    task_kind: String,
+    target_rel_path: Option<String>,
+    section_dir: Option<String>,
+    is_root_file: bool,
+    locale: String,
+    system_prefix: String,
+    user_prompt: String,
+    selected_files: Vec<String>,
+    indexed_files: Vec<String>,
+    existing_raw_content: Option<String>,
+    existing_body: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct VerifyMarkdownReport {
+    passed: bool,
+    frontmatter_valid: bool,
+    unexpected_frontmatter: bool,
+    had_outer_fence: bool,
+    had_preamble: bool,
+    parsed_title: Option<String>,
+    parsed_icon: Option<String>,
+    parsed_tags: Vec<String>,
+    report: VerificationReport,
+    repair_system_prefix: Option<String>,
+    repair_user_prompt: Option<String>,
+}
+
+struct ExportPackOptions {
+    target: Option<String>,
+    section_dir: Option<String>,
+    instruction: String,
+    locale: String,
+    allow_tools: bool,
+    rich_mode: bool,
+    sources: Vec<String>,
+    current_body_override: Option<String>,
+    blueprint_pack: bool,
+}
+
+fn run_export_pack(repo_root: &Path, opts: ExportPackOptions) -> Result<ExportPackReport, String> {
+    let index = index_repository(repo_root)?;
+    let manifest = load_manifest(repo_root);
+    let repo_name = repo_root
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("repo")
+        .to_string();
+    let indexed_files: Vec<String> = index.files.iter().map(|f| f.rel_path.clone()).collect();
+
+    if opts.blueprint_pack {
+        let repo_map = index.render_map(&[], 10_000);
+        let manifest_info = manifest
+            .as_ref()
+            .and_then(|m| serde_json::to_string_pretty(m).ok())
+            .unwrap_or_else(|| "Not initialized".to_string());
+        let lang = if opts.locale == "en" {
+            "English"
+        } else {
+            "French"
+        };
+        let user_prompt = format!(
+            "You are DocNook's Documentation Blueprint Architect.\n\
+            Design a concise, high-impact documentation plan of 4 to 7 pages tailored to this exact repository.\n\
+            Write titles, summary, and goals in {lang}.\n\
+            Return ONLY valid JSON matching this exact schema (no prose, no markdown fence):\n\
+            {{\n\
+              \"summary\": \"1-2 sentence plan summary\",\n\
+              \"pages\": [\n\
+                {{\n\
+                  \"section_dir\": \"docs/01-overview\",\n\
+                  \"slug\": \"index\",\n\
+                  \"title\": \"Page Title\",\n\
+                  \"icon\": \"✨\",\n\
+                  \"goal\": \"Precise scope of what this page covers\",\n\
+                  \"sources\": [\"real/path/from/repomap.rs\"],\n\
+                  \"include_mermaid\": true,\n\
+                  \"managed\": \"hybrid\"\n\
+                }}\n\
+              ]\n\
+            }}\n\
+            Allowed `section_dir` values: `docs/01-overview`, `docs/02-architecture`, `docs/03-guides`, `docs/04-decisions`, `docs/05-reference`.\n\
+            Allowed `managed` values: `auto`, `hybrid`, `manual`.\n\
+            Every path in `sources` MUST exist in the REPOSITORY MAP below.\n\n\
+            CURRENT MANIFEST:\n{manifest_info}\n\n\
+            RANKED REPOSITORY MAP:\n{repo_map}"
+        );
+        return Ok(ExportPackReport {
+            repo_root: repo_root.to_string_lossy().to_string(),
+            repo_name,
+            task_kind: "blueprint".to_string(),
+            target_rel_path: None,
+            section_dir: None,
+            is_root_file: false,
+            locale: opts.locale,
+            system_prefix: "You design structured JSON documentation blueprints strictly grounded in the provided repository map.".to_string(),
+            user_prompt,
+            selected_files: Vec::new(),
+            indexed_files,
+            existing_raw_content: None,
+            existing_body: None,
+        });
+    }
+
+    let is_root = opts
+        .target
+        .as_deref()
+        .map(|t| is_root_doc_file(t, manifest.as_ref()))
+        .unwrap_or(false);
+
+    let existing_page = opts
+        .target
+        .as_deref()
+        .and_then(|t| read_doc_page(repo_root, t).ok());
+    let existing_raw_content = existing_page.as_ref().map(|p| p.raw_content.clone());
+    let existing_body = existing_page.as_ref().map(|p| p.body.clone());
+
+    let effective_body = opts
+        .current_body_override
+        .as_deref()
+        .or(existing_body.as_deref());
+
+    let pack = build_context_pack(&PackRequest {
+        repo_root,
+        index: &index,
+        target_rel_path: opts.target.as_deref(),
+        section_dir: opts.section_dir.as_deref(),
+        current_body: effective_body,
+        is_root_file: is_root,
+        instruction: &opts.instruction,
+        locale: &opts.locale,
+        allow_tools: opts.allow_tools,
+        rich_mode: opts.rich_mode,
+        explicit_sources: &opts.sources,
+        targeted_diff: None,
+        blueprint_context: None,
+    });
+
+    let task_kind = if opts.target.is_some() {
+        if is_root {
+            "root_edit"
+        } else {
+            "edit"
+        }
+    } else {
+        "generate"
+    };
+
+    Ok(ExportPackReport {
+        repo_root: repo_root.to_string_lossy().to_string(),
+        repo_name,
+        task_kind: task_kind.to_string(),
+        target_rel_path: opts.target,
+        section_dir: opts.section_dir,
+        is_root_file: is_root,
+        locale: opts.locale,
+        system_prefix: pack.system_prefix,
+        user_prompt: pack.user_prompt,
+        selected_files: pack.selected_files,
+        indexed_files,
+        existing_raw_content,
+        existing_body,
+    })
+}
+
+struct VerifyMarkdownOptions<'a> {
+    raw_markdown: &'a str,
+    target_rel_path: Option<&'a str>,
+    is_root_override: Option<bool>,
+    expect_frontmatter: bool,
+    original_body: Option<&'a str>,
+    instruction: &'a str,
+    planned_paths: &'a [String],
+    emit_repair_prompt: bool,
+    locale: &'a str,
+}
+
+fn run_verify_markdown(
+    repo_root: &Path,
+    opts: VerifyMarkdownOptions<'_>,
+) -> Result<VerifyMarkdownReport, String> {
+    let index = index_repository(repo_root)?;
+    let manifest = load_manifest(repo_root);
+    let is_root = opts.is_root_override.unwrap_or_else(|| {
+        opts.target_rel_path
+            .map(|t| is_root_doc_file(t, manifest.as_ref()))
+            .unwrap_or(false)
+    });
+
+    let trimmed = opts.raw_markdown.trim();
+    let stripped = strip_outer_markdown_fence(trimmed);
+    let had_outer_fence = stripped != trimmed;
+    let extracted = extract_markdown_output(trimmed, opts.expect_frontmatter);
+    let had_preamble = extracted != stripped;
+
+    let (fm, body_for_sensors) = if opts.expect_frontmatter {
+        parse_frontmatter(&extracted)
+    } else {
+        (None, extracted.clone())
+    };
+
+    let frontmatter_valid = if opts.expect_frontmatter {
+        fm.as_ref()
+            .map(|m| !m.title.trim().is_empty())
+            .unwrap_or(false)
+    } else {
+        true
+    };
+
+    let unexpected_frontmatter = if opts.expect_frontmatter {
+        false
+    } else {
+        let s = body_for_sensors.trim_start();
+        s.starts_with("---\n") || s.starts_with("---\r\n")
+    };
+
+    let planned_set: HashSet<String> = opts.planned_paths.iter().cloned().collect();
+    let report = run_all_sensors(
+        &body_for_sensors,
+        &SensorContext {
+            repo_root,
+            index: &index,
+            target_rel_path: opts.target_rel_path,
+            is_root_file: is_root,
+            original_body: opts.original_body,
+            instruction: opts.instruction,
+            planned_doc_paths: &planned_set,
+        },
+    );
+
+    let (repair_system_prefix, repair_user_prompt) = if opts.emit_repair_prompt && !report.passed {
+        (
+            Some(
+                "You fix deterministic documentation verification issues cleanly and concisely."
+                    .to_string(),
+            ),
+            Some(build_repair_prompt(
+                &body_for_sensors,
+                &report,
+                is_root,
+                opts.locale,
+            )),
+        )
+    } else {
+        (None, None)
+    };
+
+    let passed = report.passed
+        && frontmatter_valid
+        && !unexpected_frontmatter
+        && !had_outer_fence
+        && !had_preamble;
+
+    Ok(VerifyMarkdownReport {
+        passed,
+        frontmatter_valid,
+        unexpected_frontmatter,
+        had_outer_fence,
+        had_preamble,
+        parsed_title: fm
+            .as_ref()
+            .map(|m| m.title.clone())
+            .filter(|s| !s.is_empty()),
+        parsed_icon: fm
+            .as_ref()
+            .map(|m| m.icon.clone())
+            .filter(|s| !s.is_empty()),
+        parsed_tags: fm.map(|m| m.tags).unwrap_or_default(),
+        report,
+        repair_system_prefix,
+        repair_user_prompt,
+    })
 }
 
 fn resolve_repo_root(path: Option<PathBuf>) -> Result<PathBuf, String> {
@@ -445,6 +816,263 @@ async fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         },
+        Commands::ExportPack {
+            target,
+            section_dir,
+            instruction,
+            instruction_file,
+            locale,
+            allow_tools,
+            rich_mode,
+            sources,
+            current_body_file,
+            blueprint_pack,
+        } => {
+            let final_instruction = match instruction_file {
+                Some(path) => match fs::read_to_string(&path) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("Error reading instruction file {}: {e}", path.display());
+                        return ExitCode::from(2);
+                    }
+                },
+                None => instruction,
+            };
+            let current_body_override = match current_body_file {
+                Some(path) => match fs::read_to_string(&path) {
+                    Ok(s) => Some(s),
+                    Err(e) => {
+                        eprintln!("Error reading current body file {}: {e}", path.display());
+                        return ExitCode::from(2);
+                    }
+                },
+                None => None,
+            };
+            match run_export_pack(
+                &repo_root,
+                ExportPackOptions {
+                    target,
+                    section_dir,
+                    instruction: final_instruction,
+                    locale,
+                    allow_tools,
+                    rich_mode,
+                    sources,
+                    current_body_override,
+                    blueprint_pack,
+                },
+            ) {
+                Ok(out) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string(&out).unwrap_or_else(|_| "{}".to_string())
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Commands::VerifyMarkdown {
+            file,
+            target,
+            is_root_file,
+            expect_frontmatter,
+            original_body_file,
+            instruction,
+            planned_paths,
+            emit_repair_prompt,
+            locale,
+        } => {
+            let raw_markdown = match file {
+                Some(path) => match fs::read_to_string(&path) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("Error reading markdown file {}: {e}", path.display());
+                        return ExitCode::from(2);
+                    }
+                },
+                None => {
+                    let mut buf = String::new();
+                    if let Err(e) = std::io::stdin().read_to_string(&mut buf) {
+                        eprintln!("Error reading stdin: {e}");
+                        return ExitCode::from(2);
+                    }
+                    buf
+                }
+            };
+            let original_body = match original_body_file {
+                Some(path) => match fs::read_to_string(&path) {
+                    Ok(s) => Some(s),
+                    Err(e) => {
+                        eprintln!("Error reading original body file {}: {e}", path.display());
+                        return ExitCode::from(2);
+                    }
+                },
+                None => None,
+            };
+            match run_verify_markdown(
+                &repo_root,
+                VerifyMarkdownOptions {
+                    raw_markdown: &raw_markdown,
+                    target_rel_path: target.as_deref(),
+                    is_root_override: is_root_file,
+                    expect_frontmatter,
+                    original_body: original_body.as_deref(),
+                    instruction: &instruction,
+                    planned_paths: &planned_paths,
+                    emit_repair_prompt,
+                    locale: &locale,
+                },
+            ) {
+                Ok(report) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string(&report).unwrap_or_else(|_| "{}".to_string())
+                    );
+                    if report.passed {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::from(1)
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Commands::Dump { text, category } => {
+            let mut cfg = match nooki_core::config::load_nooki_config() {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("Error loading Nooki config: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let sid = match nooki_notes::ensure_default_sanctuary(&mut cfg) {
+                Ok(id) => id,
+                Err(e) => {
+                    eprintln!("Error initializing Sanctuary: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let _ = nooki_core::config::save_nooki_config(&cfg);
+            let Some(space) = cfg.spaces.iter().find(|s| s.id == sid) else {
+                eprintln!("Sanctuary space not found");
+                return ExitCode::from(2);
+            };
+            match nooki_notes::add_dump_entry(Path::new(&space.path), &text, category) {
+                Ok(entry) => {
+                    println!("🔮 Thought saved to Sanctuary ({})", entry.file_path);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        Commands::Tasks { all, json } => {
+            if all {
+                let cfg = match nooki_core::config::load_nooki_config() {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!("Error loading Nooki config: {e}");
+                        return ExitCode::from(2);
+                    }
+                };
+                let tasks = nooki_notes::list_global_tasks(&cfg.spaces);
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&tasks).unwrap_or_else(|_| "[]".to_string())
+                    );
+                } else {
+                    for t in tasks {
+                        let mark = if t.item.completed { "x" } else { " " };
+                        println!(
+                            "[{mark}] ({}) {} — {}",
+                            t.space_name, t.item.text, t.item.path
+                        );
+                    }
+                }
+                ExitCode::SUCCESS
+            } else {
+                match nooki_notes::list_project_tasks(&repo_root) {
+                    Ok(tasks) => {
+                        if json {
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&tasks)
+                                    .unwrap_or_else(|_| "[]".to_string())
+                            );
+                        } else {
+                            for t in tasks {
+                                let mark = if t.completed { "x" } else { " " };
+                                println!("[{mark}] {} ({}:{})", t.text, t.path, t.line_number);
+                            }
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        ExitCode::from(2)
+                    }
+                }
+            }
+        }
+        Commands::Commit { apply, lang } => {
+            let cfg = match load_config() {
+                Ok(c) => c,
+                Err(e) => {
+                    eprintln!("Error loading AI config: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let repo_str = repo_root.to_string_lossy().to_string();
+            match docnook_core::harness::commits::plan_ai_commits_with_drift(
+                &repo_str, &cfg.ai, &lang,
+            )
+            .await
+            {
+                Ok(plan) => {
+                    println!(
+                        "Model: {} | Planned commits: {} | Impacted docs: {}",
+                        plan.model_used,
+                        plan.commits.len(),
+                        plan.impacted_doc_pages.len()
+                    );
+                    for c in &plan.commits {
+                        println!("  • {} ({} files)", c.message, c.files.len());
+                    }
+                    if apply {
+                        match nooki_git::execute_commit_plan(
+                            &repo_str,
+                            &plan.commits,
+                            nooki_git::CommitPolicy::FullProject,
+                        ) {
+                            Ok(done) => {
+                                println!("✅ Created {} commit(s).", done.len());
+                                ExitCode::SUCCESS
+                            }
+                            Err(e) => {
+                                eprintln!("Commit execution failed: {e}");
+                                ExitCode::from(1)
+                            }
+                        }
+                    } else {
+                        ExitCode::SUCCESS
+                    }
+                }
+                Err(e) => {
+                    eprintln!("AI Commit planning failed: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
     }
 }
 
@@ -482,5 +1110,81 @@ mod tests {
         let good = run_check(dir.path(), false, false).unwrap();
         assert!(good.ok);
         assert_eq!(good.error_count, 0);
+    }
+
+    #[test]
+    fn export_pack_and_verify_markdown_work_end_to_end() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::create_dir_all(dir.path().join("docs/02-architecture")).unwrap();
+        fs::write(
+            dir.path().join("src/engine.rs"),
+            "pub fn run_engine() -> bool { true }\n",
+        )
+        .unwrap();
+
+        let pack = run_export_pack(
+            dir.path(),
+            ExportPackOptions {
+                target: None,
+                section_dir: Some("docs/02-architecture".to_string()),
+                instruction: "Document the engine module".to_string(),
+                locale: "en".to_string(),
+                allow_tools: false,
+                rich_mode: false,
+                sources: vec!["src/engine.rs".to_string()],
+                current_body_override: None,
+                blueprint_pack: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(pack.task_kind, "generate");
+        assert!(pack.system_prefix.contains("DocNook"));
+        assert!(pack.user_prompt.contains("src/engine.rs"));
+
+        let good_md = "---\ntitle: Engine Architecture\nicon: ⚙️\nstatus: draft\norder: 20\ntags:\n  - engine\n  - rust\n---\n\n## Overview\n\nThe core engine lives in `src/engine.rs` (`run_engine`).\n";
+        let ok_res = run_verify_markdown(
+            dir.path(),
+            VerifyMarkdownOptions {
+                raw_markdown: good_md,
+                target_rel_path: Some("docs/02-architecture/engine.md"),
+                is_root_override: Some(false),
+                expect_frontmatter: true,
+                original_body: None,
+                instruction: "Document the engine module",
+                planned_paths: &[],
+                emit_repair_prompt: true,
+                locale: "en",
+            },
+        )
+        .unwrap();
+        assert!(ok_res.passed);
+        assert!(ok_res.frontmatter_valid);
+        assert_eq!(ok_res.parsed_title.as_deref(), Some("Engine Architecture"));
+        assert!(ok_res.repair_user_prompt.is_none());
+
+        let bad_md = "## Overview\n\nSee `src/nonexistent.rs`.\n\n```mermaid\nflowchart TD\n  A[Node (bad)] --> B\n```\n";
+        let bad_res = run_verify_markdown(
+            dir.path(),
+            VerifyMarkdownOptions {
+                raw_markdown: bad_md,
+                target_rel_path: Some("docs/02-architecture/engine.md"),
+                is_root_override: Some(false),
+                expect_frontmatter: false,
+                original_body: None,
+                instruction: "update",
+                planned_paths: &[],
+                emit_repair_prompt: true,
+                locale: "en",
+            },
+        )
+        .unwrap();
+        assert!(!bad_res.passed);
+        assert!(bad_res.repair_user_prompt.is_some());
+        assert!(bad_res
+            .repair_user_prompt
+            .as_deref()
+            .unwrap()
+            .contains("src/nonexistent.rs"));
     }
 }

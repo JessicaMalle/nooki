@@ -1,3 +1,11 @@
 [workspace]
-members = ["crates/docnook-core", "crates/docnook-cli", "src-tauri"]
+members = [
+  "crates/nooki-core",
+  "crates/nooki-git",
+  "crates/nooki-forge",
+  "crates/nooki-notes",
+  "crates/docnook-core",
+  "crates/docnook-cli",
+  "src-tauri",
+]
 resolver = "2"

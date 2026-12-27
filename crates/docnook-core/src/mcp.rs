@@ -91,6 +91,56 @@ pub fn mcp_tool_definitions() -> Value {
                     }
                 }
             }
+        },
+        {
+            "name": "list_project_tasks",
+            "description": "Lists open and completed Markdown tasks (`- [ ]` / `- [x]`) across this repository's `docs/`, `TODO.md`, `ROADMAP.md`, and `README.md`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "only_open": {
+                        "type": "boolean",
+                        "description": "Return only incomplete tasks (default: false)."
+                    }
+                }
+            }
+        },
+        {
+            "name": "add_project_task",
+            "description": "Appends a Markdown task (`- [ ] ...`) into `TODO.md` or a specific relative Markdown file in this repository.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                    "text": { "type": "string", "description": "Task text." },
+                    "rel_path": { "type": "string", "description": "Optional target Markdown file (default: TODO.md)." },
+                    "due_date": { "type": "string", "description": "Optional YYYY-MM-DD due date." },
+                    "tags": { "type": "array", "items": { "type": "string" } }
+                }
+            }
+        },
+        {
+            "name": "capture_thought",
+            "description": "Opt-in Nooki Sanctuary tool: drops a thought into the user's Mental Dump Sanctuary (requires `mcp.expose_notes = true` in Nooki settings).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["content"],
+                "properties": {
+                    "content": { "type": "string" },
+                    "category": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "search_grimoires",
+            "description": "Opt-in Nooki Grimoires tool: searches across the user's personal Markdown Grimoires (requires `mcp.expose_notes = true` in Nooki settings).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                    "query": { "type": "string" }
+                }
+            }
         }
     ])
 }
@@ -342,6 +392,115 @@ fn call_get_docnook_conventions(repo_root: &Path, args: &Value) -> Value {
     tool_ok(text)
 }
 
+fn call_list_project_tasks(repo_root: &Path, args: &Value) -> Value {
+    let only_open = args["only_open"].as_bool().unwrap_or(false);
+    match nooki_notes::list_project_tasks(repo_root) {
+        Ok(mut items) => {
+            if only_open {
+                items.retain(|t| !t.completed);
+            }
+            tool_ok(serde_json::to_string_pretty(&items).unwrap_or_else(|_| "[]".to_string()))
+        }
+        Err(e) => tool_err(e),
+    }
+}
+
+fn call_add_project_task(repo_root: &Path, args: &Value) -> Value {
+    let text = args["text"].as_str().unwrap_or("").trim();
+    if text.is_empty() {
+        return tool_err("Missing required parameter `text`.");
+    }
+    let rel_path = args["rel_path"]
+        .as_str()
+        .map(String::from)
+        .or_else(|| Some("TODO.md".to_string()));
+    let due_date = args["due_date"].as_str().map(String::from);
+    let tags: Vec<String> = args["tags"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    match nooki_notes::add_task(repo_root, rel_path, text, due_date, &tags) {
+        Ok(item) => {
+            tool_ok(serde_json::to_string_pretty(&item).unwrap_or_else(|_| "{}".to_string()))
+        }
+        Err(e) => tool_err(e),
+    }
+}
+
+fn call_capture_thought(args: &Value) -> Value {
+    let cfg = match nooki_core::config::load_nooki_config() {
+        Ok(c) => c,
+        Err(e) => return tool_err(e),
+    };
+    if !cfg.mcp.expose_notes {
+        return tool_err(
+            "Privacy guard: personal notes & Sanctuary are disabled for MCP (`mcp.expose_notes = false`). Enable it in Nooki Settings -> MCP.",
+        );
+    }
+    let content = args["content"].as_str().unwrap_or("").trim();
+    if content.is_empty() {
+        return tool_err("Missing required parameter `content`.");
+    }
+    let category = args["category"].as_str().map(String::from);
+    let sanctuary = cfg
+        .sanctuary_space_id
+        .as_deref()
+        .and_then(|id| cfg.spaces.iter().find(|s| s.id == id));
+    let Some(space) = sanctuary else {
+        return tool_err("No Sanctuary space configured in Nooki.");
+    };
+    match nooki_notes::add_dump_entry(Path::new(&space.path), content, category) {
+        Ok(entry) => {
+            tool_ok(serde_json::to_string_pretty(&entry).unwrap_or_else(|_| "{}".to_string()))
+        }
+        Err(e) => tool_err(e),
+    }
+}
+
+fn call_search_grimoires(args: &Value) -> Value {
+    let cfg = match nooki_core::config::load_nooki_config() {
+        Ok(c) => c,
+        Err(e) => return tool_err(e),
+    };
+    if !cfg.mcp.expose_notes {
+        return tool_err(
+            "Privacy guard: personal Grimoires are disabled for MCP (`mcp.expose_notes = false`). Enable it in Nooki Settings -> MCP.",
+        );
+    }
+    let query = args["query"].as_str().unwrap_or("").trim();
+    if query.is_empty() {
+        return tool_err("Missing required parameter `query`.");
+    }
+    let mut hits = Vec::new();
+    for space in cfg
+        .spaces
+        .iter()
+        .filter(|s| s.kind == nooki_core::models::SpaceKind::Grimoire)
+    {
+        let root = Path::new(&space.path);
+        let meta = nooki_notes::read_grimoire_meta(root);
+        let assets = meta.assets_dir.as_deref().unwrap_or("assets");
+        if let Ok(found) = nooki_notes::search_notes(root, query, assets) {
+            for item in found {
+                hits.push(json!({
+                    "grimoire": space.name,
+                    "path": item.path,
+                    "title": item.title,
+                    "line_number": item.line_number,
+                    "snippet": item.snippet,
+                    "score": item.score,
+                }));
+            }
+        }
+    }
+    tool_ok(serde_json::to_string_pretty(&hits).unwrap_or_else(|_| "[]".to_string()))
+}
+
 /// Handles a single MCP JSON-RPC 2.0 request. Returns `None` for notifications (no `id`).
 pub fn handle_mcp_request(repo_root: &Path, request: &Value) -> Option<Value> {
     let method = request["method"].as_str().unwrap_or("");
@@ -382,7 +541,11 @@ pub fn handle_mcp_request(repo_root: &Path, request: &Value) -> Option<Value> {
                 "find_impacted_docs" => call_find_impacted_docs(repo_root, &args),
                 "validate_doc_page" => call_validate_doc_page(repo_root, &args),
                 "get_docnook_conventions" => call_get_docnook_conventions(repo_root, &args),
-                other => tool_err(format!("Unknown DocNook MCP tool: `{other}`")),
+                "list_project_tasks" => call_list_project_tasks(repo_root, &args),
+                "add_project_task" => call_add_project_task(repo_root, &args),
+                "capture_thought" => call_capture_thought(&args),
+                "search_grimoires" => call_search_grimoires(&args),
+                other => tool_err(format!("Unknown Nooki MCP tool: `{other}`")),
             };
             Ok(res)
         }
@@ -492,7 +655,7 @@ mod tests {
         )
         .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 9);
 
         // 3. get_repo_map
         let map = handle_mcp_request(
@@ -581,5 +744,134 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("docnook:manual"));
+
+        // 8. add_project_task & list_project_tasks
+        let added = handle_mcp_request(
+            dir.path(),
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": {
+                    "name": "add_project_task",
+                    "arguments": { "text": "Finish Nooki verification", "tags": ["nooki"] }
+                }
+            }),
+        )
+        .unwrap();
+        assert_eq!(added["result"]["isError"], false);
+
+        let listed = handle_mcp_request(
+            dir.path(),
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {
+                    "name": "list_project_tasks",
+                    "arguments": { "only_open": true }
+                }
+            }),
+        )
+        .unwrap();
+        assert_eq!(listed["result"]["isError"], false);
+        assert!(listed["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Finish Nooki verification"));
+    }
+
+    #[test]
+    fn mcp_privacy_guard_blocks_personal_notes_unless_opted_in() {
+        let _guard = nooki_core::config::config_guard().unwrap();
+        let cfg_dir = TempDir::new().unwrap();
+        let sanctuary_dir = TempDir::new().unwrap();
+        let grimoire_dir = TempDir::new().unwrap();
+        fs::write(
+            grimoire_dir.path().join("secret.md"),
+            "# Secret Plan\nPrivate keyword alpha.\n",
+        )
+        .unwrap();
+
+        let prev_env = std::env::var_os("NOOKI_CONFIG_DIR");
+        // SAFETY: guarded by global CONFIG_LOCK mutex during this test.
+        unsafe {
+            std::env::set_var("NOOKI_CONFIG_DIR", cfg_dir.path());
+        }
+
+        let mut cfg = nooki_core::models::NookiConfig::default();
+        cfg.mcp.expose_notes = false;
+        cfg.sanctuary_space_id = Some("sanctuary-1".to_string());
+        cfg.spaces.push(nooki_core::models::SpaceEntry {
+            id: "sanctuary-1".to_string(),
+            kind: nooki_core::models::SpaceKind::Sanctuary,
+            name: "Sanctuary".to_string(),
+            path: sanctuary_dir.path().to_string_lossy().to_string(),
+            color: None,
+            emoji: Some("🔮".to_string()),
+            icon_file: None,
+            lucide_icon: None,
+            push_target: "origin".to_string(),
+            pinned: false,
+            pinned_paths: Vec::new(),
+            auto_sync_enabled: false,
+            auto_sync_interval_secs: 60,
+            linked_grimoire_id: None,
+            last_opened_at: None,
+        });
+        cfg.spaces.push(nooki_core::models::SpaceEntry {
+            id: "grim-1".to_string(),
+            kind: nooki_core::models::SpaceKind::Grimoire,
+            name: "Private".to_string(),
+            path: grimoire_dir.path().to_string_lossy().to_string(),
+            color: None,
+            emoji: Some("📓".to_string()),
+            icon_file: None,
+            lucide_icon: None,
+            push_target: "origin".to_string(),
+            pinned: false,
+            pinned_paths: Vec::new(),
+            auto_sync_enabled: false,
+            auto_sync_interval_secs: 60,
+            linked_grimoire_id: None,
+            last_opened_at: None,
+        });
+        nooki_core::config::save_nooki_config(&cfg).unwrap();
+
+        let blocked_capture = call_capture_thought(&json!({ "content": "private thought" }));
+        assert_eq!(blocked_capture["isError"], true);
+        assert!(blocked_capture["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Privacy guard"));
+
+        let blocked_search = call_search_grimoires(&json!({ "query": "alpha" }));
+        assert_eq!(blocked_search["isError"], true);
+        assert!(blocked_search["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Privacy guard"));
+
+        // Opt-in explicitly -> allowed
+        cfg.mcp.expose_notes = true;
+        nooki_core::config::save_nooki_config(&cfg).unwrap();
+
+        let ok_capture = call_capture_thought(&json!({ "content": "opted in thought" }));
+        assert_eq!(ok_capture["isError"], false);
+
+        let ok_search = call_search_grimoires(&json!({ "query": "alpha" }));
+        assert_eq!(ok_search["isError"], false);
+        assert!(ok_search["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Secret Plan"));
+
+        // Restore env var
+        unsafe {
+            match prev_env {
+                Some(v) => std::env::set_var("NOOKI_CONFIG_DIR", v),
+                None => std::env::remove_var("NOOKI_CONFIG_DIR"),
+            }
+        }
     }
 }

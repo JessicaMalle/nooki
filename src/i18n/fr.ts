@@ -1,6 +1,6 @@
 export const fr = {
-  appName: 'DocNook',
-  tagline: 'Comprends et garde le contrôle sur tes projets générés par IA.',
+  appName: 'Nooki',
+  tagline: 'Git, documentation vivante, grimoires et sérénité dans un seul atelier.',
   common: {
     cancel: 'Annuler',
     save: 'Enregistrer',
@@ -33,9 +33,9 @@ export const fr = {
       'Ajoute un projet local pour parcourir sa documentation, visualiser son architecture et garder le contrôle sur le code généré par IA.',
     pagesCount: (n: number) => `${n} page${n > 1 ? 's' : ''}`,
     docChanges: (n: number) => `${n} modif${n > 1 ? 's' : ''} doc`,
-    removeFromLibrary: 'Retirer de DocNook (ne supprime rien sur le disque)',
+    removeFromLibrary: 'Retirer de Nooki (ne supprime rien sur le disque)',
     removeRepoConfirm: (name: string) =>
-      `Retirer « ${name} » de DocNook ? Les fichiers resteront sur le disque.`,
+      `Retirer « ${name} » de Nooki ? Les fichiers resteront sur le disque.`,
   },
   workspace: {
     switchProject: 'Changer de projet',

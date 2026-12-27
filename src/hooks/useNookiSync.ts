@@ -1,0 +1,55 @@
+import { useEffect, useRef } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import type { NookiConfig, SpaceFsEvent } from '@/types';
+
+export interface NookiSyncHandlers {
+  onConfigUpdated?: (cfg: NookiConfig) => void;
+  onDumpUpdated?: (entryId: string) => void;
+  onTasksUpdated?: (spaceId: string) => void;
+  onGitStatusChanged?: (spaceId: string) => void;
+  onSpaceFsChanged?: (event: SpaceFsEvent) => void;
+  onTrayAiCommit?: () => void;
+  onTrayPush?: () => void;
+}
+
+export function useNookiSync(handlers: NookiSyncHandlers) {
+  const ref = useRef(handlers);
+  ref.current = handlers;
+
+  useEffect(() => {
+    let active = true;
+    const unlisteners: Array<() => void> = [];
+
+    const bind = async () => {
+      try {
+        const subs = await Promise.all([
+          listen<NookiConfig>('nooki:config-updated', (e) => ref.current.onConfigUpdated?.(e.payload)),
+          listen<string>('nooki:dump-updated', (e) => ref.current.onDumpUpdated?.(e.payload)),
+          listen<string>('nooki:tasks-updated', (e) => ref.current.onTasksUpdated?.(e.payload)),
+          listen<string>('nooki:git-status-changed', (e) =>
+            ref.current.onGitStatusChanged?.(e.payload)
+          ),
+          listen<SpaceFsEvent>('nooki:space-fs-changed', (e) =>
+            ref.current.onSpaceFsChanged?.(e.payload)
+          ),
+          listen<void>('tray-ai-commit', () => ref.current.onTrayAiCommit?.()),
+          listen<void>('tray-push', () => ref.current.onTrayPush?.()),
+        ]);
+        if (!active) {
+          for (const u of subs) u();
+        } else {
+          unlisteners.push(...subs);
+        }
+      } catch {
+        // Ignore in non-Tauri Vitest/browser test environments
+      }
+    };
+
+    void bind();
+
+    return () => {
+      active = false;
+      for (const u of unlisteners) u();
+    };
+  }, []);
+}

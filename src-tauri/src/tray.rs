@@ -1,0 +1,129 @@
+use nooki_core::models::ModulesConfig;
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::windows::{open_quick_capture_window, open_sanctuary_window, show_and_focus_window};
+
+const TRAY_ID: &str = "nooki-tray";
+
+fn build_tray_menu(
+    app: &AppHandle,
+    modules: &ModulesConfig,
+) -> Result<Menu<tauri::Wry>, tauri::Error> {
+    let menu = Menu::new(app)?;
+    let open_i = MenuItem::with_id(app, "open_main", "Ouvrir Nooki", true, None::<&str>)?;
+    menu.append(&open_i)?;
+
+    if modules.sanctuary || modules.tasks {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        let capture_i = MenuItem::with_id(
+            app,
+            "quick_capture",
+            "Capture rapide (Sas / Tâche)",
+            true,
+            None::<&str>,
+        )?;
+        menu.append(&capture_i)?;
+        if modules.sanctuary {
+            let zen_i = MenuItem::with_id(
+                app,
+                "open_sanctuary",
+                "Ouvrir le Sas Zen",
+                true,
+                None::<&str>,
+            )?;
+            menu.append(&zen_i)?;
+        }
+    }
+
+    if modules.git {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+        let ai_commit_i = MenuItem::with_id(
+            app,
+            "tray_ai_commit",
+            "Commit IA (projet actif)",
+            true,
+            None::<&str>,
+        )?;
+        let push_i =
+            MenuItem::with_id(app, "tray_push", "Push (projet actif)", true, None::<&str>)?;
+        menu.append(&ai_commit_i)?;
+        menu.append(&push_i)?;
+    }
+
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    let quit_i = MenuItem::with_id(app, "quit", "Quitter Nooki", true, None::<&str>)?;
+    menu.append(&quit_i)?;
+    Ok(menu)
+}
+
+pub fn setup_tray(
+    app: &AppHandle,
+    modules: &ModulesConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let menu = build_tray_menu(app, modules)?;
+    let tray_icon_bytes = include_bytes!("../icons/tray-icon.png");
+    let tray_img = Image::from_bytes(tray_icon_bytes)?;
+
+    TrayIconBuilder::with_id(TRAY_ID)
+        .icon_templated(tray_img)
+        .tooltip("Nooki")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open_main" => {
+                show_and_focus_window(app, "main");
+            }
+            "quick_capture" => {
+                let _ = open_quick_capture_window(app);
+            }
+            "open_sanctuary" => {
+                let _ = open_sanctuary_window(app);
+            }
+            "tray_ai_commit" => {
+                show_and_focus_window(app, "main");
+                let _ = app.emit("tray-ai-commit", ());
+            }
+            "tray_push" => {
+                show_and_focus_window(app, "main");
+                let _ = app.emit("tray-push", ());
+            }
+            "quit" => {
+                if let Some(w) = app.try_state::<crate::watcher::MultiSpaceWatcher>() {
+                    w.stop_all();
+                }
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                if let Some(win) = app.get_webview_window("main") {
+                    if win.is_visible().unwrap_or(false) && win.is_focused().unwrap_or(false) {
+                        let _ = win.hide();
+                    } else {
+                        show_and_focus_window(app, "main");
+                    }
+                }
+            }
+        })
+        .build(app)?;
+
+    Ok(())
+}
+
+pub fn refresh_tray_menu(app: &AppHandle, modules: &ModulesConfig) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Ok(menu) = build_tray_menu(app, modules) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+}

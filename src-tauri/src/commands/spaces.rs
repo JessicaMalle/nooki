@@ -1,0 +1,444 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+
+use docnook_core::docs::{load_manifest, scan_parent_folder};
+use docnook_core::models::{RepoSummary, ScannedRepoCandidate};
+use nooki_core::config::{
+    config_guard, find_space_by_id, load_nooki_config, resolve_default_clone_dir, save_nooki_config,
+};
+use nooki_core::icons::{
+    delete_icon_file, pick_space_color, read_icon_as_data_url, save_space_icon_file,
+    validate_hex_color, validate_lucide_icon_name,
+};
+use nooki_core::models::{ModulesConfig, NookiConfig, SpaceEntry, SpaceKind, UniversalSearchHit};
+use nooki_core::search::UniversalSearchIndex;
+use tauri::{AppHandle, State, WebviewWindow};
+use uuid::Uuid;
+
+use crate::commands::{allow_space_assets, build_project_summary, rebuild_universal_search_index};
+use crate::tray::refresh_tray_menu;
+use crate::watcher::MultiSpaceWatcher;
+use crate::windows::{
+    broadcast_sync, list_open_windows as list_windows_impl, open_detached_space_window,
+    open_quick_capture_window, open_sanctuary_window, show_and_focus_window, OpenWindowInfo,
+};
+
+#[tauri::command]
+pub fn get_nooki_config() -> Result<NookiConfig, String> {
+    load_nooki_config()
+}
+
+#[tauri::command]
+pub fn save_nooki_config_cmd(app: AppHandle, config: NookiConfig) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    save_nooki_config(&config)?;
+    for s in &config.spaces {
+        let _ = allow_space_assets(&app, s);
+    }
+    refresh_tray_menu(&app, &config.modules);
+    broadcast_sync(&app, "nooki:config-updated", &config);
+    Ok(config)
+}
+
+#[tauri::command]
+pub fn apply_module_profile(app: AppHandle, profile: String) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.modules = ModulesConfig::from_profile(&profile);
+    save_nooki_config(&cfg)?;
+    refresh_tray_menu(&app, &cfg.modules);
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn update_modules(app: AppHandle, modules: ModulesConfig) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.modules = modules;
+    save_nooki_config(&cfg)?;
+    refresh_tray_menu(&app, &cfg.modules);
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn set_active_space(app: AppHandle, space_id: String) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let Some(space) = cfg.spaces.iter_mut().find(|s| s.id == space_id) {
+        space.last_opened_at = Some(chrono::Utc::now().timestamp());
+        cfg.active_space_id = Some(space_id);
+        save_nooki_config(&cfg)?;
+        broadcast_sync(&app, "nooki:config-updated", &cfg);
+    }
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn add_local_repo(app: AppHandle, path: String) -> Result<RepoSummary, String> {
+    let p = Path::new(path.trim());
+    if !p.is_dir() {
+        return Err("Le dossier sélectionné est introuvable".to_string());
+    }
+    let canon = fs::canonicalize(p)
+        .unwrap_or_else(|_| p.to_path_buf())
+        .to_string_lossy()
+        .to_string();
+
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let Some(existing) = cfg
+        .spaces
+        .iter()
+        .find(|s| s.path == canon && s.kind == SpaceKind::Project)
+    {
+        return Ok(build_project_summary(existing));
+    }
+
+    let manifest = load_manifest(Path::new(&canon));
+    let folder_name = Path::new(&canon)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Projet")
+        .to_string();
+    let id = Uuid::new_v4().to_string();
+    let entry = SpaceEntry {
+        id: id.clone(),
+        kind: SpaceKind::Project,
+        name: manifest
+            .as_ref()
+            .map(|m| m.name.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(folder_name),
+        path: canon,
+        color: Some(pick_space_color(cfg.spaces.len())),
+        emoji: Some(
+            manifest
+                .as_ref()
+                .map(|m| m.icon.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "📚".to_string()),
+        ),
+        icon_file: None,
+        lucide_icon: None,
+        push_target: "__all__".to_string(),
+        pinned: false,
+        pinned_paths: Vec::new(),
+        auto_sync_enabled: false,
+        auto_sync_interval_secs: 300,
+        linked_grimoire_id: None,
+        last_opened_at: Some(chrono::Utc::now().timestamp()),
+    };
+
+    allow_space_assets(&app, &entry)?;
+    let summary = build_project_summary(&entry);
+    cfg.spaces.push(entry);
+    cfg.active_space_id = Some(id);
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(summary)
+}
+
+#[tauri::command]
+pub fn add_multiple_repos(app: AppHandle, paths: Vec<String>) -> Result<Vec<RepoSummary>, String> {
+    let mut added = Vec::new();
+    for p in paths {
+        if let Ok(summary) = add_local_repo(app.clone(), p) {
+            added.push(summary);
+        }
+    }
+    Ok(added)
+}
+
+#[tauri::command]
+pub fn remove_repo(app: AppHandle, repo_id: String) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let Some(icon) = cfg
+        .spaces
+        .iter()
+        .find(|s| s.id == repo_id)
+        .and_then(|s| s.icon_file.clone())
+    {
+        delete_icon_file(&icon);
+    }
+    cfg.spaces.retain(|s| s.id != repo_id);
+    for s in &mut cfg.spaces {
+        if s.linked_grimoire_id.as_deref() == Some(repo_id.as_str()) {
+            s.linked_grimoire_id = None;
+        }
+    }
+    if cfg.active_space_id.as_deref() == Some(repo_id.as_str()) {
+        cfg.active_space_id = cfg
+            .spaces
+            .iter()
+            .find(|s| s.kind == SpaceKind::Project)
+            .or_else(|| cfg.spaces.first())
+            .map(|s| s.id.clone());
+    }
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn scan_folder(parent_path: String) -> Result<Vec<ScannedRepoCandidate>, String> {
+    let cfg = load_nooki_config()?;
+    let existing: HashSet<String> = cfg
+        .spaces
+        .iter()
+        .filter(|s| s.kind == SpaceKind::Project)
+        .map(|s| s.path.clone())
+        .collect();
+    scan_parent_folder(Path::new(parent_path.trim()), &existing)
+}
+
+#[tauri::command]
+pub fn set_space_color(
+    app: AppHandle,
+    space_id: String,
+    color: String,
+) -> Result<NookiConfig, String> {
+    let clean = validate_hex_color(&color)?;
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let space = cfg
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == space_id)
+        .ok_or_else(|| "Espace introuvable".to_string())?;
+    space.color = Some(clean);
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn set_space_lucide_icon(
+    app: AppHandle,
+    space_id: String,
+    lucide_icon: Option<String>,
+) -> Result<NookiConfig, String> {
+    let clean = match lucide_icon {
+        Some(n) if !n.trim().is_empty() => Some(validate_lucide_icon_name(&n)?),
+        _ => None,
+    };
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let space = cfg
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == space_id)
+        .ok_or_else(|| "Espace introuvable".to_string())?;
+    space.lucide_icon = clean;
+    if space.lucide_icon.is_some() {
+        if let Some(old) = space.icon_file.take() {
+            delete_icon_file(&old);
+        }
+    }
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn set_space_icon_file(
+    app: AppHandle,
+    space_id: String,
+    source_path: String,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if !cfg.spaces.iter().any(|s| s.id == space_id) {
+        return Err("Espace introuvable".to_string());
+    }
+    let filename = save_space_icon_file(&space_id, &source_path)?;
+    if let Some(space) = cfg.spaces.iter_mut().find(|s| s.id == space_id) {
+        if let Some(old) = space.icon_file.take() {
+            if old != filename {
+                delete_icon_file(&old);
+            }
+        }
+        space.icon_file = Some(filename);
+        space.lucide_icon = None;
+    }
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn clear_space_icon_file(app: AppHandle, space_id: String) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let Some(space) = cfg.spaces.iter_mut().find(|s| s.id == space_id) {
+        if let Some(old) = space.icon_file.take() {
+            delete_icon_file(&old);
+        }
+    }
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn get_space_icons() -> Result<HashMap<String, String>, String> {
+    let cfg = load_nooki_config()?;
+    let mut out = HashMap::new();
+    for s in &cfg.spaces {
+        if let Some(ref fname) = s.icon_file {
+            if let Some(url) = read_icon_as_data_url(fname) {
+                out.insert(s.id.clone(), url);
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn set_space_push_target(
+    app: AppHandle,
+    space_id: String,
+    push_target: String,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let space = cfg
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == space_id)
+        .ok_or_else(|| "Espace introuvable".to_string())?;
+    space.push_target = if push_target.trim().is_empty() {
+        "__all__".to_string()
+    } else {
+        push_target.trim().to_string()
+    };
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn set_project_linked_grimoire(
+    app: AppHandle,
+    project_id: String,
+    grimoire_id: Option<String>,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let Some(ref gid) = grimoire_id {
+        let valid = cfg
+            .spaces
+            .iter()
+            .any(|s| s.id == *gid && s.kind == SpaceKind::Grimoire);
+        if !valid {
+            return Err("Grimoire cible introuvable".to_string());
+        }
+    }
+    let proj = cfg
+        .spaces
+        .iter_mut()
+        .find(|s| s.id == project_id && s.kind == SpaceKind::Project)
+        .ok_or_else(|| "Projet introuvable".to_string())?;
+    proj.linked_grimoire_id = grimoire_id;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn get_default_clone_dir() -> Result<String, String> {
+    let cfg = load_nooki_config()?;
+    Ok(resolve_default_clone_dir(&cfg.default_clone_dir))
+}
+
+#[tauri::command]
+pub async fn rebuild_search_index() -> Result<usize, String> {
+    let cfg = load_nooki_config()?;
+    tokio::task::spawn_blocking(move || rebuild_universal_search_index(&cfg))
+        .await
+        .map_err(|e| format!("Indexation interrompue: {e}"))?
+}
+
+#[tauri::command]
+pub async fn universal_search(
+    query: String,
+    limit: Option<usize>,
+) -> Result<Vec<UniversalSearchHit>, String> {
+    let q = query.trim().to_string();
+    let max_hits = limit.unwrap_or(25);
+    let cfg = load_nooki_config()?;
+    tokio::task::spawn_blocking(move || {
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let idx = UniversalSearchIndex::open_default()?;
+        let hits = idx.query(&q, max_hits)?;
+        if hits.is_empty() {
+            let _ = rebuild_universal_search_index(&cfg);
+            let idx2 = UniversalSearchIndex::open_default()?;
+            return idx2.query(&q, max_hits);
+        }
+        Ok(hits)
+    })
+    .await
+    .map_err(|e| format!("Recherche universelle interrompue: {e}"))?
+}
+
+#[tauri::command]
+pub fn watch_space(
+    app: AppHandle,
+    window: WebviewWindow,
+    watcher: State<'_, MultiSpaceWatcher>,
+    space_id: String,
+) -> Result<(), String> {
+    let cfg = load_nooki_config()?;
+    let space = find_space_by_id(&cfg, &space_id)?;
+    let _ = allow_space_assets(&app, space);
+    watcher.watch_space_for_window(
+        app,
+        window.label().to_string(),
+        space.id.clone(),
+        Path::new(&space.path),
+        space.kind,
+    )
+}
+
+#[tauri::command]
+pub fn stop_watching(window: WebviewWindow, watcher: State<'_, MultiSpaceWatcher>) {
+    watcher.unwatch_window(window.label());
+}
+
+#[tauri::command]
+pub fn open_sanctuary_window_cmd(app: AppHandle) -> Result<String, String> {
+    open_sanctuary_window(&app)
+}
+
+#[tauri::command]
+pub fn open_quick_capture_window_cmd(app: AppHandle) -> Result<String, String> {
+    open_quick_capture_window(&app)
+}
+
+#[tauri::command]
+pub fn open_detached_space_window_cmd(
+    app: AppHandle,
+    space_id: String,
+    mode: String,
+) -> Result<String, String> {
+    let cfg = load_nooki_config()?;
+    let space = find_space_by_id(&cfg, &space_id)?;
+    let _ = allow_space_assets(&app, space);
+    open_detached_space_window(&app, &space.id, &space.name, &mode)
+}
+
+#[tauri::command]
+pub fn list_open_windows_cmd(app: AppHandle) -> Vec<OpenWindowInfo> {
+    list_windows_impl(&app)
+}
+
+#[tauri::command]
+pub fn focus_window_cmd(app: AppHandle, label: String) -> bool {
+    show_and_focus_window(&app, &label)
+}

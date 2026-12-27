@@ -1,0 +1,309 @@
+use docnook_core::harness::commits::{plan_ai_commits_with_drift, AiCommitPlanResponse};
+use nooki_core::config::{config_guard, find_space_by_id, load_nooki_config, save_nooki_config};
+use nooki_forge::resolve_github_token;
+use nooki_git::{
+    add_remote, clone_repo, execute_commit_plan, get_commit_diff, get_commit_history,
+    get_file_diff, get_repo_status, git_fetch_all, git_pull, git_push, init_git_repo,
+    inspect_directory, remove_remote, set_remote_url, CommitInfo, CommitPolicy, ExecutedCommit,
+    MultiPushResult, PathInspection, PlannedCommit, RepoStatus,
+};
+use serde::{Deserialize, Serialize};
+use tauri::AppHandle;
+
+use crate::commands::spaces::add_local_repo;
+use crate::commands::to_docnook_ai_config;
+use crate::windows::broadcast_sync;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiCommitResult {
+    pub model_used: String,
+    pub commits: Vec<ExecutedCommit>,
+}
+
+fn resolve_repo_path(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<String, String> {
+    if let Some(p) = repo_path.filter(|s| !s.trim().is_empty()) {
+        return Ok(p);
+    }
+    let cfg = load_nooki_config()?;
+    if let Some(sid) = space_id {
+        return Ok(find_space_by_id(&cfg, &sid)?.path.clone());
+    }
+    if let Some(ref active) = cfg.active_space_id {
+        if let Ok(s) = find_space_by_id(&cfg, active) {
+            return Ok(s.path.clone());
+        }
+    }
+    Err("Aucun projet Git sélectionné".to_string())
+}
+
+#[tauri::command]
+pub async fn get_git_repo_status(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<RepoStatus, String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    tokio::task::spawn_blocking(move || get_repo_status(&rp))
+        .await
+        .map_err(|e| format!("Statut Git interrompu: {e}"))?
+}
+
+#[tauri::command]
+pub async fn get_git_file_diff(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    file_path: String,
+    status: String,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    tokio::task::spawn_blocking(move || get_file_diff(&rp, &file_path, &status))
+        .await
+        .map_err(|e| format!("Diff Git interrompu: {e}"))?
+}
+
+#[tauri::command]
+pub async fn get_git_commit_history(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<CommitInfo>, String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    let lim = limit.unwrap_or(40);
+    tokio::task::spawn_blocking(move || get_commit_history(&rp, lim))
+        .await
+        .map_err(|e| format!("Historique Git interrompu: {e}"))?
+}
+
+#[tauri::command]
+pub async fn get_git_commit_diff(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    hash: String,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    tokio::task::spawn_blocking(move || get_commit_diff(&rp, &hash))
+        .await
+        .map_err(|e| format!("Diff commit interrompu: {e}"))?
+}
+
+#[tauri::command]
+pub async fn plan_ai_commits(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<AiCommitPlanResponse, String> {
+    let cfg = load_nooki_config()?;
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    let ai = to_docnook_ai_config(&cfg);
+    plan_ai_commits_with_drift(&rp, &ai, &cfg.ai.commit_language).await
+}
+
+#[tauri::command]
+pub async fn execute_git_commit_plan(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    commits: Vec<PlannedCommit>,
+) -> Result<Vec<ExecutedCommit>, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || {
+        execute_commit_plan(&rp, &commits, CommitPolicy::FullProject)
+    })
+    .await
+    .map_err(|e| format!("Exécution commit interrompue: {e}"))??;
+
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn ai_commit_now(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<AiCommitResult, String> {
+    let cfg = load_nooki_config()?;
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let ai = to_docnook_ai_config(&cfg);
+    let plan = plan_ai_commits_with_drift(&rp, &ai, &cfg.ai.commit_language).await?;
+    let planned_commits = plan.commits.clone();
+    let executed = tokio::task::spawn_blocking(move || {
+        execute_commit_plan(&rp, &planned_commits, CommitPolicy::FullProject)
+    })
+    .await
+    .map_err(|e| format!("Commit IA interrompu: {e}"))??;
+
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(AiCommitResult {
+        model_used: plan.model_used,
+        commits: executed,
+    })
+}
+
+#[tauri::command]
+pub fn git_add_remote(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    name: String,
+    url: String,
+) -> Result<(), String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    add_remote(&rp, &name, &url)
+}
+
+#[tauri::command]
+pub fn git_set_remote_url(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    name: String,
+    url: String,
+) -> Result<(), String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    set_remote_url(&rp, &name, &url)
+}
+
+#[tauri::command]
+pub fn git_remove_remote(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    name: String,
+) -> Result<(), String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    remove_remote(&rp, &name)
+}
+
+#[tauri::command]
+pub async fn git_fetch_all_cmd(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<String, String> {
+    let cfg = load_nooki_config()?;
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || git_fetch_all(&rp, &cfg.gitnook, &cfg.github))
+        .await
+        .map_err(|e| format!("Fetch interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_push_project(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    target: Option<String>,
+    force: Option<bool>,
+) -> Result<MultiPushResult, String> {
+    let cfg = load_nooki_config()?;
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let tgt = target.unwrap_or_else(|| "__all__".to_string());
+    let f = force.unwrap_or(false);
+    let res =
+        tokio::task::spawn_blocking(move || git_push(&rp, &tgt, f, &cfg.gitnook, &cfg.github))
+            .await
+            .map_err(|e| format!("Push interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_pull_project(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    remote: Option<String>,
+) -> Result<String, String> {
+    let cfg = load_nooki_config()?;
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || {
+        git_pull(&rp, remote.as_deref(), &cfg.gitnook, &cfg.github)
+    })
+    .await
+    .map_err(|e| format!("Pull interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn inspect_directory_cmd(path: String) -> PathInspection {
+    inspect_directory(&path)
+}
+
+#[tauri::command]
+pub async fn init_git_project(
+    app: AppHandle,
+    parent_dir: String,
+    folder_name: Option<String>,
+    default_branch: String,
+    create_readme: bool,
+    initial_commit: bool,
+) -> Result<docnook_core::models::RepoSummary, String> {
+    let parent_for_cfg = parent_dir.clone();
+    let created_path = tokio::task::spawn_blocking(move || {
+        init_git_repo(
+            &parent_dir,
+            folder_name.as_deref(),
+            &default_branch,
+            create_readme,
+            initial_commit,
+        )
+    })
+    .await
+    .map_err(|e| format!("Initialisation Git interrompue: {e}"))??;
+
+    {
+        let _guard = config_guard()?;
+        let mut cfg = load_nooki_config()?;
+        if !parent_for_cfg.trim().is_empty() {
+            cfg.default_clone_dir = parent_for_cfg;
+            let _ = save_nooki_config(&cfg);
+        }
+    }
+    add_local_repo(app, created_path)
+}
+
+#[tauri::command]
+pub async fn clone_remote_project(
+    app: AppHandle,
+    url: String,
+    parent_dir: String,
+    folder_name: String,
+) -> Result<docnook_core::models::RepoSummary, String> {
+    let cfg = load_nooki_config()?;
+    let parent_for_cfg = parent_dir.clone();
+    let cloned_path = tokio::task::spawn_blocking(move || {
+        let resolved_gh = resolve_github_token(&cfg.github).map(|(t, _)| t);
+        clone_repo(
+            &url,
+            &parent_dir,
+            &folder_name,
+            &cfg.gitnook,
+            &cfg.github,
+            resolved_gh.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("Clonage interrompu: {e}"))??;
+
+    {
+        let _guard = config_guard()?;
+        let mut cfg2 = load_nooki_config()?;
+        if !parent_for_cfg.trim().is_empty() {
+            cfg2.default_clone_dir = parent_for_cfg;
+            let _ = save_nooki_config(&cfg2);
+        }
+    }
+    add_local_repo(app, cloned_path)
+}

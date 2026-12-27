@@ -39,5 +39,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
-      - name: Dogfood DocNook documentation check
-        run: cargo run -p docnook-cli -- check
+      - name: Dogfood Nooki & DocNook CLI documentation check
+        run: |
+          cargo run -p docnook-cli --bin nooki -- check
+          cargo run -p docnook-cli --bin docnook -- check

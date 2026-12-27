@@ -1,0 +1,15 @@
+[package]
+name = "nooki-git"
+version = "0.2.0"
+description = "Unified local-first Git engine for Nooki (Full Project, Doc-Scoped ADR-001, and Vault Sync)"
+authors = ["Jessica"]
+edition = "2021"
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+nooki-core = { path = "../nooki-core" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3"

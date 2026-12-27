@@ -1,0 +1,557 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Archive,
+  BookOpen,
+  Check,
+  ExternalLink,
+  FolderGit2,
+  Loader2,
+  Moon,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Wand2,
+} from 'lucide-react';
+import { Modal } from '@/components/ui/Modal';
+import { api } from '@/lib/tauri';
+import type { DumpEntry, DumpTriageSuggestion, SpaceEntry } from '@/types';
+
+interface SanctuaryViewProps {
+  allSpaces: SpaceEntry[];
+  refreshSignal: number;
+  isStandaloneWindow?: boolean;
+  onDetachZen?: () => void;
+  onToast: (msg: string) => void;
+}
+
+export function SanctuaryView({
+  allSpaces,
+  refreshSignal,
+  isStandaloneWindow,
+  onDetachZen,
+  onToast,
+}: SanctuaryViewProps) {
+  const [entries, setEntries] = useState<DumpEntry[]>([]);
+  const [tab, setTab] = useState<'release' | 'sort' | 'archive'>('release');
+  const [draft, setDraft] = useState('');
+  const [category, setCategory] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [savedPulse, setSavedPulse] = useState(false);
+
+  // Triage modal state (Grimoire OR Project Doc/ADR OR Project Task!)
+  const [triageTarget, setTriageTarget] = useState<DumpEntry | null>(null);
+  const [destKind, setDestKind] = useState<'grimoire' | 'project_doc' | 'project_task'>('grimoire');
+  const [targetSpaceId, setTargetSpaceId] = useState('');
+  const [sectionDir, setSectionDir] = useState('docs/04-decisions');
+  const [destTitle, setDestTitle] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiSuggestion, setAiSuggestion] = useState<DumpTriageSuggestion | null>(null);
+  const [moving, setMoving] = useState(false);
+
+  const grimoires = useMemo(
+    () => allSpaces.filter((s) => s.kind === 'grimoire'),
+    [allSpaces]
+  );
+  const projects = useMemo(
+    () => allSpaces.filter((s) => s.kind === 'project'),
+    [allSpaces]
+  );
+
+  const loadEntries = useCallback(async () => {
+    try {
+      const list = await api.listDumpEntries();
+      setEntries(list);
+    } catch (e) {
+      onToast(String(e));
+    }
+  }, [onToast]);
+
+  useEffect(() => {
+    void loadEntries();
+  }, [loadEntries, refreshSignal]);
+
+  const openEntries = useMemo(() => entries.filter((e) => e.status === 'open'), [entries]);
+  const archivedEntries = useMemo(() => entries.filter((e) => e.status !== 'open'), [entries]);
+
+  const handleDrop = async () => {
+    if (!draft.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await api.addDumpEntry(draft.trim(), category.trim() || undefined);
+      setDraft('');
+      setSavedPulse(true);
+      await loadEntries();
+      window.setTimeout(() => setSavedPulse(false), 2000);
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openTriage = (entry: DumpEntry) => {
+    setTriageTarget(entry);
+    setAiSuggestion(null);
+    const defaultTitle = entry.content.split('\n')[0].slice(0, 56);
+    setDestTitle(defaultTitle);
+    if (grimoires.length > 0) {
+      setDestKind('grimoire');
+      setTargetSpaceId(grimoires[0].id);
+    } else if (projects.length > 0) {
+      setDestKind('project_doc');
+      setTargetSpaceId(projects[0].id);
+    }
+  };
+
+  const askNookiAiTriage = async () => {
+    if (!triageTarget) return;
+    setAiLoading(true);
+    try {
+      const suggestion = await api.suggestDumpTriageAi(triageTarget.content);
+      setAiSuggestion(suggestion);
+      setDestTitle(suggestion.suggested_title);
+      if (suggestion.suggested_action === 'project_doc' && projects.length > 0) {
+        setDestKind('project_doc');
+        setTargetSpaceId(
+          projects.find((p) => p.id === suggestion.target_space_id)?.id ?? projects[0].id
+        );
+        if (suggestion.target_section) setSectionDir(suggestion.target_section);
+      } else if (suggestion.suggested_action === 'project_task' && projects.length > 0) {
+        setDestKind('project_task');
+        setTargetSpaceId(
+          projects.find((p) => p.id === suggestion.target_space_id)?.id ?? projects[0].id
+        );
+      } else if (grimoires.length > 0) {
+        setDestKind('grimoire');
+        setTargetSpaceId(
+          grimoires.find((g) => g.id === suggestion.target_space_id)?.id ?? grimoires[0].id
+        );
+      }
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const confirmTriage = async () => {
+    if (!triageTarget || !targetSpaceId) return;
+    setMoving(true);
+    try {
+      if (destKind === 'grimoire') {
+        await api.moveDumpEntryToGrimoire({
+          entryFilePath: triageTarget.filePath,
+          targetGrimoireId: targetSpaceId,
+          mode: 'new_note',
+          newNoteTitle: destTitle.trim() || undefined,
+        });
+        onToast('Pensée rangée dans le Grimoire ✨');
+      } else {
+        await api.moveDumpEntryToProjectDoc({
+          entryFilePath: triageTarget.filePath,
+          projectId: targetSpaceId,
+          sectionDir,
+          title: destTitle.trim(),
+          asTask: destKind === 'project_task',
+        });
+        onToast(
+          destKind === 'project_task'
+            ? 'Pensée transformée en tâche projet ✅'
+            : 'Pensée transformée en page Doc / ADR 📚'
+        );
+      }
+      setTriageTarget(null);
+      await loadEntries();
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setMoving(false);
+    }
+  };
+
+  return (
+    <div
+      className="flex-1 h-full flex flex-col overflow-hidden"
+      style={{
+        background:
+          'radial-gradient(circle at 80% 10%, rgba(167, 139, 250, 0.14), transparent 45%), var(--bg-zen)',
+      }}
+    >
+      {/* Calm Zen Header — uniform h-[52px] 3-column grid */}
+      <header
+        className="h-[52px] px-5 border-b grid items-center gap-3 shrink-0 select-none"
+        style={{
+          gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Moon className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
+          <span className="font-semibold text-[13.5px] tracking-tight truncate">
+            Sas de décharge mentale
+          </span>
+          <span
+            className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
+            style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+          >
+            {openEntries.length} à trier
+          </span>
+        </div>
+
+        <nav
+          aria-label="Vues du Sas"
+          className="inline-flex p-1 rounded-xl border text-xs justify-self-center"
+          style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+        >
+          {(
+            [
+              ['release', 'Déposer'],
+              ['sort', `Trier (${openEntries.length})`],
+              ['archive', `Archives (${archivedEntries.length})`],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={tab === id}
+              onClick={() => setTab(id)}
+              className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                tab === id
+                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="flex items-center justify-end gap-1.5 justify-self-end">
+          {!isStandaloneWindow && onDetachZen && (
+            <button
+              type="button"
+              onClick={onDetachZen}
+              title="Ouvrir le Sas dans une fenêtre Zen séparée"
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+              <span>Fenêtre Zen</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <div className="flex-1 overflow-y-auto scroller px-6 py-8">
+        <div className="max-w-2xl mx-auto flex flex-col gap-6">
+          {tab === 'release' && (
+            <>
+              <div className="text-center flex flex-col gap-1.5">
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  Pose ce qui tourne dans ta tête 🔮
+                </h1>
+                <p className="text-sm text-[var(--text-secondary)]">
+                  Sans pression, sans mise en forme. Tu pourras trier vers un Grimoire, une ADR
+                  projet ou une tâche quand tu seras prête.
+                </p>
+              </div>
+
+              <div
+                className="rounded-2xl border p-4 flex flex-col gap-3 shadow-sm"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <textarea
+                  rows={5}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleDrop();
+                    }
+                  }}
+                  placeholder="Une idée tardive, un souci, une piste d'architecture pour un projet…"
+                  className="w-full bg-transparent text-sm leading-relaxed outline-none resize-none placeholder:text-[var(--text-muted)]"
+                />
+                <div className="flex items-center justify-between gap-3 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <input
+                    type="text"
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    placeholder="Catégorie optionnelle (idée, jeu, perso…)"
+                    className="flex-1 bg-transparent text-xs outline-none text-[var(--text-secondary)]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!draft.trim() || submitting}
+                    onClick={() => void handleDrop()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-45 cursor-pointer"
+                    style={{ background: 'var(--brand-gradient)' }}
+                  >
+                    {savedPulse ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        Déposé
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-3.5 h-3.5" />
+                        Déposer (⌘↵)
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {openEntries.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <div className="text-xs font-medium text-[var(--text-muted)]">
+                    Déposées récemment
+                  </div>
+                  {openEntries.slice(0, 4).map((e) => (
+                    <div
+                      key={e.id}
+                      className="rounded-xl border px-4 py-3 text-sm text-[var(--text-secondary)] flex items-start justify-between gap-3"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      <p className="whitespace-pre-wrap leading-relaxed">{e.content}</p>
+                      <button
+                        type="button"
+                        onClick={() => openTriage(e)}
+                        className="shrink-0 px-2.5 py-1 rounded-lg text-xs border hover:bg-[var(--bg-elevated)] text-[var(--accent)] cursor-pointer"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        Trier
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === 'sort' && (
+            <div className="flex flex-col gap-3">
+              {openEntries.length === 0 ? (
+                <div className="text-center py-12 text-sm text-[var(--text-muted)]">
+                  Tout est trié — esprit léger ✨
+                </div>
+              ) : (
+                openEntries.map((e) => (
+                  <div
+                    key={e.id}
+                    className="rounded-2xl border p-4 flex flex-col gap-3"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                      <span>{new Date(e.createdAt).toLocaleString()}</span>
+                      {e.category && (
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[var(--accent)]"
+                          style={{ backgroundColor: 'var(--accent-soft)' }}
+                        >
+                          #{e.category}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm whitespace-pre-wrap leading-relaxed">{e.content}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openTriage(e)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-white cursor-pointer"
+                        style={{ backgroundColor: 'var(--accent-strong)' }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Ranger (Grimoire / Projet / Tâche)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.updateDumpEntryStatus(e.filePath, 'archived');
+                          await loadEntries();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        <Archive className="w-3.5 h-3.5" />
+                        Laisser aller
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {tab === 'archive' && (
+            <div className="flex flex-col gap-2.5">
+              {archivedEntries.length === 0 ? (
+                <div className="text-center py-12 text-sm text-[var(--text-muted)]">
+                  Aucune archive pour le moment.
+                </div>
+              ) : (
+                archivedEntries.map((e) => (
+                  <div
+                    key={e.id}
+                    className="rounded-xl border p-3.5 flex items-start justify-between gap-3 opacity-80"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        {e.status === 'moved' && e.movedTo ? `Rangée → ${e.movedTo}` : 'Archivée'}
+                      </div>
+                      <p className="text-xs mt-1 whitespace-pre-wrap">{e.content}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.updateDumpEntryStatus(e.filePath, 'open');
+                        await loadEntries();
+                      }}
+                      title="Remettre dans les pensées ouvertes"
+                      className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* KILLER SYNERGY #2: Triage Modal (Grimoire OR Project Doc/ADR OR Project Task + Nooki AI) */}
+      <Modal
+        open={Boolean(triageTarget)}
+        onClose={() => setTriageTarget(null)}
+        title="Ranger cette pensée"
+        maxWidth="max-w-lg"
+      >
+        {triageTarget && (
+          <div className="p-5 flex flex-col gap-4 text-xs">
+            <div
+              className="rounded-xl border p-3 text-[var(--text-secondary)] max-h-28 overflow-y-auto whitespace-pre-wrap"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              {triageTarget.content}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[var(--text-secondary)]">Destination</span>
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={() => void askNookiAiTriage()}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium border hover:bg-[var(--bg-elevated)] text-[var(--accent)] cursor-pointer disabled:opacity-50"
+                style={{ borderColor: 'var(--border-strong)' }}
+              >
+                {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
+                Suggérer avec Nooki IA
+              </button>
+            </div>
+
+            {aiSuggestion && (
+              <div
+                className="rounded-xl border px-3 py-2 text-[11px]"
+                style={{ backgroundColor: 'var(--accent-soft)', borderColor: 'var(--border-strong)' }}
+              >
+                Suggestion ({aiSuggestion.model_used}) : <strong>{aiSuggestion.suggested_action}</strong> · #
+                {aiSuggestion.suggested_category}
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['grimoire', 'Note Grimoire', BookOpen],
+                  ['project_doc', 'Doc / ADR Projet', FolderGit2],
+                  ['project_task', 'Tâche Projet', Check],
+                ] as const
+              ).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setDestKind(id);
+                    const list = id === 'grimoire' ? grimoires : projects;
+                    setTargetSpaceId(list[0]?.id ?? '');
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl border font-medium cursor-pointer ${
+                    destKind === id
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
+                      : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                  }`}
+                  style={{ borderColor: destKind === id ? 'var(--accent)' : 'var(--border-subtle)' }}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <select
+              value={targetSpaceId}
+              onChange={(e) => setTargetSpaceId(e.target.value)}
+              className="px-3 py-2 rounded-xl border bg-[var(--bg-elevated)]"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              {(destKind === 'grimoire' ? grimoires : projects).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.emoji || (s.kind === 'project' ? '📚' : '📓')} {s.name}
+                </option>
+              ))}
+            </select>
+
+            {destKind === 'project_doc' && (
+              <select
+                value={sectionDir}
+                onChange={(e) => setSectionDir(e.target.value)}
+                className="px-3 py-2 rounded-xl border bg-[var(--bg-elevated)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <option value="docs/01-overview">docs/01-overview (Vision & Specs)</option>
+                <option value="docs/02-architecture">docs/02-architecture</option>
+                <option value="docs/03-guides">docs/03-guides</option>
+                <option value="docs/04-decisions">docs/04-decisions (ADR)</option>
+                <option value="docs/05-reference">docs/05-reference</option>
+              </select>
+            )}
+
+            {destKind !== 'project_task' && (
+              <input
+                type="text"
+                value={destTitle}
+                onChange={(e) => setDestTitle(e.target.value)}
+                placeholder="Titre de la note / page…"
+                className="px-3 py-2 rounded-xl border bg-[var(--bg-elevated)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+            )}
+
+            <button
+              type="button"
+              disabled={!targetSpaceId || moving}
+              onClick={() => void confirmTriage()}
+              className="self-end px-4 py-2 rounded-xl font-semibold text-white disabled:opacity-45 cursor-pointer"
+              style={{ backgroundColor: 'var(--accent-strong)' }}
+            >
+              {moving ? 'Déplacement…' : 'Ranger maintenant'}
+            </button>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

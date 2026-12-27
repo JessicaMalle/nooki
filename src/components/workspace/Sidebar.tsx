@@ -23,6 +23,7 @@ interface SidebarProps {
   sections: DocTreeNode[];
   activeRelPath: string | null;
   pageDriftMap?: Map<string, PageDriftInfo>;
+  embeddedInNooki?: boolean;
   onSelectPage: (relPath: string) => void;
   onNewPage: (parentDir: string) => void;
   onSwitchRepo: (repoId: string) => void;
@@ -41,6 +42,7 @@ export function Sidebar({
   sections,
   activeRelPath,
   pageDriftMap,
+  embeddedInNooki = false,
   onSelectPage,
   onNewPage,
   onSwitchRepo,
@@ -192,11 +194,13 @@ export function Sidebar({
       className="w-64 shrink-0 border-r flex flex-col bg-[var(--bg-surface)]"
       style={{ borderColor: 'var(--border-subtle)' }}
     >
-      {/* macOS traffic lights drag spacer */}
-      <div className="titlebar-drag h-10 shrink-0" />
+      {!embeddedInNooki && (
+        <>
+          {/* macOS traffic lights drag spacer */}
+          <div className="titlebar-drag h-10 shrink-0" />
 
-      {/* Project Switcher */}
-      <div ref={switcherRef} className="relative px-3 pb-2.5">
+          {/* Project Switcher */}
+          <div ref={switcherRef} className="relative px-3 pb-2.5">
         <button
           ref={triggerRef}
           type="button"
@@ -321,9 +325,31 @@ export function Sidebar({
           <kbd className="font-mono text-[10px] opacity-80">⌘K</kbd>
         </button>
       </div>
+        </>
+      )}
+
+      {embeddedInNooki && (
+        <div
+          className="h-11 px-3 border-b flex items-center justify-between gap-2 shrink-0"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            {t.workspace.documentation}
+          </span>
+          <button
+            type="button"
+            onClick={() => onNewPage(sections[0]?.dir_path || 'docs')}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
+            title={t.workspace.newPage}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Page</span>
+          </button>
+        </div>
+      )}
 
       {/* Tree Navigation */}
-      <div className="flex-1 overflow-y-auto scroller px-2.5 pb-4 space-y-5">
+      <div className={`flex-1 overflow-y-auto scroller px-2.5 pb-4 space-y-5 ${embeddedInNooki ? 'pt-3' : ''}`}>
         {rootFiles.length > 0 && (
           <div>
             <div className="px-2 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -407,20 +433,22 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Discreet Sidebar Footer */}
-      <div
-        className="shrink-0 px-3 py-2.5 border-t flex items-center justify-between"
-        style={{ borderColor: 'var(--border-subtle)' }}
-      >
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="inline-flex items-center gap-2 px-2 py-1 rounded-lg text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+      {/* Discreet Sidebar Footer (hidden when embedded in Nooki since Rail has Settings) */}
+      {!embeddedInNooki && (
+        <div
+          className="shrink-0 px-3 py-2.5 border-t flex items-center justify-between"
+          style={{ borderColor: 'var(--border-subtle)' }}
         >
-          <Settings className="w-3.5 h-3.5" />
-          <span>{t.home.settings}</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="inline-flex items-center gap-2 px-2 py-1 rounded-lg text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span>{t.home.settings}</span>
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

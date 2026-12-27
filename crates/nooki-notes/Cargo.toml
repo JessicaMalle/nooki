@@ -1,0 +1,21 @@
+[package]
+name = "nooki-notes"
+version = "0.2.0"
+description = "Grimoires, Markdown notes, wikilinks/backlinks, cross-space tasks, and Mental Dump Sanctuary for Nooki"
+authors = ["Jessica"]
+edition = "2021"
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "5"
+nooki-core = { path = "../nooki-core" }
+nooki-git = { path = "../nooki-git" }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = "3"

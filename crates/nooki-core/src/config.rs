@@ -1,0 +1,106 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use crate::fsutil::{ensure_private_dir, write_atomic};
+use crate::migrate::{migrate_from_legacy_sources, LegacySources};
+use crate::models::{NookiConfig, SpaceEntry, SpaceKind};
+
+static CONFIG_LOCK: Mutex<()> = Mutex::new(());
+
+pub fn config_guard() -> Result<MutexGuard<'static, ()>, String> {
+    CONFIG_LOCK
+        .lock()
+        .map_err(|_| "Verrou de configuration Nooki corrompu".to_string())
+}
+
+pub fn nooki_config_dir() -> Result<PathBuf, String> {
+    if let Ok(override_dir) = std::env::var("NOOKI_CONFIG_DIR") {
+        let trimmed = override_dir.trim();
+        if !trimmed.is_empty() {
+            let dir = PathBuf::from(trimmed);
+            ensure_private_dir(&dir)?;
+            return Ok(dir);
+        }
+    }
+    let home = dirs::home_dir()
+        .ok_or_else(|| "Impossible de localiser le répertoire personnel".to_string())?;
+    let dir = home.join(".config").join("nooki");
+    ensure_private_dir(&dir)?;
+    Ok(dir)
+}
+
+pub fn config_file_path() -> Result<PathBuf, String> {
+    Ok(nooki_config_dir()?.join("config.json"))
+}
+
+pub fn load_nooki_config() -> Result<NookiConfig, String> {
+    let path = config_file_path()?;
+    if !path.exists() {
+        let icons_dir = nooki_config_dir()?.join("icons");
+        let sources = LegacySources::discover_default();
+        let (cfg, migrated) = migrate_from_legacy_sources(&sources, &icons_dir);
+        if migrated {
+            let _ = save_nooki_config(&cfg);
+        }
+        return Ok(cfg);
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("Impossible de lire la config Nooki: {e}"))?;
+    let mut cfg: NookiConfig = serde_json::from_str(&raw)
+        .map_err(|e| format!("Configuration Nooki JSON invalide: {e}"))?;
+
+    // Enforce safety invariant: code projects can never enable background auto-sync.
+    for space in &mut cfg.spaces {
+        if space.kind == SpaceKind::Project {
+            space.auto_sync_enabled = false;
+        }
+    }
+    Ok(cfg)
+}
+
+/// Caller should hold `config_guard()` for read-modify-write transactions.
+pub fn save_nooki_config(cfg: &NookiConfig) -> Result<(), String> {
+    let mut sanitized = cfg.clone();
+    for space in &mut sanitized.spaces {
+        if space.kind == SpaceKind::Project {
+            space.auto_sync_enabled = false;
+        }
+    }
+    let path = config_file_path()?;
+    let json = serde_json::to_string_pretty(&sanitized)
+        .map_err(|e| format!("Sérialisation config Nooki impossible: {e}"))?;
+    write_atomic(&path, json.as_bytes(), Some(0o600))
+}
+
+pub fn find_space_by_id<'a>(
+    cfg: &'a NookiConfig,
+    space_id: &str,
+) -> Result<&'a SpaceEntry, String> {
+    cfg.spaces
+        .iter()
+        .find(|s| s.id == space_id)
+        .ok_or_else(|| format!("Espace introuvable dans Nooki: {space_id}"))
+}
+
+pub fn resolve_default_clone_dir(configured: &str) -> String {
+    let trimmed = configured.trim();
+    if !trimmed.is_empty() && Path::new(trimmed).is_dir() {
+        return trimmed.to_string();
+    }
+    if let Some(home) = dirs::home_dir() {
+        let projects = home.join("Projects");
+        if projects.is_dir() {
+            return projects.to_string_lossy().to_string();
+        }
+        return home.to_string_lossy().to_string();
+    }
+    String::new()
+}

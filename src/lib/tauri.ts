@@ -1,25 +1,53 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import type {
+  AiCommitPlanResponse,
+  AiCommitResult,
   AiDocResult,
   AiRole,
-  AppConfig,
   ApplyProposalItem,
   ApplyProposalsResult,
+  BacklinkItem,
   BlueprintPageSpec,
   BootstrapPlan,
   CliAvailability,
+  CommitInfo,
   ConflictChoice,
   DocHealthReport,
   DocNookManifest,
   DocPageContent,
   DocPageMeta,
+  DumpEntry,
+  DumpTriageSuggestion,
+  ExecutedCommit,
+  FileTreeNode,
   GitCommitItem,
   GitDocStatus,
+  GitHubLinkResult,
+  GitHubLocalConfig,
   GitNookConnectionInfo,
+  GitNookLinkResult,
+  GitNookPatItem,
+  GitNookSecurityStatus,
+  GitNookSshKeyItem,
+  GlobalTodoItem,
+  GrimoireCard,
+  GrimoireSettingsUpdate,
+  ModulesConfig,
+  MultiPushResult,
+  NookiConfig,
+  NoteIndexItem,
+  NoteSearchResult,
+  OpenWindowInfo,
+  PathInspection,
   PersistedRunSnapshot,
+  PlannedCommit,
+  RemoteBlobContent,
+  RemoteCommitItem,
   RemoteRepoItem,
+  RemoteTreeEntry,
   RepoIndexSummary,
+  RepoStatus,
   RepoSummary,
   RepoWorkspaceData,
   RunHistoryItem,
@@ -27,20 +55,171 @@ import type {
   SearchHit,
   StartHarnessJobResponse,
   SyncResult,
+  TodoItem,
+  UniversalSearchHit,
+  VaultConflictResolution,
+  VaultGitStatusInfo,
+  VaultSyncResult,
 } from '@/types';
 
 export const api = {
-  getConfig: () => invoke<AppConfig>('get_config'),
-  updateConfig: (config: AppConfig) => invoke<AppConfig>('update_config', { config }),
-  listRepos: () => invoke<RepoSummary[]>('list_repos'),
+  // ── Unified Nooki Config, Spaces, Modules, Search & Multi-Window ──
+  getNookiConfig: () => invoke<NookiConfig>('get_nooki_config'),
+  saveNookiConfig: (config: NookiConfig) =>
+    invoke<NookiConfig>('save_nooki_config_cmd', { config }),
+  applyModuleProfile: (profile: string) =>
+    invoke<NookiConfig>('apply_module_profile', { profile }),
+  updateModules: (modules: ModulesConfig) => invoke<NookiConfig>('update_modules', { modules }),
+  setActiveSpace: (spaceId: string) => invoke<NookiConfig>('set_active_space', { spaceId }),
+
   addLocalRepo: (path: string) => invoke<RepoSummary>('add_local_repo', { path }),
   addMultipleRepos: (paths: string[]) => invoke<RepoSummary[]>('add_multiple_repos', { paths }),
-  removeRepo: (repoId: string) => invoke<void>('remove_repo', { repoId }),
-  scanFolder: (parentPath: string) => invoke<ScannedRepoCandidate[]>('scan_folder', { parentPath }),
-  openRepoWorkspace: (repoId: string) => invoke<RepoWorkspaceData>('open_repo_workspace', { repoId }),
-  refreshRepoTree: (repoId: string) => invoke<RepoWorkspaceData>('refresh_repo_tree', { repoId }),
+  removeRepo: (repoId: string) => invoke<NookiConfig>('remove_repo', { repoId }),
+  scanFolder: (parentPath: string) =>
+    invoke<ScannedRepoCandidate[]>('scan_folder', { parentPath }),
+
+  setSpaceColor: (spaceId: string, color: string) =>
+    invoke<NookiConfig>('set_space_color', { spaceId, color }),
+  setSpaceLucideIcon: (spaceId: string, lucideIcon: string | null) =>
+    invoke<NookiConfig>('set_space_lucide_icon', { spaceId, lucideIcon }),
+  setSpaceIconFile: (spaceId: string, sourcePath: string) =>
+    invoke<NookiConfig>('set_space_icon_file', { spaceId, sourcePath }),
+  clearSpaceIconFile: (spaceId: string) =>
+    invoke<NookiConfig>('clear_space_icon_file', { spaceId }),
+  getSpaceIcons: () => invoke<Record<string, string>>('get_space_icons'),
+  setSpacePushTarget: (spaceId: string, pushTarget: string) =>
+    invoke<NookiConfig>('set_space_push_target', { spaceId, pushTarget }),
+  setProjectLinkedGrimoire: (projectId: string, grimoireId: string | null) =>
+    invoke<NookiConfig>('set_project_linked_grimoire', { projectId, grimoireId }),
+  getDefaultCloneDir: () => invoke<string>('get_default_clone_dir'),
+
+  rebuildSearchIndex: () => invoke<number>('rebuild_search_index'),
+  universalSearch: (query: string, limit?: number) =>
+    invoke<UniversalSearchHit[]>('universal_search', { query, limit }),
+
+  watchSpace: (spaceId: string) => invoke<void>('watch_space', { spaceId }),
   stopWatching: () => invoke<void>('stop_watching'),
 
+  openSanctuaryWindow: () => invoke<string>('open_sanctuary_window_cmd'),
+  openQuickCaptureWindow: () => invoke<string>('open_quick_capture_window_cmd'),
+  openDetachedSpaceWindow: (spaceId: string, mode: string) =>
+    invoke<string>('open_detached_space_window_cmd', { spaceId, mode }),
+  listOpenWindows: () => invoke<OpenWindowInfo[]>('list_open_windows_cmd'),
+  focusWindow: (label: string) => invoke<boolean>('focus_window_cmd', { label }),
+
+  // ── Full Git Client + AI Commits ──────────────────────────────────
+  getGitRepoStatus: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<RepoStatus>('get_git_repo_status', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  getGitFileDiff: (
+    filePath: string,
+    status: string,
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<string>('get_git_file_diff', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      filePath,
+      status,
+    }),
+  getGitCommitHistory: (spaceId?: string | null, limit?: number, repoPath?: string | null) =>
+    invoke<CommitInfo[]>('get_git_commit_history', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      limit: limit ?? 40,
+    }),
+  getGitCommitDiff: (hash: string, spaceId?: string | null, repoPath?: string | null) =>
+    invoke<string>('get_git_commit_diff', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      hash,
+    }),
+  planAiCommits: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<AiCommitPlanResponse>('plan_ai_commits', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  executeGitCommitPlan: (
+    commits: PlannedCommit[],
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<ExecutedCommit[]>('execute_git_commit_plan', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      commits,
+    }),
+  aiCommitNow: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<AiCommitResult>('ai_commit_now', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  gitAddRemote: (name: string, url: string, spaceId?: string | null, repoPath?: string | null) =>
+    invoke<void>('git_add_remote', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      name,
+      url,
+    }),
+  gitSetRemoteUrl: (
+    name: string,
+    url: string,
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<void>('git_set_remote_url', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      name,
+      url,
+    }),
+  gitRemoveRemote: (name: string, spaceId?: string | null, repoPath?: string | null) =>
+    invoke<void>('git_remove_remote', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      name,
+    }),
+  gitFetchAll: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<string>('git_fetch_all_cmd', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  gitPushProject: (
+    target?: string | null,
+    force?: boolean,
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<MultiPushResult>('git_push_project', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      target: target ?? '__all__',
+      force: force ?? false,
+    }),
+  gitPullProject: (remote?: string | null, spaceId?: string | null, repoPath?: string | null) =>
+    invoke<string>('git_pull_project', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      remote: remote ?? null,
+    }),
+  inspectDirectory: (path: string) => invoke<PathInspection>('inspect_directory_cmd', { path }),
+  initGitProject: (params: {
+    parentDir: string;
+    folderName: string | null;
+    defaultBranch: string;
+    createReadme: boolean;
+    initialCommit: boolean;
+  }) => invoke<RepoSummary>('init_git_project', params),
+  cloneRemoteProject: (url: string, parentDir: string, folderName: string) =>
+    invoke<RepoSummary>('clone_remote_project', { url, parentDir, folderName }),
+
+  // ── Docs Studio + Doc-Scoped Git + AI Documentation Harness ───────
+  listRepos: () => invoke<RepoSummary[]>('list_repos'),
+  openRepoWorkspace: (repoId: string) => invoke<RepoWorkspaceData>('open_repo_workspace', { repoId }),
+  refreshRepoTree: (repoId: string) => invoke<RepoWorkspaceData>('refresh_repo_tree', { repoId }),
   initDocNook: (params: {
     repoId: string;
     name: string;
@@ -48,7 +227,6 @@ export const api = {
     description: string;
     sectionIds: string[];
   }) => invoke<DocNookManifest>('init_docnook', params),
-
   readPage: (repoId: string, relPath: string) =>
     invoke<DocPageContent>('read_page', { repoId, relPath }),
   savePage: (repoId: string, relPath: string, body: string, frontmatter: DocPageMeta | null) =>
@@ -72,7 +250,6 @@ export const api = {
     invoke<void>('delete_page', { repoId, relPath }),
   saveAsset: (repoId: string, pageRelPath: string, filename: string, base64Data: string) =>
     invoke<string>('save_asset', { repoId, pageRelPath, filename, base64Data }),
-
   searchDocs: (query: string, limit?: number) =>
     invoke<SearchHit[]>('search_docs', { query, limit }),
 
@@ -85,7 +262,6 @@ export const api = {
     invoke<SyncResult>('git_push_repo', { repoId, remote: remote ?? null }),
   gitCloneAndAdd: (url: string, targetParentDir: string) =>
     invoke<RepoSummary>('git_clone_and_add', { url, targetParentDir }),
-
   gitFileHistory: (repoId: string, relPath: string, limit?: number) =>
     invoke<GitCommitItem[]>('git_file_history', { repoId, relPath, limit }),
   gitFileAtCommit: (repoId: string, commitHash: string, relPath: string) =>
@@ -105,10 +281,6 @@ export const api = {
       customContent: customContent ?? null,
     }),
 
-  testGitNookConnection: (url: string, token: string) =>
-    invoke<GitNookConnectionInfo>('test_gitnook_connection', { url, token }),
-  listGitNookRepos: () => invoke<RemoteRepoItem[]>('list_gitnook_repos'),
-
   checkAiAvailability: () => invoke<CliAvailability>('check_ai_availability'),
   refreshAiAvailability: () => invoke<CliAvailability>('refresh_ai_availability'),
   aiEditDocPage: (params: {
@@ -117,11 +289,8 @@ export const api = {
     currentBody?: string | null;
     instruction: string;
   }) => invoke<AiDocResult>('ai_edit_doc_page', params),
-  aiGenerateDocPage: (params: {
-    repoId: string;
-    sectionDir: string;
-    instruction: string;
-  }) => invoke<AiDocResult>('ai_generate_doc_page', params),
+  aiGenerateDocPage: (params: { repoId: string; sectionDir: string; instruction: string }) =>
+    invoke<AiDocResult>('ai_generate_doc_page', params),
   startAiEditJob: (params: {
     repoId: string;
     relPath: string;
@@ -138,8 +307,7 @@ export const api = {
   cancelHarnessJob: (runId: string) => invoke<boolean>('cancel_harness_job', { runId }),
   getRepoIndexSummary: (repoId: string) =>
     invoke<RepoIndexSummary>('get_repo_index_summary', { repoId }),
-  computeDocHealth: (repoId: string) =>
-    invoke<DocHealthReport>('compute_doc_health', { repoId }),
+  computeDocHealth: (repoId: string) => invoke<DocHealthReport>('compute_doc_health', { repoId }),
   proposeBootstrapPlan: (repoId: string) =>
     invoke<BootstrapPlan>('propose_bootstrap_plan', { repoId }),
   startBootstrapRun: (params: {
@@ -166,9 +334,186 @@ export const api = {
   }) => invoke<ApplyProposalsResult>('apply_harness_proposals', params),
   listHarnessRunHistory: (repoId: string, limit?: number) =>
     invoke<RunHistoryItem[]>('list_harness_run_history', { repoId, limit }),
+
+  // ── Grimoires, Notes, Sanctuary & Cross-Space Tasks ───────────────
+  listGrimoireCards: () => invoke<GrimoireCard[]>('list_grimoire_cards'),
+  addExistingGrimoire: (path: string) => invoke<GrimoireCard>('add_existing_grimoire', { path }),
+  createNewGrimoire: (params: {
+    path: string;
+    name?: string;
+    description?: string;
+    emoji?: string;
+    visibility?: string;
+    remoteUrl?: string;
+  }) => invoke<GrimoireCard>('create_new_grimoire', params),
+  cloneGrimoire: (url: string, parentDir: string, folderName: string) =>
+    invoke<GrimoireCard>('clone_grimoire_cmd', { url, parentDir, folderName }),
+  updateGrimoireSettings: (update: GrimoireSettingsUpdate) =>
+    invoke<GrimoireCard>('update_grimoire_settings_cmd', { update }),
+  togglePinnedNote: (grimoireId: string, relPath: string) =>
+    invoke<string[]>('toggle_pinned_note', { grimoireId, relPath }),
+
+  listNoteTree: (grimoireId: string) => invoke<FileTreeNode[]>('list_note_tree', { grimoireId }),
+  indexGrimoireNotes: (grimoireId: string) =>
+    invoke<NoteIndexItem[]>('index_grimoire_notes', { grimoireId }),
+  readNoteFile: (grimoireId: string, relPath: string) =>
+    invoke<string>('read_note_file', { grimoireId, relPath }),
+  writeNoteFile: (grimoireId: string, relPath: string, content: string) =>
+    invoke<void>('write_note_file', { grimoireId, relPath, content }),
+  createNoteFile: (grimoireId: string, relPath: string, initialContent?: string) =>
+    invoke<string>('create_note_file', {
+      grimoireId,
+      relPath,
+      initialContent: initialContent ?? null,
+    }),
+  createNoteFolder: (grimoireId: string, relPath: string) =>
+    invoke<void>('create_note_folder', { grimoireId, relPath }),
+  renameNoteFile: (grimoireId: string, oldRel: string, newRel: string) =>
+    invoke<string>('rename_note_file', { grimoireId, oldRel, newRel }),
+  deleteNoteFile: (grimoireId: string, relPath: string) =>
+    invoke<void>('delete_note_file', { grimoireId, relPath }),
+  getNoteBacklinks: (grimoireId: string, relPath: string) =>
+    invoke<BacklinkItem[]>('get_note_backlinks', { grimoireId, relPath }),
+  searchGrimoireNotes: (grimoireId: string, query: string) =>
+    invoke<NoteSearchResult[]>('search_grimoire_notes', { grimoireId, query }),
+  saveNotePastedImage: (grimoireId: string, filenameHint: string, base64Data: string) =>
+    invoke<string>('save_note_pasted_image', { grimoireId, filenameHint, base64Data }),
+  appendGrimoireQuickCapture: (grimoireId: string, content: string, tags: string[]) =>
+    invoke<string>('append_grimoire_quick_capture', { grimoireId, content, tags }),
+
+  getVaultGitStatus: (grimoireId: string) =>
+    invoke<VaultGitStatusInfo>('get_vault_git_status_cmd', { grimoireId }),
+  commitAndSyncVault: (grimoireId: string, message?: string | null, push = true) =>
+    invoke<VaultSyncResult>('commit_and_sync_vault_cmd', {
+      grimoireId,
+      message: message ?? null,
+      push,
+    }),
+  resolveVaultGitConflicts: (grimoireId: string, resolutions: VaultConflictResolution[]) =>
+    invoke<VaultSyncResult>('resolve_vault_git_conflicts_cmd', { grimoireId, resolutions }),
+
+  listDumpEntries: () => invoke<DumpEntry[]>('list_dump_entries_cmd'),
+  addDumpEntry: (content: string, category?: string) =>
+    invoke<DumpEntry>('add_dump_entry_cmd', { content, category: category ?? null }),
+  updateDumpEntryStatus: (filePath: string, status: string, movedTo?: string | null) =>
+    invoke<DumpEntry>('update_dump_entry_status_cmd', {
+      filePath,
+      status,
+      movedTo: movedTo ?? null,
+    }),
+  updateDumpEntryContent: (filePath: string, content: string, category?: string | null) =>
+    invoke<DumpEntry>('update_dump_entry_content_cmd', {
+      filePath,
+      content,
+      category: category === undefined ? null : category,
+    }),
+  moveDumpEntryToGrimoire: (params: {
+    entryFilePath: string;
+    targetGrimoireId: string;
+    mode: 'new_note' | 'append_note' | 'add_task';
+    targetRelPath?: string;
+    newNoteTitle?: string;
+  }) => invoke<[DumpEntry, string]>('move_dump_entry_to_grimoire_cmd', params),
+  moveDumpEntryToProjectDoc: (params: {
+    entryFilePath: string;
+    projectId: string;
+    sectionDir: string;
+    title: string;
+    asTask: boolean;
+  }) => invoke<[DumpEntry, string]>('move_dump_entry_to_project_doc_cmd', params),
+  suggestDumpTriageAi: (content: string) =>
+    invoke<DumpTriageSuggestion>('suggest_dump_triage_ai', { content }),
+
+  listSpaceTasks: (spaceId: string) => invoke<TodoItem[]>('list_space_tasks', { spaceId }),
+  listAllTasks: () => invoke<GlobalTodoItem[]>('list_all_tasks'),
+  addSpaceTask: (params: {
+    spaceId: string;
+    relPath?: string;
+    text: string;
+    dueDate?: string;
+    tags?: string[];
+  }) =>
+    invoke<TodoItem>('add_space_task', {
+      spaceId: params.spaceId,
+      relPath: params.relPath ?? null,
+      text: params.text,
+      dueDate: params.dueDate ?? null,
+      tags: params.tags ?? [],
+    }),
+  toggleSpaceTask: (spaceId: string, relPath: string, lineNumber: number) =>
+    invoke<TodoItem>('toggle_space_task', { spaceId, relPath, lineNumber }),
+  deleteSpaceTask: (spaceId: string, relPath: string, lineNumber: number) =>
+    invoke<void>('delete_space_task', { spaceId, relPath, lineNumber }),
+
+  // ── Forge (GitNook Server + GitHub) ───────────────────────────────
+  testGitNookConnection: (url: string, token: string) =>
+    invoke<GitNookConnectionInfo>('test_gitnook_connection', { url, token }),
+  listGitNookRepos: () => invoke<RemoteRepoItem[]>('list_gitnook_repos'),
+  createGitNookRepo: (name: string, description: string, isPrivate: boolean) =>
+    invoke<RemoteRepoItem>('create_gitnook_repo', { name, description, isPrivate }),
+  updateGitNookRepo: (params: {
+    owner: string;
+    name: string;
+    description?: string;
+    isPrivate?: boolean;
+    pinned?: boolean;
+  }) => invoke<void>('update_gitnook_repo', params),
+  linkGitNookRepo: (params: {
+    spaceId?: string | null;
+    repoPath?: string | null;
+    remoteName: string;
+    repoName: string;
+    description: string;
+    isPrivate: boolean;
+    protocol: string;
+  }) => invoke<GitNookLinkResult>('link_gitnook_repo_cmd', params),
+  getGitNookRemoteTree: (owner: string, name: string, branch?: string, path?: string) =>
+    invoke<RemoteTreeEntry[]>('get_gitnook_remote_tree', {
+      owner,
+      name,
+      branch: branch ?? null,
+      path: path ?? null,
+    }),
+  getGitNookRemoteBlob: (owner: string, name: string, path: string, branch?: string) =>
+    invoke<RemoteBlobContent>('get_gitnook_remote_blob', {
+      owner,
+      name,
+      branch: branch ?? null,
+      path,
+    }),
+  getGitNookRemoteCommits: (owner: string, name: string, branch?: string) =>
+    invoke<RemoteCommitItem[]>('get_gitnook_remote_commits', {
+      owner,
+      name,
+      branch: branch ?? null,
+    }),
+  listGitNookTokens: () => invoke<GitNookPatItem[]>('list_gitnook_tokens'),
+  createGitNookToken: (name: string, expiresInDays?: number) =>
+    invoke<string>('create_gitnook_token', { name, expiresInDays: expiresInDays ?? null }),
+  deleteGitNookToken: (id: number) => invoke<void>('delete_gitnook_token', { id }),
+  listGitNookSshKeys: () => invoke<GitNookSshKeyItem[]>('list_gitnook_ssh_keys'),
+  addGitNookSshKey: (name: string, publicKey: string) =>
+    invoke<void>('add_gitnook_ssh_key', { name, publicKey }),
+  deleteGitNookSshKey: (id: number) => invoke<void>('delete_gitnook_ssh_key', { id }),
+  getGitNookSecurityStatus: () => invoke<GitNookSecurityStatus>('get_gitnook_security_status'),
+
+  detectGitHubConfig: () => invoke<GitHubLocalConfig>('detect_github_config'),
+  testGitHubConnection: (token: string) => invoke<string>('test_github_connection', { token }),
+  linkGitHubRepo: (params: {
+    spaceId?: string | null;
+    repoPath?: string | null;
+    remoteName: string;
+    repoName: string;
+    description: string;
+    isPrivate: boolean;
+    protocol: string;
+  }) => invoke<GitHubLinkResult>('link_github_repo_cmd', params),
+  listGitHubRepos: () => invoke<RemoteRepoItem[]>('list_github_repos'),
+  searchGitHubRepos: (query: string) =>
+    invoke<RemoteRepoItem[]>('search_github_repos_cmd', { query }),
 };
 
-export async function pickDirectory(title: string): Promise<string | null> {
+export async function pickDirectory(title = 'Sélectionner un dossier'): Promise<string | null> {
   const result = await openDialog({
     directory: true,
     multiple: false,
@@ -177,19 +522,50 @@ export async function pickDirectory(title: string): Promise<string | null> {
   return typeof result === 'string' ? result : null;
 }
 
-export function resolveLocalAssetUrl(repoPath: string, pageRelPath: string, relAsset: string): string {
-  const cleanRel = relAsset.replace(/^\.\//, '');
-  const baseParts = pageRelPath.split('/').slice(0, -1);
-  const targetParts = cleanRel.split('/');
-  const combined = [...baseParts];
-  for (const part of targetParts) {
-    if (part === '.' || part === '') continue;
+export async function pickImageFile(title = 'Choisir une image'): Promise<string | null> {
+  const result = await openDialog({
+    directory: false,
+    multiple: false,
+    title,
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'] }],
+  });
+  return typeof result === 'string' ? result : null;
+}
+
+/**
+ * Resolves a Markdown relative image path against the current document file inside `repoPath`
+ * into a Tauri asset protocol URL.
+ */
+export function resolveLocalAssetUrl(
+  repoPath: string,
+  pageRelPath: string,
+  rawSrc: string
+): string {
+  const trimmed = rawSrc.trim();
+  if (!trimmed || /^(https?:|data:|blob:|asset:)/i.test(trimmed)) {
+    return trimmed;
+  }
+  const baseRepo = repoPath.replace(/\/+$/, '');
+  const pageDirParts = pageRelPath.split('/').slice(0, -1).filter(Boolean);
+  const relParts = trimmed.split('/');
+  const combined = trimmed.startsWith('/') ? relParts.slice(1) : [...pageDirParts, ...relParts];
+  const resolved: string[] = [];
+  for (const part of combined) {
+    if (!part || part === '.') continue;
     if (part === '..') {
-      combined.pop();
+      resolved.pop();
     } else {
-      combined.push(part);
+      resolved.push(part);
     }
   }
-  const absPath = `${repoPath.replace(/\/+$/, '')}/${combined.join('/')}`;
-  return convertFileSrc(absPath);
+  const absPath = `${baseRepo}/${resolved.join('/')}`;
+  try {
+    return convertFileSrc(absPath);
+  } catch {
+    return trimmed;
+  }
+}
+
+export function resolveVaultAssetUrl(vaultPath: string, rawSrc: string): string {
+  return resolveLocalAssetUrl(vaultPath, '', rawSrc);
 }
