@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use base64::Engine;
+use nooki_core::fsutil::resolve_safe_path;
 use nooki_core::models::{GitHubConfig, GitNookConfig};
 use serde::{Deserialize, Serialize};
 
@@ -47,14 +48,51 @@ pub struct RemoteInfo {
     pub has_tracking: bool,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RepoOperationState {
+    None,
+    Rebase,
+    CherryPick,
+    Merge,
+    Revert,
+    Bisect,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitOpOutcome {
+    pub status: String,
+    pub message: String,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectConflictFile {
+    pub path: String,
+    pub ours: String,
+    pub theirs: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectConflictChoice {
+    Ours,
+    Theirs,
+    Both,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RepoStatus {
     pub repo_path: String,
     pub repo_name: String,
     pub branch: String,
+    pub detached_head: bool,
     pub ahead: usize,
     pub behind: usize,
     pub has_upstream: bool,
+    pub operation_state: RepoOperationState,
+    pub conflicted_files: Vec<String>,
+    pub stash_count: usize,
     pub files: Vec<ChangedFile>,
     pub remotes: Vec<RemoteInfo>,
 }
@@ -277,6 +315,75 @@ fn parse_numstat(raw: &str, map: &mut HashMap<String, (usize, usize)>) {
     }
 }
 
+pub(crate) fn git_dir_path(repo_path: &str) -> Result<PathBuf, String> {
+    let raw = run_git(repo_path, &["rev-parse", "--git-dir"])?;
+    let trimmed = raw.trim();
+    let p = PathBuf::from(trimmed);
+    if p.is_absolute() {
+        Ok(p)
+    } else {
+        Ok(Path::new(repo_path).join(p))
+    }
+}
+
+pub(crate) fn detect_operation_state(repo_path: &str) -> RepoOperationState {
+    let Ok(git_dir) = git_dir_path(repo_path) else {
+        return RepoOperationState::None;
+    };
+    if git_dir.join("BISECT_LOG").exists() || git_dir.join("BISECT_START").exists() {
+        RepoOperationState::Bisect
+    } else if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
+        RepoOperationState::Rebase
+    } else if git_dir.join("CHERRY_PICK_HEAD").exists() {
+        RepoOperationState::CherryPick
+    } else if git_dir.join("REVERT_HEAD").exists() {
+        RepoOperationState::Revert
+    } else if git_dir.join("MERGE_HEAD").exists() {
+        RepoOperationState::Merge
+    } else {
+        RepoOperationState::None
+    }
+}
+
+pub(crate) fn list_conflicted_files(repo_path: &str) -> Vec<String> {
+    run_git(repo_path, &["diff", "--name-only", "--diff-filter=U"])
+        .map(|raw| {
+            raw.lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn count_stashes(repo_path: &str) -> usize {
+    run_git(repo_path, &["stash", "list"])
+        .map(|raw| raw.lines().filter(|l| !l.trim().is_empty()).count())
+        .unwrap_or(0)
+}
+
+pub(crate) fn validate_commit_hash(hash: &str) -> Result<String, String> {
+    let trimmed = hash.trim();
+    if trimmed.is_empty() || trimmed.len() > 64 || !trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Hash commit invalide".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub(crate) fn validate_git_ref(value: &str, label: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(format!("{label} invalide"));
+    }
+    Ok(trimmed.to_string())
+}
+
 pub fn get_repo_status(repo_path: &str) -> Result<RepoStatus, String> {
     validate_git_repo(repo_path)?;
     let repo_name = Path::new(repo_path)
@@ -288,6 +395,10 @@ pub fn get_repo_status(repo_path: &str) -> Result<RepoStatus, String> {
         .unwrap_or_else(|_| "main".to_string())
         .trim()
         .to_string();
+    let detached_head = branch == "HEAD";
+    let operation_state = detect_operation_state(repo_path);
+    let conflicted_files = list_conflicted_files(repo_path);
+    let stash_count = count_stashes(repo_path);
 
     let mut has_upstream = false;
     let mut ahead = 0usize;
@@ -368,9 +479,13 @@ pub fn get_repo_status(repo_path: &str) -> Result<RepoStatus, String> {
         repo_path: repo_path.to_string(),
         repo_name,
         branch,
+        detached_head,
         ahead,
         behind,
         has_upstream,
+        operation_state,
+        conflicted_files,
+        stash_count,
         files,
         remotes,
     })
@@ -419,18 +534,47 @@ pub fn get_file_diff(repo_path: &str, file_path: &str, status: &str) -> Result<S
     }
 }
 
-pub fn get_commit_history(repo_path: &str, limit: usize) -> Result<Vec<CommitInfo>, String> {
+pub fn get_commit_history(
+    repo_path: &str,
+    limit: usize,
+    branch: Option<&str>,
+) -> Result<Vec<CommitInfo>, String> {
     validate_git_repo(repo_path)?;
-    let unpushed_hashes: HashSet<String> = run_git(repo_path, &["rev-list", "@{u}..HEAD"])
-        .map(|out| out.lines().map(|l| l.trim().to_string()).collect())
-        .unwrap_or_default();
+    let target_ref = match branch.map(str::trim).filter(|b| !b.is_empty()) {
+        Some(b) => Some(validate_git_ref(b, "Branche")?),
+        None => None,
+    };
 
-    let has_upstream = run_git(repo_path, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok();
+    let (has_upstream, unpushed_hashes): (bool, HashSet<String>) = if let Some(ref b) = target_ref {
+        let upstream_spec = format!("{b}@{{u}}");
+        let has_u = run_git(repo_path, &["rev-parse", "--abbrev-ref", &upstream_spec]).is_ok();
+        let set = if has_u {
+            run_git(repo_path, &["rev-list", &format!("{upstream_spec}..{b}")])
+                .map(|out| out.lines().map(|l| l.trim().to_string()).collect())
+                .unwrap_or_default()
+        } else {
+            HashSet::new()
+        };
+        (has_u, set)
+    } else {
+        let has_u = run_git(repo_path, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok();
+        let set = run_git(repo_path, &["rev-list", "@{u}..HEAD"])
+            .map(|out| out.lines().map(|l| l.trim().to_string()).collect())
+            .unwrap_or_default();
+        (has_u, set)
+    };
+
     let format_arg = "--format=%H%x1f%h%x1f%s%x1f%an%x1f%ar";
     let limit_arg = format!("-n{}", limit.clamp(1, 200));
-    let out = match run_git(repo_path, &["log", &limit_arg, format_arg]) {
-        Ok(s) => s,
-        Err(_) => return Ok(Vec::new()),
+    let out = match target_ref.as_deref() {
+        Some(b) => match run_git(repo_path, &["log", &limit_arg, format_arg, b]) {
+            Ok(s) => s,
+            Err(_) => return Ok(Vec::new()),
+        },
+        None => match run_git(repo_path, &["log", &limit_arg, format_arg]) {
+            Ok(s) => s,
+            Err(_) => return Ok(Vec::new()),
+        },
     };
 
     let mut commits = Vec::new();
@@ -470,6 +614,7 @@ pub fn git_push(
     repo_path: &str,
     target: &str,
     force: bool,
+    force_with_lease: bool,
     server: &GitNookConfig,
     github: &GitHubConfig,
 ) -> Result<MultiPushResult, String> {
@@ -499,7 +644,9 @@ pub fn git_push(
     for (idx, rem) in targets.iter().enumerate() {
         let mut args = git_auth_args_for_remote(&rem.url, server, github);
         args.push("push".to_string());
-        if force {
+        if force_with_lease {
+            args.push("--force-with-lease".to_string());
+        } else if force {
             args.push("--force".to_string());
         }
         if !rem.has_tracking && (!has_upstream || idx == 0) {
@@ -750,7 +897,7 @@ fn validate_single_segment_name(name: &str, label: &str) -> Result<String, Strin
     Ok(trimmed.to_string())
 }
 
-fn validate_branch_name(branch: &str) -> Result<String, String> {
+pub(crate) fn validate_branch_name(branch: &str) -> Result<String, String> {
     let trimmed = branch.trim();
     if trimmed.is_empty() {
         return Ok("main".to_string());
@@ -935,6 +1082,157 @@ pub fn clone_repo(
     }
 
     Ok(target_str)
+}
+
+pub fn get_project_conflicts(repo_path: &str) -> Result<Vec<ProjectConflictFile>, String> {
+    validate_git_repo(repo_path)?;
+    let paths = list_conflicted_files(repo_path);
+    let mut out = Vec::with_capacity(paths.len());
+    for path in paths {
+        let ours = run_git(repo_path, &["show", &format!(":2:{path}")])
+            .unwrap_or_else(|_| "(Fichier absent dans notre version)".to_string());
+        let theirs = run_git(repo_path, &["show", &format!(":3:{path}")])
+            .unwrap_or_else(|_| "(Fichier absent dans la version entrante)".to_string());
+        out.push(ProjectConflictFile { path, ours, theirs });
+    }
+    Ok(out)
+}
+
+pub fn resolve_project_conflict(
+    repo_path: &str,
+    file_path: &str,
+    choice: ProjectConflictChoice,
+) -> Result<(), String> {
+    validate_git_repo(repo_path)?;
+    let root = Path::new(repo_path);
+    let abs = resolve_safe_path(root, file_path)?;
+
+    match choice {
+        ProjectConflictChoice::Ours => {
+            if let Ok(content) = run_git(repo_path, &["show", &format!(":2:{file_path}")]) {
+                fs::write(&abs, content)
+                    .map_err(|e| format!("Écriture impossible pour {file_path}: {e}"))?;
+                run_git(repo_path, &["add", "--", file_path])?;
+            } else {
+                let _ = run_git(repo_path, &["rm", "-f", "--", file_path]);
+            }
+        }
+        ProjectConflictChoice::Theirs => {
+            if let Ok(content) = run_git(repo_path, &["show", &format!(":3:{file_path}")]) {
+                fs::write(&abs, content)
+                    .map_err(|e| format!("Écriture impossible pour {file_path}: {e}"))?;
+                run_git(repo_path, &["add", "--", file_path])?;
+            } else {
+                let _ = run_git(repo_path, &["rm", "-f", "--", file_path]);
+            }
+        }
+        ProjectConflictChoice::Both => {
+            let ours =
+                run_git(repo_path, &["show", &format!(":2:{file_path}")]).unwrap_or_default();
+            let theirs =
+                run_git(repo_path, &["show", &format!(":3:{file_path}")]).unwrap_or_default();
+            let combined = if ours.ends_with('\n') || ours.is_empty() {
+                format!("{ours}{theirs}")
+            } else {
+                format!("{ours}\n{theirs}")
+            };
+            fs::write(&abs, combined)
+                .map_err(|e| format!("Écriture impossible pour {file_path}: {e}"))?;
+            run_git(repo_path, &["add", "--", file_path])?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn cleanup_rebase_msgs(repo_path: &str) {
+    if let Ok(git_dir) = git_dir_path(repo_path) {
+        let _ = fs::remove_dir_all(git_dir.join("nooki-rebase-msgs"));
+    }
+}
+
+pub fn continue_git_operation(repo_path: &str) -> Result<GitOpOutcome, String> {
+    validate_git_repo(repo_path)?;
+    let state = detect_operation_state(repo_path);
+    let args: &[&str] = match state {
+        RepoOperationState::Rebase => &["rebase", "--continue"],
+        RepoOperationState::CherryPick => &["cherry-pick", "--continue"],
+        RepoOperationState::Revert => &["revert", "--continue"],
+        RepoOperationState::Merge => &["merge", "--continue"],
+        RepoOperationState::Bisect => {
+            return Err("Un bisect est en cours : utilise Bon, Mauvais ou Arrêter".to_string())
+        }
+        RepoOperationState::None => {
+            return Err("Aucune opération Git en pause à continuer".to_string())
+        }
+    };
+
+    let output = Command::new("git")
+        .arg("-c")
+        .arg("protocol.ext.allow=never")
+        .arg("-C")
+        .arg(repo_path)
+        .args(args)
+        .env("PATH", enriched_path())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .output()
+        .map_err(|e| format!("Échec lancement git: {e}"))?;
+
+    if output.status.success() {
+        cleanup_rebase_msgs(repo_path);
+        return Ok(GitOpOutcome {
+            status: "ok".to_string(),
+            message: "Opération terminée avec succès".to_string(),
+            conflicts: Vec::new(),
+        });
+    }
+
+    let conflicts = list_conflicted_files(repo_path);
+    if !conflicts.is_empty() {
+        return Ok(GitOpOutcome {
+            status: "conflict".to_string(),
+            message: format!("{} conflit(s) restant(s) à résoudre", conflicts.len()),
+            conflicts,
+        });
+    }
+
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let msg = if !stderr.is_empty() { stderr } else { stdout };
+    Err(if msg.is_empty() {
+        "Impossible de continuer l'opération Git".to_string()
+    } else {
+        redact_secrets(&msg)
+    })
+}
+
+pub fn abort_git_operation(repo_path: &str) -> Result<String, String> {
+    validate_git_repo(repo_path)?;
+    let state = detect_operation_state(repo_path);
+    match state {
+        RepoOperationState::Rebase => {
+            run_git(repo_path, &["rebase", "--abort"])?;
+            cleanup_rebase_msgs(repo_path);
+            Ok("Réorganisation annulée".to_string())
+        }
+        RepoOperationState::CherryPick => {
+            run_git(repo_path, &["cherry-pick", "--abort"])?;
+            Ok("Cherry-pick annulé".to_string())
+        }
+        RepoOperationState::Revert => {
+            run_git(repo_path, &["revert", "--abort"])?;
+            Ok("Revert annulé".to_string())
+        }
+        RepoOperationState::Merge => {
+            run_git(repo_path, &["merge", "--abort"])?;
+            Ok("Merge annulé".to_string())
+        }
+        RepoOperationState::Bisect => {
+            run_git(repo_path, &["bisect", "reset"])?;
+            Ok("Bisect arrêté".to_string())
+        }
+        RepoOperationState::None => Err("Aucune opération Git en cours à annuler".to_string()),
+    }
 }
 
 #[cfg(test)]

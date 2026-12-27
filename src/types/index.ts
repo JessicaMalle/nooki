@@ -185,13 +185,75 @@ export interface RemoteInfo {
   has_tracking: boolean;
 }
 
+export type RepoOperationState =
+  | 'none'
+  | 'rebase'
+  | 'cherry_pick'
+  | 'merge'
+  | 'revert'
+  | 'bisect';
+
+export interface GitOpOutcome {
+  status: 'ok' | 'conflict' | string;
+  message: string;
+  conflicts: string[];
+}
+
+export type RewriteAction = 'pick' | 'reword' | 'squash' | 'drop';
+
+export interface RewritePlanEntry {
+  hash: string;
+  action: RewriteAction;
+  message?: string | null;
+}
+
+export interface BranchInfo {
+  name: string;
+  is_current: boolean;
+  upstream: string | null;
+  last_commit_short: string;
+  last_commit_message: string;
+  last_commit_date: string;
+}
+
+export interface StashEntry {
+  index: number;
+  reference: string;
+  message: string;
+  date_relative: string;
+}
+
+export type BisectVerdict = 'good' | 'bad' | 'skip';
+
+export interface BisectState {
+  active: boolean;
+  current_hash: string;
+  current_short_hash: string;
+  current_message: string;
+  steps_remaining: number | null;
+  culprit: CommitInfo | null;
+  raw_status: string;
+}
+
+export interface ProjectConflictFile {
+  path: string;
+  ours: string;
+  theirs: string;
+}
+
+export type ProjectConflictChoice = 'ours' | 'theirs' | 'both';
+
 export interface RepoStatus {
   repo_path: string;
   repo_name: string;
   branch: string;
+  detached_head: boolean;
   ahead: number;
   behind: number;
   has_upstream: boolean;
+  operation_state: RepoOperationState;
+  conflicted_files: string[];
+  stash_count: number;
   files: ChangedFile[];
   remotes: RemoteInfo[];
 }

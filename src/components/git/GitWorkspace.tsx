@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowDownToLine,
   ArrowUpFromLine,
   BookOpen,
+  Bug,
   Check,
   CheckCircle2,
+  ChevronDown,
   CloudDownload,
   FileDiff,
   FileMinus2,
@@ -13,23 +16,39 @@ import {
   FileQuestion,
   GitBranch,
   GitCommitHorizontal,
+  GitPullRequestArrow,
   Globe,
   History,
+  ListOrdered,
   Loader2,
   PenLine,
+  Play,
   RefreshCw,
+  RotateCcw,
+  ShieldAlert,
   Sparkles,
+  Undo2,
+  XCircle,
 } from 'lucide-react';
+import { BisectBanner, BisectStartModal } from '@/components/git/BisectPanel';
+import { BranchesModal } from '@/components/git/BranchesModal';
 import { DiffViewer } from '@/components/git/DiffViewer';
+import { HistoryOrganizerModal } from '@/components/git/HistoryOrganizerModal';
+import { ProjectConflictModal } from '@/components/git/ProjectConflictModal';
 import { RemotesModal } from '@/components/git/RemotesModal';
+import { StashModal } from '@/components/git/StashModal';
 import { Modal } from '@/components/ui/Modal';
 import { useModules } from '@/context/ModulesContext';
 import { api } from '@/lib/tauri';
 import type {
   AiCommitPlanResponse,
+  BisectState,
+  BisectVerdict,
+  BranchInfo,
   ChangedFile,
   CommitInfo,
   DocHealthReport,
+  GitOpOutcome,
   MultiPushResult,
   NookiConfig,
   PlannedCommit,
@@ -62,6 +81,9 @@ export function GitWorkspace({
   const modules = useModules();
   const [status, setStatus] = useState<RepoStatus | null>(null);
   const [history, setHistory] = useState<CommitInfo[]>([]);
+  const [branches, setBranches] = useState<BranchInfo[]>([]);
+  const [historyBranch, setHistoryBranch] = useState<string | null>(null);
+  const [bisectState, setBisectState] = useState<BisectState | null>(null);
   const [docHealth, setDocHealth] = useState<DocHealthReport | null>(null);
   const [tab, setTab] = useState<'changes' | 'history'>('changes');
 
@@ -75,47 +97,72 @@ export function GitWorkspace({
   const [manualMsg, setManualMsg] = useState('');
   const [manualFiles, setManualFiles] = useState<Set<string>>(new Set());
   const [remotesOpen, setRemotesOpen] = useState(false);
+  const [branchesOpen, setBranchesOpen] = useState(false);
+  const [stashOpen, setStashOpen] = useState(false);
+  const [organizerOpen, setOrganizerOpen] = useState(false);
+  const [bisectStartOpen, setBisectStartOpen] = useState(false);
+  const [bisectInitialGood, setBisectInitialGood] = useState<string | null>(null);
+  const [conflictsOpen, setConflictsOpen] = useState(false);
+  const [rewordTarget, setRewordTarget] = useState<CommitInfo | null>(null);
+  const [rewordMsg, setRewordMsg] = useState('');
+  const [forcePushOpen, setForcePushOpen] = useState(false);
+  const [advancedBusy, setAdvancedBusy] = useState(false);
   const [previewPlan, setPreviewPlan] = useState<AiCommitPlanResponse | null>(null);
   const [pushResult, setPushResult] = useState<MultiPushResult | null>(null);
 
-  const refreshAll = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const [st, hist] = await Promise.all([
-        api.getGitRepoStatus(space.id),
-        api.getGitCommitHistory(space.id, 40),
-      ]);
-      setStatus(st);
-      setHistory(hist);
-      setManualFiles(new Set(st.files.map((f) => f.path)));
-      if (modules.docs) {
-        api
-          .computeDocHealth(space.id)
-          .then((h) => setDocHealth(h))
-          .catch(() => setDocHealth(null));
+  const refreshAll = useCallback(
+    async (branchOverride?: string | null) => {
+      const targetBranch = branchOverride !== undefined ? branchOverride : historyBranch;
+      setRefreshing(true);
+      try {
+        const [st, hist, branchList] = await Promise.all([
+          api.getGitRepoStatus(space.id),
+          api.getGitCommitHistory(space.id, 60, null, targetBranch),
+          api.gitListBranches(space.id).catch(() => [] as BranchInfo[]),
+        ]);
+        setStatus(st);
+        setHistory(hist);
+        setBranches(branchList);
+        setManualFiles(new Set(st.files.map((f) => f.path)));
+        if (st.operation_state === 'bisect') {
+          api
+            .gitBisectState(space.id)
+            .then((bs) => setBisectState(bs))
+            .catch(() => setBisectState(null));
+        } else {
+          setBisectState(null);
+        }
+        if (modules.docs) {
+          api
+            .computeDocHealth(space.id)
+            .then((h) => setDocHealth(h))
+            .catch(() => setDocHealth(null));
+        }
+        if (st.files.length > 0) {
+          setSelectedFile((prev) =>
+            prev && st.files.some((f) => f.path === prev.path) ? prev : st.files[0]
+          );
+        } else {
+          setSelectedFile(null);
+        }
+      } catch (e) {
+        onToast(String(e));
+      } finally {
+        setRefreshing(false);
       }
-      if (st.files.length > 0) {
-        setSelectedFile((prev) =>
-          prev && st.files.some((f) => f.path === prev.path) ? prev : st.files[0]
-        );
-      } else {
-        setSelectedFile(null);
-      }
-    } catch (e) {
-      onToast(String(e));
-    } finally {
-      setRefreshing(false);
-    }
-  }, [space.id, modules.docs, onToast]);
+    },
+    [space.id, modules.docs, onToast, historyBranch]
+  );
 
   useEffect(() => {
     setSelectedFile(null);
     setSelectedCommit(null);
+    setHistoryBranch(null);
     setDiffText('');
     setPushResult(null);
     setManualOpen(false);
-    void refreshAll();
-  }, [space.id, refreshSignal, refreshAll]);
+    void refreshAll(null);
+  }, [space.id, refreshSignal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let cancelled = false;
@@ -167,6 +214,21 @@ export function GitWorkspace({
   const targetRemotes =
     pushTarget === '__all__' ? remotes : remotes.filter((r) => r.name === pushTarget);
   const aheadCount = targetRemotes.length > 0 ? Math.max(...targetRemotes.map((r) => r.ahead)) : 0;
+  const behindCount =
+    targetRemotes.length > 0 ? Math.max(...targetRemotes.map((r) => r.behind)) : 0;
+  const isDiverged = aheadCount > 0 && behindCount > 0;
+  const isViewingOtherBranch = Boolean(historyBranch && historyBranch !== status?.branch);
+
+  const handleOpOutcome = useCallback(
+    async (outcome: GitOpOutcome) => {
+      onToast(outcome.message);
+      await refreshAll();
+      if (outcome.status === 'conflict') {
+        setConflictsOpen(true);
+      }
+    },
+    [onToast, refreshAll]
+  );
 
   const handleAiCommit = async () => {
     onPatchOp(space.id, { committing: true, badge: undefined });
@@ -212,16 +274,16 @@ export function GitWorkspace({
     setManualOpen(false);
   };
 
-  const handlePush = async () => {
+  const handlePush = async (forceWithLease = false) => {
     onPatchOp(space.id, { pushing: true, badge: undefined });
     try {
-      const res = await api.gitPushProject(pushTarget, false, space.id);
+      const res = await api.gitPushProject(pushTarget, false, space.id, null, forceWithLease);
       setPushResult(res);
       const allOk = res.results.every((r) => r.ok);
       onPatchOp(space.id, { badge: allOk ? 'done' : 'error' });
       onToast(
         allOk
-          ? `Push réussi sur ${res.results.length} remote(s)`
+          ? `${forceWithLease ? 'Force push sécurisé' : 'Push'} réussi sur ${res.results.length} remote(s)`
           : `Push partiel : vérifie le détail`
       );
       await refreshAll();
@@ -231,6 +293,121 @@ export function GitWorkspace({
     } finally {
       onPatchOp(space.id, { pushing: false });
     }
+  };
+
+  const handleRewordSubmit = async () => {
+    if (!rewordTarget || !rewordMsg.trim()) return;
+    setAdvancedBusy(true);
+    try {
+      const outcome = await api.gitRewordCommit(rewordTarget.hash, rewordMsg.trim(), space.id);
+      setRewordTarget(null);
+      setRewordMsg('');
+      await handleOpOutcome(outcome);
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setAdvancedBusy(false);
+    }
+  };
+
+  const handleCherryPick = async (commit: CommitInfo) => {
+    setAdvancedBusy(true);
+    try {
+      const outcome = await api.gitCherryPick(commit.hash, space.id);
+      await handleOpOutcome(outcome);
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setAdvancedBusy(false);
+    }
+  };
+
+  const handleRevert = async (commit: CommitInfo) => {
+    setAdvancedBusy(true);
+    try {
+      const outcome = await api.gitRevertCommit(commit.hash, space.id);
+      await handleOpOutcome(outcome);
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setAdvancedBusy(false);
+    }
+  };
+
+  const handleResetSoftHead = async () => {
+    setAdvancedBusy(true);
+    try {
+      const msg = await api.gitResetSoft('HEAD~1', space.id);
+      onToast(msg);
+      setSelectedCommit(null);
+      setTab('changes');
+      await refreshAll();
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setAdvancedBusy(false);
+    }
+  };
+
+  const handleContinueOperation = async () => {
+    setAdvancedBusy(true);
+    try {
+      const outcome = await api.gitContinueOperation(space.id);
+      await handleOpOutcome(outcome);
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setAdvancedBusy(false);
+    }
+  };
+
+  const handleAbortOperation = async () => {
+    setAdvancedBusy(true);
+    try {
+      const msg = await api.gitAbortOperation(space.id);
+      onToast(msg);
+      await refreshAll();
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setAdvancedBusy(false);
+    }
+  };
+
+  const handleBisectMark = async (verdict: BisectVerdict) => {
+    setAdvancedBusy(true);
+    try {
+      const st = await api.gitBisectMark(verdict, space.id);
+      setBisectState(st);
+      if (st.culprit) {
+        onToast(`Commit coupable trouvé : ${st.culprit.short_hash}`);
+      }
+      await refreshAll();
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setAdvancedBusy(false);
+    }
+  };
+
+  const handleBisectReset = async () => {
+    setAdvancedBusy(true);
+    try {
+      const msg = await api.gitBisectReset(space.id);
+      setBisectState(null);
+      onToast(msg);
+      await refreshAll();
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setAdvancedBusy(false);
+    }
+  };
+
+  const handleSwitchHistoryBranch = async (branchName: string | null) => {
+    setHistoryBranch(branchName);
+    setSelectedCommit(null);
+    await refreshAll(branchName);
   };
 
   const handleFetch = async () => {
@@ -302,22 +479,35 @@ export function GitWorkspace({
             </div>
           </div>
 
-          {aheadCount > 0 && remotes.length > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              disabled={opState.pushing}
-              onClick={() => void handlePush()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white shrink-0 shadow-xs hover:opacity-95 disabled:opacity-50 cursor-pointer"
-              style={{ backgroundColor: 'var(--accent-strong)' }}
+              onClick={() => setBranchesOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)' }}
             >
-              {opState.pushing ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <ArrowUpFromLine className="w-3.5 h-3.5" />
-              )}
-              Push ({aheadCount})
+              <GitBranch className="w-3.5 h-3.5 text-[var(--accent)]" />
+              Branches ({branches.length || 1})
             </button>
-          )}
+            {aheadCount > 0 && remotes.length > 0 && (
+              <button
+                type="button"
+                disabled={opState.pushing}
+                onClick={() => (isDiverged ? setForcePushOpen(true) : void handlePush(false))}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white shrink-0 shadow-xs hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                style={{
+                  backgroundColor: isDiverged ? 'var(--status-warning)' : 'var(--accent-strong)',
+                }}
+              >
+                {opState.pushing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ArrowUpFromLine className="w-3.5 h-3.5" />
+                )}
+                {isDiverged ? `Force Push (${aheadCount})` : `Push (${aheadCount})`}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Remotes Overview */}
@@ -456,23 +646,50 @@ export function GitWorkspace({
           className="h-11 px-3 border-b flex items-center justify-between gap-2 shrink-0"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold truncate"
-              style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+          <div className="flex items-center gap-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => setBranchesOpen(true)}
+              title="Créer, basculer ou supprimer des branches"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold truncate hover:brightness-95 transition-all cursor-pointer"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--accent)',
+                borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)',
+              }}
             >
               <GitBranch className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">{status?.branch ?? 'main'}</span>
-            </span>
+              <span className="truncate">
+                {status?.detached_head ? 'HEAD détaché' : (status?.branch ?? 'main')}
+              </span>
+              {branches.length > 1 && (
+                <span className="text-[10px] opacity-75">({branches.length})</span>
+              )}
+              <ChevronDown className="w-3 h-3 shrink-0 opacity-80" aria-hidden="true" />
+            </button>
 
             <button
               type="button"
               onClick={() => setRemotesOpen(true)}
               title="Configurer les remotes GitNook / GitHub"
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shrink-0"
             >
               <Globe className="w-3 h-3 text-[var(--text-muted)]" aria-hidden="true" />
               <span>{remotes.length}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStashOpen(true)}
+              title="Stash (mettre des modifications de côté)"
+              className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shrink-0"
+            >
+              <Archive className="w-3 h-3 text-[var(--text-muted)]" aria-hidden="true" />
+              {(status?.stash_count ?? 0) > 0 && (
+                <span className="font-mono text-[10px] font-semibold text-[var(--accent)]">
+                  {status?.stash_count}
+                </span>
+              )}
             </button>
           </div>
 
@@ -589,20 +806,37 @@ export function GitWorkspace({
           {/* Push bar when ahead > 0, or calm synced bar when everything is clean */}
           {remotes.length > 0 && aheadCount > 0 ? (
             <div className="flex flex-col gap-1.5">
-              <button
-                type="button"
-                disabled={opState.pushing}
-                onClick={() => void handlePush()}
-                className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-50 transition-opacity cursor-pointer"
-                style={{ backgroundColor: 'var(--accent-strong)' }}
-              >
-                {opState.pushing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <ArrowUpFromLine className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                Push {aheadCount} commit{aheadCount > 1 ? 's' : ''}
-              </button>
+              {isDiverged ? (
+                <button
+                  type="button"
+                  disabled={opState.pushing}
+                  onClick={() => setForcePushOpen(true)}
+                  className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-50 transition-opacity cursor-pointer"
+                  style={{ backgroundColor: 'var(--status-warning)' }}
+                >
+                  {opState.pushing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  Force Push sécurisé (↑{aheadCount} ↓{behindCount})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={opState.pushing}
+                  onClick={() => void handlePush(false)}
+                  className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-50 transition-opacity cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-strong)' }}
+                >
+                  {opState.pushing ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ArrowUpFromLine className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  Push {aheadCount} commit{aheadCount > 1 ? 's' : ''}
+                </button>
+              )}
 
               {remotes.length > 1 && (
                 <select
@@ -733,6 +967,66 @@ export function GitWorkspace({
           </button>
         </div>
 
+        {/* Compact History Utility Bar (only visible on History tab) */}
+        {tab === 'history' && (
+          <div
+            className="px-2.5 py-1.5 border-b flex items-center justify-between gap-1.5 shrink-0"
+            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+          >
+            {branches.length > 1 ? (
+              <select
+                aria-label="Branche affichée dans l'historique"
+                value={historyBranch ?? status?.branch ?? ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  void handleSwitchHistoryBranch(val === status?.branch ? null : val);
+                }}
+                className="flex-1 min-w-0 h-7 px-2 rounded-lg border text-[11px] bg-[var(--bg-surface)] text-[var(--text-primary)] outline-none truncate"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                {branches.map((b) => (
+                  <option key={b.name} value={b.name}>
+                    {b.name}
+                    {b.is_current ? ' (actuelle)' : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="text-[11px] text-[var(--text-muted)] px-1 truncate">
+                Actions historique
+              </span>
+            )}
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={isViewingOtherBranch || history.length === 0}
+                onClick={() => setOrganizerOpen(true)}
+                title="Réordonner, renommer, fusionner (squash) ou supprimer des commits"
+                className="h-7 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <ListOrdered className="w-3 h-3 text-[var(--accent)]" />
+                Organiser
+              </button>
+              <button
+                type="button"
+                disabled={isViewingOtherBranch || history.length < 2}
+                onClick={() => {
+                  setBisectInitialGood(null);
+                  setBisectStartOpen(true);
+                }}
+                title="Trouver le commit qui a introduit un bug (Git Bisect)"
+                className="h-7 px-2 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Bug className="w-3 h-3 text-[var(--accent)]" />
+                Bisect
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* File / Commit List */}
         <div className="flex-1 overflow-y-auto scroller p-2 flex flex-col gap-0.5">
           {tab === 'changes' ? (
@@ -851,6 +1145,165 @@ export function GitWorkspace({
         diffText={diffText}
         loading={diffLoading}
         emptyContent={emptyOverview}
+        topBanner={
+          status?.operation_state === 'bisect' && bisectState?.active ? (
+            <BisectBanner
+              state={bisectState}
+              busy={advancedBusy}
+              onMark={(v) => void handleBisectMark(v)}
+              onReset={() => void handleBisectReset()}
+              onInspectCommit={(c) => {
+                setTab('history');
+                setSelectedCommit(c);
+              }}
+            />
+          ) : status &&
+            status.operation_state !== 'none' &&
+            status.operation_state !== 'bisect' ? (
+            <div
+              className="px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0"
+              style={{
+                backgroundColor: 'rgba(217, 119, 6, 0.1)',
+                borderColor: 'rgba(217, 119, 6, 0.32)',
+              }}
+            >
+              <div className="flex items-center gap-2 text-xs">
+                <AlertTriangle className="w-4 h-4 text-[var(--status-warning)] shrink-0" />
+                <span className="font-semibold text-[var(--status-warning)]">
+                  {status.operation_state === 'rebase'
+                    ? 'Réorganisation en pause'
+                    : status.operation_state === 'cherry_pick'
+                      ? 'Cherry-pick en pause'
+                      : status.operation_state === 'revert'
+                        ? 'Revert en pause'
+                        : 'Fusion en pause'}
+                </span>
+                {status.conflicted_files.length > 0 && (
+                  <span className="text-[var(--text-secondary)]">
+                    · {status.conflicted_files.length} fichier(s) en conflit
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {status.conflicted_files.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setConflictsOpen(true)}
+                    className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-white cursor-pointer"
+                    style={{ backgroundColor: 'var(--status-warning)' }}
+                  >
+                    Résoudre les conflits
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={advancedBusy || status.conflicted_files.length > 0}
+                  onClick={() => void handleContinueOperation()}
+                  className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-strong)' }}
+                >
+                  <Play className="w-3 h-3" />
+                  Continuer
+                </button>
+                <button
+                  type="button"
+                  disabled={advancedBusy}
+                  onClick={() => void handleAbortOperation()}
+                  className="h-7 px-2.5 rounded-lg border text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--status-danger)] bg-[var(--bg-surface)] inline-flex items-center gap-1 cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <XCircle className="w-3 h-3" />
+                  Abandonner
+                </button>
+              </div>
+            </div>
+          ) : null
+        }
+        actionBar={
+          tab === 'history' && selectedCommit ? (
+            <div
+              className="px-4 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs"
+              style={{
+                backgroundColor: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <span className="text-[11px] text-[var(--text-muted)] font-mono truncate">
+                {selectedCommit.author} · {selectedCommit.date_relative}
+                {selectedCommit.is_pushed ? ' · poussé' : ' · local'}
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {isViewingOtherBranch ? (
+                  <button
+                    type="button"
+                    disabled={advancedBusy}
+                    onClick={() => void handleCherryPick(selectedCommit)}
+                    className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                    style={{ backgroundColor: 'var(--accent-strong)' }}
+                  >
+                    <GitPullRequestArrow className="w-3 h-3" />
+                    Cherry-pick sur {status?.branch ?? 'main'}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={advancedBusy}
+                      onClick={() => {
+                        setRewordTarget(selectedCommit);
+                        setRewordMsg(selectedCommit.message);
+                      }}
+                      title="Renommer le message de ce commit"
+                      className="h-7 px-2.5 rounded-lg border text-[11px] font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)] text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <PenLine className="w-3 h-3 text-[var(--accent)]" />
+                      Renommer
+                    </button>
+                    <button
+                      type="button"
+                      disabled={advancedBusy}
+                      onClick={() => void handleRevert(selectedCommit)}
+                      title="Créer un commit d'annulation sûr (git revert)"
+                      className="h-7 px-2.5 rounded-lg border text-[11px] font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Revert
+                    </button>
+                    {selectedCommit.hash === history[0]?.hash && history.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={advancedBusy}
+                        onClick={() => void handleResetSoftHead()}
+                        title="Annuler ce dernier commit en gardant les fichiers modifiés (reset --soft HEAD~1)"
+                        className="h-7 px-2.5 rounded-lg border text-[11px] font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        <Undo2 className="w-3 h-3" />
+                        Défaire (soft)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={advancedBusy || history.length < 2}
+                      onClick={() => {
+                        setBisectInitialGood(selectedCommit.hash);
+                        setBisectStartOpen(true);
+                      }}
+                      title="Lancer un bisect en marquant ce commit comme « Bon »"
+                      className="h-7 px-2.5 rounded-lg border text-[11px] font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <Bug className="w-3 h-3" />
+                      Bisect ici
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : null
+        }
       />
 
       <RemotesModal
@@ -862,6 +1315,183 @@ export function GitWorkspace({
         onClose={() => setRemotesOpen(false)}
         onChanged={() => void refreshAll()}
       />
+
+      <BranchesModal
+        open={branchesOpen}
+        spaceId={space.id}
+        onClose={() => setBranchesOpen(false)}
+        onChanged={(msg) => {
+          onToast(msg);
+          setHistoryBranch(null);
+          void refreshAll(null);
+        }}
+        onInspectBranchHistory={(branchName) => {
+          setTab('history');
+          void handleSwitchHistoryBranch(branchName);
+        }}
+      />
+
+      <StashModal
+        open={stashOpen}
+        spaceId={space.id}
+        hasLocalChanges={filesCount > 0}
+        onClose={() => setStashOpen(false)}
+        onChanged={(msg, outcome) => {
+          if (outcome) {
+            void handleOpOutcome(outcome);
+          } else {
+            onToast(msg);
+            void refreshAll();
+          }
+        }}
+      />
+
+      <HistoryOrganizerModal
+        open={organizerOpen}
+        spaceId={space.id}
+        commits={history}
+        hasDirtyWorktree={filesCount > 0}
+        onClose={() => setOrganizerOpen(false)}
+        onApplied={(outcome, rewrotePushed) => {
+          void handleOpOutcome(outcome);
+          if (outcome.status === 'ok' && rewrotePushed) {
+            onToast('Historique réécrit : utilise « Force Push sécurisé » pour synchroniser.');
+          }
+        }}
+      />
+
+      <BisectStartModal
+        open={bisectStartOpen}
+        spaceId={space.id}
+        commits={history}
+        initialGoodHash={bisectInitialGood}
+        onClose={() => setBisectStartOpen(false)}
+        onStarted={(st) => {
+          setBisectState(st);
+          onToast('Bisect démarré : teste le commit actuel puis clique Bon ou Mauvais.');
+          void refreshAll();
+        }}
+      />
+
+      <ProjectConflictModal
+        open={conflictsOpen}
+        spaceId={space.id}
+        onClose={() => setConflictsOpen(false)}
+        onResolved={(outcome) => {
+          if (outcome) {
+            onToast(outcome.message);
+          }
+          void refreshAll();
+        }}
+      />
+
+      {/* Reword Commit Modal */}
+      <Modal
+        open={Boolean(rewordTarget)}
+        onClose={() => setRewordTarget(null)}
+        title={`Renommer le commit ${rewordTarget?.short_hash ?? ''}`}
+        maxWidth="max-w-md"
+      >
+        {rewordTarget && (
+          <div className="p-5 flex flex-col gap-4">
+            {rewordTarget.is_pushed && (
+              <div
+                className="rounded-xl border px-3 py-2 text-xs flex items-start gap-2"
+                style={{
+                  backgroundColor: 'rgba(217, 119, 6, 0.08)',
+                  borderColor: 'rgba(217, 119, 6, 0.35)',
+                  color: 'var(--status-warning)',
+                }}
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Ce commit est déjà poussé sur le remote. Le renommer nécessitera un{' '}
+                  <strong>Force Push sécurisé (--force-with-lease)</strong>.
+                </span>
+              </div>
+            )}
+            <textarea
+              rows={3}
+              value={rewordMsg}
+              onChange={(e) => setRewordMsg(e.target.value)}
+              placeholder="Nouveau message du commit…"
+              className="w-full px-3 py-2 rounded-xl border text-xs bg-[var(--bg-surface)] outline-none resize-y"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRewordTarget(null)}
+                className="px-4 py-2 rounded-xl border text-xs cursor-pointer hover:bg-[var(--bg-elevated)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={advancedBusy || !rewordMsg.trim()}
+                onClick={() => void handleRewordSubmit()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-45 cursor-pointer"
+                style={{ backgroundColor: 'var(--accent-strong)' }}
+              >
+                {advancedBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Renommer
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Safe Force Push (--force-with-lease) Confirmation Modal */}
+      <Modal
+        open={forcePushOpen}
+        onClose={() => setForcePushOpen(false)}
+        title="Confirmer le Force Push sécurisé"
+        maxWidth="max-w-md"
+      >
+        <div className="p-5 flex flex-col gap-4 text-xs">
+          <div
+            className="rounded-xl border p-3 flex items-start gap-2.5"
+            style={{
+              backgroundColor: 'rgba(217, 119, 6, 0.08)',
+              borderColor: 'rgba(217, 119, 6, 0.35)',
+              color: 'var(--status-warning)',
+            }}
+          >
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              Ta branche locale a divergé du remote (↑{aheadCount} ↓{behindCount}), généralement
+              après un renommage ou une réorganisation de commits déjà poussés.
+            </span>
+          </div>
+          <p className="text-[var(--text-secondary)]">
+            L&apos;option <code className="font-mono">--force-with-lease</code> met à jour le remote
+            en toute sécurité et refuse d&apos;écraser si quelqu&apos;un d&apos;autre a poussé entre-temps.
+          </p>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setForcePushOpen(false)}
+              className="px-4 py-2 rounded-xl border text-xs cursor-pointer hover:bg-[var(--bg-elevated)]"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              disabled={opState.pushing}
+              onClick={() => {
+                setForcePushOpen(false);
+                void handlePush(true);
+              }}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-45"
+              style={{ backgroundColor: 'var(--status-warning)' }}
+            >
+              Pousser avec --force-with-lease
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {/* AI Commit Preview Modal (with Drift alert!) */}
       <Modal

@@ -2,10 +2,16 @@ use docnook_core::harness::commits::{plan_ai_commits_with_drift, AiCommitPlanRes
 use nooki_core::config::{config_guard, find_space_by_id, load_nooki_config, save_nooki_config};
 use nooki_forge::resolve_github_token;
 use nooki_git::{
-    add_remote, clone_repo, execute_commit_plan, get_commit_diff, get_commit_history,
-    get_file_diff, get_repo_status, git_fetch_all, git_pull, git_push, init_git_repo,
-    inspect_directory, remove_remote, set_remote_url, CommitInfo, CommitPolicy, ExecutedCommit,
-    MultiPushResult, PathInspection, PlannedCommit, RepoStatus,
+    abort_git_operation, add_remote, apply_stash, bisect_mark, bisect_reset, bisect_start,
+    cherry_pick_commit, clone_repo, continue_git_operation, create_branch, create_stash,
+    delete_branch, drop_stash, execute_commit_plan, get_bisect_state, get_commit_diff,
+    get_commit_history, get_file_diff, get_project_conflicts, get_repo_status, git_fetch_all,
+    git_pull, git_push, init_git_repo, inspect_directory, list_branches, list_stashes,
+    remove_remote, reset_soft_commit, resolve_project_conflict, revert_commit, reword_commit,
+    rewrite_history_plan, set_remote_url, switch_branch, BisectState, BisectVerdict, BranchInfo,
+    CommitInfo, CommitPolicy, ExecutedCommit, GitOpOutcome, MultiPushResult, PathInspection,
+    PlannedCommit, ProjectConflictChoice, ProjectConflictFile, RepoStatus, RewritePlanEntry,
+    StashEntry,
 };
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -68,10 +74,11 @@ pub async fn get_git_commit_history(
     space_id: Option<String>,
     repo_path: Option<String>,
     limit: Option<usize>,
+    branch: Option<String>,
 ) -> Result<Vec<CommitInfo>, String> {
     let rp = resolve_repo_path(space_id, repo_path)?;
     let lim = limit.unwrap_or(40);
-    tokio::task::spawn_blocking(move || get_commit_history(&rp, lim))
+    tokio::task::spawn_blocking(move || get_commit_history(&rp, lim, branch.as_deref()))
         .await
         .map_err(|e| format!("Historique Git interrompu: {e}"))?
 }
@@ -201,13 +208,15 @@ pub async fn git_push_project(
     repo_path: Option<String>,
     target: Option<String>,
     force: Option<bool>,
+    force_with_lease: Option<bool>,
 ) -> Result<MultiPushResult, String> {
     let cfg = load_nooki_config()?;
     let rp = resolve_repo_path(space_id.clone(), repo_path)?;
     let tgt = target.unwrap_or_else(|| "__all__".to_string());
     let f = force.unwrap_or(false);
+    let fwl = force_with_lease.unwrap_or(false);
     let res =
-        tokio::task::spawn_blocking(move || git_push(&rp, &tgt, f, &cfg.gitnook, &cfg.github))
+        tokio::task::spawn_blocking(move || git_push(&rp, &tgt, f, fwl, &cfg.gitnook, &cfg.github))
             .await
             .map_err(|e| format!("Push interrompu: {e}"))??;
     if let Some(sid) = space_id {
@@ -306,4 +315,354 @@ pub async fn clone_remote_project(
         }
     }
     add_local_repo(app, cloned_path)
+}
+
+// ── Advanced Git: History, Branches, Stash, Bisect & Conflicts ───────
+
+#[tauri::command]
+pub async fn git_reword_commit(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    hash: String,
+    new_message: String,
+) -> Result<GitOpOutcome, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || reword_commit(&rp, &hash, &new_message))
+        .await
+        .map_err(|e| format!("Renommage commit interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_rewrite_history(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    base_commit: Option<String>,
+    entries: Vec<RewritePlanEntry>,
+    autostash: Option<bool>,
+) -> Result<GitOpOutcome, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let auto = autostash.unwrap_or(false);
+    let res = tokio::task::spawn_blocking(move || {
+        rewrite_history_plan(&rp, base_commit.as_deref(), &entries, auto)
+    })
+    .await
+    .map_err(|e| format!("Réorganisation historique interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_cherry_pick(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    hash: String,
+) -> Result<GitOpOutcome, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || cherry_pick_commit(&rp, &hash))
+        .await
+        .map_err(|e| format!("Cherry-pick interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_revert_commit(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    hash: String,
+) -> Result<GitOpOutcome, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || revert_commit(&rp, &hash))
+        .await
+        .map_err(|e| format!("Revert interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_reset_soft(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    target_ref: String,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || reset_soft_commit(&rp, &target_ref))
+        .await
+        .map_err(|e| format!("Reset soft interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_get_project_conflicts(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<Vec<ProjectConflictFile>, String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    tokio::task::spawn_blocking(move || get_project_conflicts(&rp))
+        .await
+        .map_err(|e| format!("Lecture conflits interrompue: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_resolve_project_conflict(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    file_path: String,
+    choice: ProjectConflictChoice,
+) -> Result<(), String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    tokio::task::spawn_blocking(move || resolve_project_conflict(&rp, &file_path, choice))
+        .await
+        .map_err(|e| format!("Résolution conflit interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn git_continue_operation(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<GitOpOutcome, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || continue_git_operation(&rp))
+        .await
+        .map_err(|e| format!("Reprise opération interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_abort_operation(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || abort_git_operation(&rp))
+        .await
+        .map_err(|e| format!("Annulation opération interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_list_branches(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<Vec<BranchInfo>, String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    tokio::task::spawn_blocking(move || list_branches(&rp))
+        .await
+        .map_err(|e| format!("Liste des branches interrompue: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_switch_branch(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    name: String,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || switch_branch(&rp, &name))
+        .await
+        .map_err(|e| format!("Changement de branche interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_create_branch(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    name: String,
+    start_point: Option<String>,
+    checkout: Option<bool>,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let co = checkout.unwrap_or(true);
+    let res =
+        tokio::task::spawn_blocking(move || create_branch(&rp, &name, start_point.as_deref(), co))
+            .await
+            .map_err(|e| format!("Création de branche interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_delete_branch(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    name: String,
+    force: Option<bool>,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let f = force.unwrap_or(false);
+    let res = tokio::task::spawn_blocking(move || delete_branch(&rp, &name, f))
+        .await
+        .map_err(|e| format!("Suppression de branche interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_list_stashes(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<Vec<StashEntry>, String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    tokio::task::spawn_blocking(move || list_stashes(&rp))
+        .await
+        .map_err(|e| format!("Liste des stashs interrompue: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_create_stash(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    message: Option<String>,
+    include_untracked: Option<bool>,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let inc = include_untracked.unwrap_or(true);
+    let res = tokio::task::spawn_blocking(move || create_stash(&rp, message.as_deref(), inc))
+        .await
+        .map_err(|e| format!("Création stash interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_apply_stash(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    index: usize,
+    pop: Option<bool>,
+) -> Result<GitOpOutcome, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let do_pop = pop.unwrap_or(true);
+    let res = tokio::task::spawn_blocking(move || apply_stash(&rp, index, do_pop))
+        .await
+        .map_err(|e| format!("Application stash interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_drop_stash(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    index: usize,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || drop_stash(&rp, index))
+        .await
+        .map_err(|e| format!("Suppression stash interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_bisect_state(
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<BisectState, String> {
+    let rp = resolve_repo_path(space_id, repo_path)?;
+    tokio::task::spawn_blocking(move || get_bisect_state(&rp))
+        .await
+        .map_err(|e| format!("État bisect interrompu: {e}"))?
+}
+
+#[tauri::command]
+pub async fn git_bisect_start(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    bad_ref: String,
+    good_ref: String,
+) -> Result<BisectState, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || bisect_start(&rp, &bad_ref, &good_ref))
+        .await
+        .map_err(|e| format!("Démarrage bisect interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_bisect_mark(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+    verdict: BisectVerdict,
+) -> Result<BisectState, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || bisect_mark(&rp, verdict))
+        .await
+        .map_err(|e| format!("Étape bisect interrompue: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn git_bisect_reset(
+    app: AppHandle,
+    space_id: Option<String>,
+    repo_path: Option<String>,
+) -> Result<String, String> {
+    let rp = resolve_repo_path(space_id.clone(), repo_path)?;
+    let res = tokio::task::spawn_blocking(move || bisect_reset(&rp))
+        .await
+        .map_err(|e| format!("Arrêt bisect interrompu: {e}"))??;
+    if let Some(sid) = space_id {
+        broadcast_sync(&app, "nooki:git-status-changed", sid);
+    }
+    Ok(res)
 }

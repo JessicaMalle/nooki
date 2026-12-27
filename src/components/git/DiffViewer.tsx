@@ -7,6 +7,8 @@ interface DiffViewerProps {
   diffText: string;
   loading: boolean;
   emptyContent?: React.ReactNode;
+  topBanner?: React.ReactNode;
+  actionBar?: React.ReactNode;
 }
 
 interface ParsedDiffLine {
@@ -64,20 +66,24 @@ export function DiffViewer({
   diffText,
   loading,
   emptyContent,
+  topBanner,
+  actionBar,
 }: DiffViewerProps) {
   const parsed = useMemo(() => parseUnifiedDiff(diffText), [diffText]);
   const hasSelection = Boolean(loading || diffText.trim());
 
   if (!hasSelection && emptyContent) {
     return (
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-y-auto scroller bg-[var(--bg-canvas)]">
-        {emptyContent}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--bg-canvas)]">
+        {topBanner}
+        <div className="flex-1 flex flex-col overflow-y-auto scroller">{emptyContent}</div>
       </div>
     );
   }
 
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--bg-canvas)]">
+      {topBanner}
       {/* Exact h-11 (44px) bar aligning horizontally with the left Git toolbar */}
       <div
         className="h-11 px-4 border-b flex items-center justify-between gap-3 shrink-0"
@@ -96,6 +102,7 @@ export function DiffViewer({
           </span>
         )}
       </div>
+      {actionBar}
 
       {loading ? (
         <div className="flex-1 flex items-center justify-center gap-2 text-sm text-[var(--text-muted)]">

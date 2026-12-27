@@ -8,8 +8,11 @@ import type {
   ApplyProposalItem,
   ApplyProposalsResult,
   BacklinkItem,
+  BisectState,
+  BisectVerdict,
   BlueprintPageSpec,
   BootstrapPlan,
+  BranchInfo,
   CliAvailability,
   CommitInfo,
   ConflictChoice,
@@ -30,6 +33,7 @@ import type {
   GitNookPatItem,
   GitNookSecurityStatus,
   GitNookSshKeyItem,
+  GitOpOutcome,
   GlobalTodoItem,
   GrimoireCard,
   GrimoireSettingsUpdate,
@@ -42,6 +46,8 @@ import type {
   PathInspection,
   PersistedRunSnapshot,
   PlannedCommit,
+  ProjectConflictChoice,
+  ProjectConflictFile,
   ProjectSortMode,
   RemoteBlobContent,
   RemoteCommitItem,
@@ -52,10 +58,12 @@ import type {
   RepoStatus,
   RepoSummary,
   RepoWorkspaceData,
+  RewritePlanEntry,
   RunHistoryItem,
   ScannedRepoCandidate,
   SearchHit,
   StartHarnessJobResponse,
+  StashEntry,
   SyncResult,
   TodoItem,
   UniversalSearchHit,
@@ -211,11 +219,17 @@ export const api = {
       filePath,
       status,
     }),
-  getGitCommitHistory: (spaceId?: string | null, limit?: number, repoPath?: string | null) =>
+  getGitCommitHistory: (
+    spaceId?: string | null,
+    limit?: number,
+    repoPath?: string | null,
+    branch?: string | null
+  ) =>
     invoke<CommitInfo[]>('get_git_commit_history', {
       spaceId: spaceId ?? null,
       repoPath: repoPath ?? null,
       limit: limit ?? 40,
+      branch: branch ?? null,
     }),
   getGitCommitDiff: (hash: string, spaceId?: string | null, repoPath?: string | null) =>
     invoke<string>('get_git_commit_diff', {
@@ -277,13 +291,15 @@ export const api = {
     target?: string | null,
     force?: boolean,
     spaceId?: string | null,
-    repoPath?: string | null
+    repoPath?: string | null,
+    forceWithLease?: boolean
   ) =>
     invoke<MultiPushResult>('git_push_project', {
       spaceId: spaceId ?? null,
       repoPath: repoPath ?? null,
       target: target ?? '__all__',
       force: force ?? false,
+      forceWithLease: forceWithLease ?? false,
     }),
   gitPullProject: (remote?: string | null, spaceId?: string | null, repoPath?: string | null) =>
     invoke<string>('git_pull_project', {
@@ -301,6 +317,183 @@ export const api = {
   }) => invoke<RepoSummary>('init_git_project', params),
   cloneRemoteProject: (url: string, parentDir: string, folderName: string) =>
     invoke<RepoSummary>('clone_remote_project', { url, parentDir, folderName }),
+
+  // ── Advanced Git: History, Branches, Stash, Bisect & Conflicts ────
+  gitRewordCommit: (
+    hash: string,
+    newMessage: string,
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<GitOpOutcome>('git_reword_commit', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      hash,
+      newMessage,
+    }),
+  gitRewriteHistory: (params: {
+    baseCommit: string | null;
+    entries: RewritePlanEntry[];
+    autostash?: boolean;
+    spaceId?: string | null;
+    repoPath?: string | null;
+  }) =>
+    invoke<GitOpOutcome>('git_rewrite_history', {
+      spaceId: params.spaceId ?? null,
+      repoPath: params.repoPath ?? null,
+      baseCommit: params.baseCommit,
+      entries: params.entries,
+      autostash: params.autostash ?? false,
+    }),
+  gitCherryPick: (hash: string, spaceId?: string | null, repoPath?: string | null) =>
+    invoke<GitOpOutcome>('git_cherry_pick', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      hash,
+    }),
+  gitRevertCommit: (hash: string, spaceId?: string | null, repoPath?: string | null) =>
+    invoke<GitOpOutcome>('git_revert_commit', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      hash,
+    }),
+  gitResetSoft: (targetRef: string, spaceId?: string | null, repoPath?: string | null) =>
+    invoke<string>('git_reset_soft', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      targetRef,
+    }),
+  gitGetProjectConflicts: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<ProjectConflictFile[]>('git_get_project_conflicts', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  gitResolveProjectConflict: (
+    filePath: string,
+    choice: ProjectConflictChoice,
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<void>('git_resolve_project_conflict', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      filePath,
+      choice,
+    }),
+  gitContinueOperation: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<GitOpOutcome>('git_continue_operation', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  gitAbortOperation: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<string>('git_abort_operation', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  gitListBranches: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<BranchInfo[]>('git_list_branches', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  gitSwitchBranch: (name: string, spaceId?: string | null, repoPath?: string | null) =>
+    invoke<string>('git_switch_branch', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      name,
+    }),
+  gitCreateBranch: (params: {
+    name: string;
+    startPoint?: string | null;
+    checkout?: boolean;
+    spaceId?: string | null;
+    repoPath?: string | null;
+  }) =>
+    invoke<string>('git_create_branch', {
+      spaceId: params.spaceId ?? null,
+      repoPath: params.repoPath ?? null,
+      name: params.name,
+      startPoint: params.startPoint ?? null,
+      checkout: params.checkout ?? true,
+    }),
+  gitDeleteBranch: (
+    name: string,
+    force?: boolean,
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<string>('git_delete_branch', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      name,
+      force: force ?? false,
+    }),
+  gitListStashes: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<StashEntry[]>('git_list_stashes', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  gitCreateStash: (params: {
+    message?: string | null;
+    includeUntracked?: boolean;
+    spaceId?: string | null;
+    repoPath?: string | null;
+  }) =>
+    invoke<string>('git_create_stash', {
+      spaceId: params.spaceId ?? null,
+      repoPath: params.repoPath ?? null,
+      message: params.message ?? null,
+      includeUntracked: params.includeUntracked ?? true,
+    }),
+  gitApplyStash: (
+    index: number,
+    pop?: boolean,
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<GitOpOutcome>('git_apply_stash', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      index,
+      pop: pop ?? true,
+    }),
+  gitDropStash: (index: number, spaceId?: string | null, repoPath?: string | null) =>
+    invoke<string>('git_drop_stash', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      index,
+    }),
+  gitBisectState: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<BisectState>('git_bisect_state', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
+  gitBisectStart: (
+    badRef: string,
+    goodRef: string,
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<BisectState>('git_bisect_start', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      badRef,
+      goodRef,
+    }),
+  gitBisectMark: (
+    verdict: BisectVerdict,
+    spaceId?: string | null,
+    repoPath?: string | null
+  ) =>
+    invoke<BisectState>('git_bisect_mark', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+      verdict,
+    }),
+  gitBisectReset: (spaceId?: string | null, repoPath?: string | null) =>
+    invoke<string>('git_bisect_reset', {
+      spaceId: spaceId ?? null,
+      repoPath: repoPath ?? null,
+    }),
 
   // ── Docs Studio + Doc-Scoped Git + AI Documentation Harness ───────
   listRepos: () => invoke<RepoSummary[]>('list_repos'),
