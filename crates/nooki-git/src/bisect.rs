@@ -1,9 +1,43 @@
+use std::process::Command;
+
 use serde::{Deserialize, Serialize};
 
+use crate::auth::{enriched_path, redact_secrets};
 use crate::ops::{
     detect_operation_state, run_git, validate_git_ref, validate_git_repo, CommitInfo,
     RepoOperationState,
 };
+
+fn run_git_bisect(repo_path: &str, args: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .arg("-c")
+        .arg("protocol.ext.allow=never")
+        .arg("-C")
+        .arg(repo_path)
+        .args(args)
+        .env("PATH", enriched_path())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|e| format!("Échec lancement git bisect: {e}"))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let combined = match (stdout.is_empty(), stderr.is_empty()) {
+        (false, false) => format!("{stdout}\n{stderr}"),
+        (false, true) => stdout,
+        (true, false) => stderr,
+        (true, true) => String::new(),
+    };
+
+    if output.status.success() {
+        Ok(combined)
+    } else if combined.is_empty() {
+        Err(format!("git {:?} a échoué", args))
+    } else {
+        Err(redact_secrets(&combined))
+    }
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -53,6 +87,14 @@ fn parse_culprit_hash(output: &str) -> Option<String> {
                 return Some(trimmed.to_string());
             }
         }
+        if let Some((_, rest)) = line.split_once("# first bad commit: [") {
+            if let Some((hash, _)) = rest.split_once(']') {
+                let trimmed = hash.trim();
+                if trimmed.len() >= 7 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
     }
     None
 }
@@ -84,7 +126,11 @@ fn build_bisect_state(repo_path: &str, last_output: &str) -> Result<BisectState,
     }
 
     let head = read_commit_info(repo_path, "HEAD");
-    let culprit = parse_culprit_hash(last_output).and_then(|h| read_commit_info(repo_path, &h));
+    let culprit_hash = parse_culprit_hash(last_output).or_else(|| {
+        let log = run_git_bisect(repo_path, &["bisect", "log"]).unwrap_or_default();
+        parse_culprit_hash(&log)
+    });
+    let culprit = culprit_hash.and_then(|h| read_commit_info(repo_path, &h));
     let steps_remaining = if culprit.is_some() {
         Some(0)
     } else {
@@ -110,7 +156,7 @@ pub fn get_bisect_state(repo_path: &str) -> Result<BisectState, String> {
     if detect_operation_state(repo_path) != RepoOperationState::Bisect {
         return build_bisect_state(repo_path, "");
     }
-    let log = run_git(repo_path, &["bisect", "log"]).unwrap_or_default();
+    let log = run_git_bisect(repo_path, &["bisect", "log"]).unwrap_or_default();
     build_bisect_state(repo_path, &log)
 }
 
@@ -125,9 +171,11 @@ pub fn bisect_start(repo_path: &str, bad_ref: &str, good_ref: &str) -> Result<Bi
     let bad = validate_git_ref(bad_ref, "Commit mauvais")?;
     let good = validate_git_ref(good_ref, "Commit bon")?;
     if state == RepoOperationState::Bisect {
-        let _ = run_git(repo_path, &["bisect", "reset"]);
+        let _ = run_git_bisect(repo_path, &["bisect", "reset"]);
     }
-    let out = run_git(repo_path, &["bisect", "start", &bad, &good])?;
+    run_git_bisect(repo_path, &["bisect", "start"])?;
+    run_git_bisect(repo_path, &["bisect", "bad", &bad])?;
+    let out = run_git_bisect(repo_path, &["bisect", "good", &good])?;
     build_bisect_state(repo_path, &out)
 }
 
@@ -141,13 +189,13 @@ pub fn bisect_mark(repo_path: &str, verdict: BisectVerdict) -> Result<BisectStat
         BisectVerdict::Bad => "bad",
         BisectVerdict::Skip => "skip",
     };
-    let out = run_git(repo_path, &["bisect", arg])?;
+    let out = run_git_bisect(repo_path, &["bisect", arg])?;
     build_bisect_state(repo_path, &out)
 }
 
 pub fn bisect_reset(repo_path: &str) -> Result<String, String> {
     validate_git_repo(repo_path)?;
-    run_git(repo_path, &["bisect", "reset"])?;
+    run_git_bisect(repo_path, &["bisect", "reset"])?;
     Ok("Bisect terminé, retour sur la branche d'origine".to_string())
 }
 
@@ -199,7 +247,13 @@ mod tests {
             state = bisect_mark(&repo, verdict).unwrap();
         }
 
-        let culprit = state.culprit.expect("bisect must find culprit commit");
+        let culprit = state.culprit.unwrap_or_else(|| {
+            let log = run_git_bisect(&repo, &["bisect", "log"]).unwrap_or_default();
+            panic!(
+                "bisect must find culprit commit (raw_status={}, log={})",
+                state.raw_status, log
+            )
+        });
         assert_eq!(culprit.hash, hashes[4]); // commit #5
         assert_eq!(culprit.message, "commit #5");
 
