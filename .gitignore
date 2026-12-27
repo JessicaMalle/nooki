@@ -7,3 +7,9 @@ coverage
 target
 src-tauri/target
 src-tauri/gen
+ml/.venv
+ml/data
+ml/adapters
+ml/dist
+ml/__pycache__
+ml/scripts/__pycache__
