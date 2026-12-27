@@ -90,15 +90,31 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Configure Apple signing fallback (ad-hoc if no Developer ID configured)
+      - name: Configure Apple signing (Developer ID if configured, otherwise ad-hoc)
         if: matrix.platform == 'macos-latest'
         shell: bash
         run: |
-          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+          if [ -n "${SECRET_APPLE_CERTIFICATE:-}" ]; then
+            {
+              echo "APPLE_CERTIFICATE<<EOF_CERT"
+              echo "$SECRET_APPLE_CERTIFICATE"
+              echo "EOF_CERT"
+            } >> "$GITHUB_ENV"
+            [ -n "${SECRET_APPLE_CERTIFICATE_PASSWORD:-}" ] && echo "APPLE_CERTIFICATE_PASSWORD=$SECRET_APPLE_CERTIFICATE_PASSWORD" >> "$GITHUB_ENV"
+            [ -n "${SECRET_APPLE_SIGNING_IDENTITY:-}" ] && echo "APPLE_SIGNING_IDENTITY=$SECRET_APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+            [ -n "${SECRET_APPLE_ID:-}" ] && echo "APPLE_ID=$SECRET_APPLE_ID" >> "$GITHUB_ENV"
+            [ -n "${SECRET_APPLE_PASSWORD:-}" ] && echo "APPLE_PASSWORD=$SECRET_APPLE_PASSWORD" >> "$GITHUB_ENV"
+            [ -n "${SECRET_APPLE_TEAM_ID:-}" ] && echo "APPLE_TEAM_ID=$SECRET_APPLE_TEAM_ID" >> "$GITHUB_ENV"
+          else
             echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
           fi
         env:
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
+          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
       - name: Build signed Tauri app & upload release assets
         uses: tauri-apps/tauri-action@v0
@@ -107,13 +123,6 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           APPIMAGE_EXTRACT_AND_RUN: '1'
-          # Optional Apple Developer ID & Notarization secrets
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tagName: v__VERSION__
           releaseName: 'Nooki v__VERSION__'
