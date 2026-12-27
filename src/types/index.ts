@@ -145,6 +145,13 @@ export interface OpenWindowInfo {
   visible: boolean;
 }
 
+export interface RenameSpaceResult {
+  config: NookiConfig;
+  old_path: string;
+  new_path: string;
+  folder_renamed: boolean;
+}
+
 export interface SpaceFsEvent {
   space_id: string;
   kind: 'docs' | 'notes' | 'dump' | 'git' | string;

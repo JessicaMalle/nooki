@@ -1,13 +1,26 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NookiRail } from '@/components/shell/NookiRail';
 import { ProjectsLibraryModal } from '@/components/shell/ProjectsLibraryModal';
+import {
+  RenameSpaceModal,
+  suggestFolderSlug,
+  validateFolderNameClient,
+} from '@/components/shell/RenameSpaceModal';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground } from '@/lib/projectIcons';
 import type { ModulesConfig, ProjectGroup, RepoSummary, SpaceEntry } from '@/types';
+
+const renameSpaceMock = vi.hoisted(() => vi.fn());
+
+vi.mock('@/lib/tauri', () => ({
+  api: {
+    renameSpace: renameSpaceMock,
+  },
+}));
 
 vi.mock('@/components/ui/Modal', () => ({
   Modal: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
@@ -125,6 +138,7 @@ const baseRailProps = {
   onReorderProjectGroups: vi.fn(),
   onAddProject: vi.fn(),
   onAddGrimoire: vi.fn(),
+  onRenameSpace: vi.fn(),
   onCustomizeSpace: vi.fn(),
   onDetachSpace: vi.fn(),
   onOpenSanctuaryWindow: vi.fn(),
@@ -224,6 +238,7 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
         onClose={onClose}
         onOpenProject={onOpenProject}
         onDetachProject={vi.fn()}
+        onRenameProject={vi.fn()}
         onCustomizeProject={vi.fn()}
         onAddProject={vi.fn()}
         onChangeRailPrefs={vi.fn().mockResolvedValue(undefined)}
@@ -316,5 +331,48 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
     expect(screen.getByText('Godot')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Réduire la barre latérale'));
     expect(onChangeRailWidth).toHaveBeenCalledWith(72);
+  });
+
+  it('validates folder names strictly and keeps RenameSpaceModal open with backend errors', async () => {
+    expect(validateFolderNameClient('../escape')).not.toBeNull();
+    expect(validateFolderNameClient('bad:name')).not.toBeNull();
+    expect(validateFolderNameClient('CON')).not.toBeNull();
+    expect(validateFolderNameClient('aetherloom-v2')).toBeNull();
+    expect(suggestFolderSlug('Mon Super Jeu 2D !')).toBe('mon-super-jeu-2d');
+
+    renameSpaceMock.mockRejectedValueOnce(
+      'Un fichier ou dossier nommé « existing » existe déjà dans « apps ».'
+    );
+    const onClose = vi.fn();
+    const onRenamed = vi.fn();
+
+    render(
+      <RenameSpaceModal
+        open
+        space={SAMPLE_SPACES[0]}
+        onClose={onClose}
+        onRenamed={onRenamed}
+      />
+    );
+
+    const checkbox = screen.getByRole('checkbox');
+    fireEvent.click(checkbox);
+    const folderInput = screen.getByLabelText('Nouveau nom du dossier');
+
+    // Invalid character disables submit & shows live hint
+    fireEvent.change(folderInput, { target: { value: 'bad/path' } });
+    expect(screen.getByText(/Caractères interdits/)).toBeTruthy();
+    const submitBtn = screen.getByRole('button', { name: /Renommer projet & dossier/i });
+    expect((submitBtn as HTMLButtonElement).disabled).toBe(true);
+
+    // Valid name triggers IPC, shows backend collision alert, and keeps modal open
+    fireEvent.change(folderInput, { target: { value: 'existing' } });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('existe déjà');
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onRenamed).not.toHaveBeenCalled();
   });
 });

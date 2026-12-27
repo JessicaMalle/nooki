@@ -3,4 +3,5 @@ pub mod fsutil;
 pub mod icons;
 pub mod migrate;
 pub mod models;
+pub mod rename;
 pub mod search;

@@ -7,6 +7,7 @@ import {
   Link2,
   NotebookPen,
   Palette,
+  Pencil,
   Search,
 } from 'lucide-react';
 import { useModules } from '@/context/ModulesContext';
@@ -50,6 +51,7 @@ interface ProjectWorkspaceProps {
   onRemoveRepo: (repoId: string) => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
+  onRenameSpace?: () => void;
   onCustomizeSpace: () => void;
   onReposChanged: () => void;
   onActiveRepoSummaryUpdated: (summary: RepoSummary) => void;
@@ -80,6 +82,7 @@ export function ProjectWorkspace({
   onRemoveRepo,
   onOpenSearch,
   onOpenSettings,
+  onRenameSpace,
   onCustomizeSpace,
   onReposChanged,
   onActiveRepoSummaryUpdated,
@@ -192,10 +195,27 @@ export function ProjectWorkspace({
               computeProjectInitials(space.name, config.initials_mode)
             )}
           </div>
-          <div className="min-w-0 flex items-baseline gap-2">
-            <span className="font-semibold text-[13.5px] tracking-tight truncate">
+          <div className="min-w-0 flex items-center gap-1.5">
+            <span
+              onDoubleClick={() => onRenameSpace?.()}
+              title={onRenameSpace ? 'Double-cliquer pour renommer projet / dossier' : undefined}
+              className={`font-semibold text-[13.5px] tracking-tight truncate ${
+                onRenameSpace ? 'cursor-pointer hover:text-[var(--accent)] transition-colors' : ''
+              }`}
+            >
               {space.name}
             </span>
+            {onRenameSpace && (
+              <button
+                type="button"
+                onClick={onRenameSpace}
+                title="Renommer le projet ou son dossier sur le Mac"
+                aria-label="Renommer le projet ou son dossier"
+                className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shrink-0"
+              >
+                <Pencil className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
             <span
               title={space.path}
               className="text-[11px] font-mono text-[var(--text-muted)] truncate hidden xl:inline"

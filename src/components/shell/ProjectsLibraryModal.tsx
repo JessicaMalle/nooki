@@ -55,6 +55,7 @@ interface ProjectsLibraryModalProps {
   onClose: () => void;
   onOpenProject: (spaceId: string) => void;
   onDetachProject: (spaceId: string) => void;
+  onRenameProject: (spaceId: string) => void;
   onCustomizeProject: (spaceId: string) => void;
   onAddProject: () => void;
   onChangeRailPrefs: (sortMode: ProjectSortMode, grouped: boolean) => Promise<void>;
@@ -84,6 +85,7 @@ export function ProjectsLibraryModal({
   onClose,
   onOpenProject,
   onDetachProject,
+  onRenameProject,
   onCustomizeProject,
   onAddProject,
   onChangeRailPrefs,
@@ -461,6 +463,19 @@ export function ProjectsLibraryModal({
               }`}
             >
               <Star className={`w-3.5 h-3.5 ${proj.pinned ? 'fill-current' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onRenameProject(proj.id);
+              }}
+              title="Renommer le projet / dossier disque"
+              aria-label={`Renommer ${proj.name}`}
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" />
             </button>
 
             <button

@@ -22,6 +22,7 @@ import {
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Settings,
   Sparkles,
   Star,
@@ -94,6 +95,7 @@ interface NookiRailProps {
   onReorderProjectGroups: (orderedGroupIds: string[]) => void;
   onAddProject: () => void;
   onAddGrimoire: () => void;
+  onRenameSpace: (spaceId: string) => void;
   onCustomizeSpace: (spaceId: string) => void;
   onDetachSpace: (spaceId: string) => void;
   onOpenSanctuaryWindow: () => void;
@@ -177,6 +179,7 @@ export function NookiRail({
   onReorderProjectGroups,
   onAddProject,
   onAddGrimoire,
+  onRenameSpace,
   onCustomizeSpace,
   onDetachSpace,
   onOpenSanctuaryWindow,
@@ -1851,6 +1854,21 @@ export function NookiRail({
               {menu.space.pinned ? 'Retirer des favoris' : 'Épingler en favori'}
             </button>
           )}
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onRenameSpace(menu.space.id);
+              setMenu(null);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5 text-[var(--accent)]" />
+            {menu.space.kind === 'grimoire'
+              ? 'Renommer Grimoire / dossier…'
+              : 'Renommer projet / dossier…'}
+          </button>
 
           <button
             type="button"

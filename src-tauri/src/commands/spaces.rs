@@ -15,7 +15,12 @@ use nooki_core::models::{
     ModulesConfig, NookiConfig, ProjectGroup, ProjectSortMode, SpaceEntry, SpaceKind,
     UniversalSearchHit,
 };
+use nooki_core::rename::{
+    execute_directory_rename, preflight_directory_rename, rollback_directory_rename,
+    validate_display_name, DirectoryRenamePlan,
+};
 use nooki_core::search::UniversalSearchIndex;
+use serde::Serialize;
 use tauri::{AppHandle, State, WebviewWindow};
 use uuid::Uuid;
 
@@ -696,4 +701,141 @@ pub fn set_rail_width(app: AppHandle, width: u32) -> Result<NookiConfig, String>
     save_nooki_config(&cfg)?;
     broadcast_sync(&app, "nooki:config-updated", &cfg);
     Ok(cfg)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RenameSpaceResult {
+    pub config: NookiConfig,
+    pub old_path: String,
+    pub new_path: String,
+    pub folder_renamed: bool,
+}
+
+#[tauri::command]
+pub fn rename_space(
+    app: AppHandle,
+    watcher: State<'_, MultiSpaceWatcher>,
+    space_id: String,
+    new_name: String,
+    rename_folder: bool,
+    new_folder_name: Option<String>,
+) -> Result<RenameSpaceResult, String> {
+    let valid_display = validate_display_name(&new_name)?;
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+
+    let idx = cfg
+        .spaces
+        .iter()
+        .position(|s| s.id == space_id)
+        .ok_or_else(|| "Espace introuvable dans Nooki.".to_string())?;
+
+    let space_kind = cfg.spaces[idx].kind;
+    let old_path_str = cfg.spaces[idx].path.clone();
+    let old_path = Path::new(&old_path_str);
+
+    if rename_folder && space_kind == SpaceKind::Sanctuary {
+        return Err(
+            "Le dossier du Sas de décharge est protégé contre le renommage disque.".to_string(),
+        );
+    }
+
+    let plan = if rename_folder {
+        let folder_input = new_folder_name
+            .as_deref()
+            .ok_or_else(|| "Le nouveau nom de dossier est requis.".to_string())?;
+        let planned = preflight_directory_rename(old_path, folder_input)?;
+
+        if let DirectoryRenamePlan::Rename {
+            old_path: ref old_canon,
+            new_path: ref target_path,
+            ..
+        } = planned
+        {
+            // Guard: refuse if another Nooki space already points to the target path or lives inside old_path
+            for other in cfg.spaces.iter().filter(|s| s.id != space_id) {
+                let other_p = fs::canonicalize(&other.path)
+                    .unwrap_or_else(|_| Path::new(&other.path).to_path_buf());
+                if other_p == *target_path {
+                    return Err(format!(
+                        "Un autre espace Nooki (« {} ») utilise déjà ce chemin.",
+                        other.name
+                    ));
+                }
+                if other_p.starts_with(old_canon) {
+                    return Err(format!(
+                        "Un autre espace Nooki (« {} ») se trouve à l'intérieur de ce dossier. Renomme-le ou retire-le d'abord.",
+                        other.name
+                    ));
+                }
+            }
+        }
+        Some(planned)
+    } else {
+        None
+    };
+
+    // Suspend OS file watcher before renaming the folder on disk
+    let suspended_windows = if matches!(plan, Some(DirectoryRenamePlan::Rename { .. })) {
+        watcher.suspend_space_watch(&space_id)
+    } else {
+        Vec::new()
+    };
+
+    let (final_path_str, folder_renamed) = match &plan {
+        Some(p @ DirectoryRenamePlan::Rename { .. }) => match execute_directory_rename(p) {
+            Ok(new_p) => (new_p.to_string_lossy().to_string(), true),
+            Err(err) => {
+                watcher.resume_space_watch(
+                    app.clone(),
+                    &suspended_windows,
+                    &space_id,
+                    old_path,
+                    space_kind,
+                );
+                return Err(err);
+            }
+        },
+        Some(DirectoryRenamePlan::NoOp(p)) => (p.to_string_lossy().to_string(), false),
+        None => (old_path_str.clone(), false),
+    };
+
+    cfg.spaces[idx].name = valid_display;
+    cfg.spaces[idx].path = final_path_str.clone();
+
+    if let Err(save_err) = save_nooki_config(&cfg) {
+        // Transactional rollback: restore original folder name on disk if config persistence fails
+        if let Some(ref p) = plan {
+            rollback_directory_rename(p);
+        }
+        watcher.resume_space_watch(
+            app.clone(),
+            &suspended_windows,
+            &space_id,
+            old_path,
+            space_kind,
+        );
+        return Err(format!(
+            "Impossible de sauvegarder la configuration Nooki (dossier restauré) : {save_err}"
+        ));
+    }
+
+    let _ = allow_space_assets(&app, &cfg.spaces[idx]);
+    if !suspended_windows.is_empty() {
+        watcher.resume_space_watch(
+            app.clone(),
+            &suspended_windows,
+            &space_id,
+            Path::new(&final_path_str),
+            space_kind,
+        );
+    }
+
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(RenameSpaceResult {
+        config: cfg,
+        old_path: old_path_str,
+        new_path: final_path_str,
+        folder_renamed,
+    })
 }

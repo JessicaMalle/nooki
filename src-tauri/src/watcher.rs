@@ -253,6 +253,47 @@ impl MultiSpaceWatcher {
         }
     }
 
+    /// Suspends the filesystem watcher for a space (e.g. before renaming its folder on disk)
+    /// and returns the window labels that were watching it so they can be cleanly resumed.
+    pub fn suspend_space_watch(&self, space_id: &str) -> Vec<String> {
+        let bound_windows: Vec<String> = self
+            .window_bindings
+            .lock()
+            .ok()
+            .map(|b| {
+                b.iter()
+                    .filter(|(_, sid)| sid.as_str() == space_id)
+                    .map(|(w, _)| w.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if let Ok(mut spaces) = self.spaces.lock() {
+            spaces.remove(space_id);
+        }
+        bound_windows
+    }
+
+    /// Re-attaches watchers on a space's path for all previously bound windows.
+    pub fn resume_space_watch(
+        &self,
+        app: AppHandle,
+        window_labels: &[String],
+        space_id: &str,
+        space_path: &Path,
+        space_kind: SpaceKind,
+    ) {
+        for label in window_labels {
+            let _ = self.watch_space_for_window(
+                app.clone(),
+                label.clone(),
+                space_id.to_string(),
+                space_path,
+                space_kind,
+            );
+        }
+    }
+
     pub fn stop_all(&self) {
         if let Ok(mut b) = self.window_bindings.lock() {
             b.clear();

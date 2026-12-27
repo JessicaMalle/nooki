@@ -9,6 +9,7 @@ import { ProjectWorkspace } from '@/components/project/ProjectWorkspace';
 import { NookiRail, type ActiveNavTarget } from '@/components/shell/NookiRail';
 import { OnboardingModal } from '@/components/shell/OnboardingModal';
 import { ProjectsLibraryModal } from '@/components/shell/ProjectsLibraryModal';
+import { RenameSpaceModal } from '@/components/shell/RenameSpaceModal';
 import { UniversalCommandPalette } from '@/components/shell/UniversalCommandPalette';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { useNookiSync } from '@/hooks/useNookiSync';
@@ -147,6 +148,7 @@ export function App() {
   const [addGrimoireOpen, setAddGrimoireOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [appearanceSpaceId, setAppearanceSpaceId] = useState<string | null>(null);
+  const [renameSpaceId, setRenameSpaceId] = useState<string | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -435,6 +437,11 @@ export function App() {
     [config.spaces, appearanceSpaceId]
   );
 
+  const renameSpace = useMemo(
+    () => config.spaces.find((s) => s.id === renameSpaceId) ?? null,
+    [config.spaces, renameSpaceId]
+  );
+
   const projectSpaces = useMemo(
     () => config.spaces.filter((s) => s.kind === 'project'),
     [config.spaces]
@@ -512,6 +519,7 @@ export function App() {
             }
             onAddProject={() => setAddProjectOpen(true)}
             onAddGrimoire={() => setAddGrimoireOpen(true)}
+            onRenameSpace={(sid) => setRenameSpaceId(sid)}
             onCustomizeSpace={(sid) => setAppearanceSpaceId(sid)}
             onDetachSpace={(sid) => {
               const sp = config.spaces.find((s) => s.id === sid);
@@ -586,6 +594,7 @@ export function App() {
                     onRemoveRepo={(id) => void handleRemoveSpace(id)}
                     onOpenSearch={() => setPaletteOpen(true)}
                     onOpenSettings={() => setSettingsOpen(true)}
+                    onRenameSpace={() => setRenameSpaceId(activeSpace.id)}
                     onCustomizeSpace={() => setAppearanceSpaceId(activeSpace.id)}
                     onReposChanged={() => void refreshAll()}
                     onActiveRepoSummaryUpdated={(summary) =>
@@ -694,6 +703,7 @@ export function App() {
             onDetachProject={(sid) => {
               void api.openDetachedSpaceWindow(sid, 'git').catch((e) => showToast(String(e)));
             }}
+            onRenameProject={(sid) => setRenameSpaceId(sid)}
             onCustomizeProject={(sid) => setAppearanceSpaceId(sid)}
             onAddProject={() => setAddProjectOpen(true)}
             onChangeRailPrefs={(mode, grouped) =>
@@ -788,6 +798,22 @@ export function App() {
             space={appearanceSpace}
             onClose={() => setAppearanceSpaceId(null)}
             onUpdated={() => void refreshAll()}
+          />
+
+          <RenameSpaceModal
+            open={Boolean(renameSpace)}
+            space={renameSpace}
+            onClose={() => setRenameSpaceId(null)}
+            onRenamed={(res) => {
+              setConfig(res.config);
+              setRefreshSignal((n) => n + 1);
+              void refreshAll();
+              showToast(
+                res.folder_renamed
+                  ? `Projet & dossier renommés → ${res.new_path.split('/').pop()} ✨`
+                  : 'Renommé avec succès ✨'
+              );
+            }}
           />
 
           <SettingsModal

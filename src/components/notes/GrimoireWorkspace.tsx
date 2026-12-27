@@ -11,6 +11,7 @@ import {
   GitBranch,
   History,
   Link2,
+  Pencil,
   Pin,
   RefreshCw,
   RotateCcw,
@@ -85,6 +86,10 @@ export function GrimoireWorkspace({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newItemModal, setNewItemModal] = useState<'note' | 'folder' | null>(null);
   const [newItemName, setNewItemName] = useState('');
+  const [renameNode, setRenameNode] = useState<{ path: string; isDir: boolean } | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
 
   const saveTimerRef = useRef<number | null>(null);
 
@@ -251,23 +256,40 @@ export function GrimoireWorkspace({
         const isClosed = collapsed.has(n.path);
         return (
           <div key={n.path}>
-            <button
-              type="button"
-              onClick={() =>
-                setCollapsed((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(n.path)) next.delete(n.path);
-                  else next.add(n.path);
-                  return next;
-                })
-              }
+            <div
               style={{ paddingLeft: `${8 + depth * 12}px` }}
-              className="w-full flex items-center gap-1.5 py-1 pr-2 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+              className="group flex items-center gap-1 py-1 pr-1.5 rounded-lg text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]"
             >
-              {isClosed ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-              <Folder className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span className="truncate">{n.name}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setCollapsed((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(n.path)) next.delete(n.path);
+                    else next.add(n.path);
+                    return next;
+                  })
+                }
+                className="flex-1 flex items-center gap-1.5 min-w-0 text-left cursor-pointer"
+              >
+                {isClosed ? <ChevronRight className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
+                <Folder className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <span className="truncate">{n.name}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRenameNode({ path: n.path, isDir: true });
+                  setRenameValue(n.path);
+                  setRenameError(null);
+                }}
+                title="Renommer ce dossier"
+                aria-label={`Renommer le dossier ${n.name}`}
+                className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
+              >
+                <Pencil className="w-3 h-3" />
+              </button>
+            </div>
             {!isClosed && renderTree(n.children, depth + 1)}
           </div>
         );
@@ -314,6 +336,19 @@ export function GrimoireWorkspace({
             }`}
           >
             <Pin className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRenameNode({ path: n.path, isDir: false });
+              setRenameValue(n.path.replace(/\.md$/i, ''));
+              setRenameError(null);
+            }}
+            title="Renommer"
+            aria-label={`Renommer ${n.name}`}
+            className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
+          >
+            <Pencil className="w-3 h-3" />
           </button>
           <button
             type="button"
@@ -649,6 +684,82 @@ export function GrimoireWorkspace({
           </aside>
         )}
       </div>
+
+      {/* Rename Note / Folder Modal */}
+      <Modal
+        open={renameNode !== null}
+        onClose={() => setRenameNode(null)}
+        title={renameNode?.isDir ? 'Renommer le dossier' : 'Renommer la note'}
+        maxWidth="max-w-sm"
+      >
+        <form
+          className="p-5 flex flex-col gap-3 text-xs"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!renameNode || !renameValue.trim() || renaming) return;
+            setRenaming(true);
+            setRenameError(null);
+            try {
+              const updatedRel = await api.renameNoteFile(
+                space.id,
+                renameNode.path,
+                renameValue.trim()
+              );
+              if (activePath === renameNode.path) {
+                setActivePath(updatedRel);
+              } else if (
+                renameNode.isDir &&
+                activePath?.startsWith(`${renameNode.path}/`)
+              ) {
+                setActivePath(`${updatedRel}${activePath.slice(renameNode.path.length)}`);
+              }
+              setRenameNode(null);
+              await loadGrimoire();
+              onToast('Renommé avec succès ✨');
+            } catch (err) {
+              setRenameError(String(err));
+            } finally {
+              setRenaming(false);
+            }
+          }}
+        >
+          <input
+            type="text"
+            autoFocus
+            value={renameValue}
+            onChange={(e) => {
+              setRenameValue(e.target.value);
+              setRenameError(null);
+            }}
+            className="px-3 py-2 rounded-xl border text-sm font-mono bg-[var(--bg-elevated)] outline-none"
+            style={{
+              borderColor: renameError ? 'var(--status-danger)' : 'var(--border-subtle)',
+            }}
+          />
+          {renameError && (
+            <div role="alert" className="text-xs" style={{ color: 'var(--status-danger)' }}>
+              {renameError}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setRenameNode(null)}
+              className="px-3.5 py-2 rounded-xl bg-[var(--bg-elevated)] cursor-pointer"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              disabled={!renameValue.trim() || renaming}
+              className="px-4 py-2 rounded-xl font-semibold text-white cursor-pointer disabled:opacity-45"
+              style={{ backgroundColor: 'var(--accent-strong)' }}
+            >
+              {renaming ? 'Renommage…' : 'Renommer'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Create Note / Folder Modal */}
       <Modal

@@ -121,23 +121,67 @@ pub fn create_folder(repo_path: &Path, rel_path: &str) -> Result<(), String> {
 }
 
 pub fn rename_note(repo_path: &Path, old_rel: &str, new_rel: &str) -> Result<String, String> {
-    let normalized_new = if old_rel.ends_with(".md") && !new_rel.ends_with(".md") {
-        format!("{new_rel}.md")
+    let trimmed_new = new_rel.trim().trim_matches('/');
+    if trimmed_new.is_empty() {
+        return Err("Le nouveau nom ne peut pas être vide.".to_string());
+    }
+    for segment in trimmed_new.split('/') {
+        nooki_core::rename::validate_folder_name(segment)?;
+    }
+
+    let normalized_new = if old_rel.ends_with(".md") && !trimmed_new.ends_with(".md") {
+        format!("{trimmed_new}.md")
     } else {
-        new_rel.to_string()
+        trimmed_new.to_string()
     };
     let src = resolve_safe_path(repo_path, old_rel)?;
     let dst = resolve_safe_path(repo_path, &normalized_new)?;
     if !src.exists() {
-        return Err("Élément source introuvable".to_string());
+        return Err("L'élément source est introuvable sur le disque.".to_string());
     }
-    if dst.exists() {
-        return Err("Un élément existe déjà avec ce nom".to_string());
+    if src == dst {
+        return Ok(normalized_new);
+    }
+    if src.is_dir() && dst.starts_with(&src) {
+        return Err("Impossible de déplacer un dossier à l'intérieur de lui-même.".to_string());
+    }
+
+    #[cfg(unix)]
+    let same_inode = {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::symlink_metadata(&src), fs::symlink_metadata(&dst)) {
+            (Ok(ma), Ok(mb)) => ma.dev() == mb.dev() && ma.ino() == mb.ino(),
+            _ => false,
+        }
+    };
+    #[cfg(not(unix))]
+    let same_inode = false;
+
+    let case_only = same_inode
+        && old_rel.to_lowercase() == normalized_new.to_lowercase()
+        && old_rel != normalized_new;
+
+    if !case_only && fs::symlink_metadata(&dst).is_ok() {
+        return Err(format!(
+            "Un fichier ou dossier nommé « {normalized_new} » existe déjà."
+        ));
     }
     if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("Erreur création dossier : {e}"))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Erreur création dossier parent : {e}"))?;
     }
-    fs::rename(&src, &dst).map_err(|e| format!("Erreur renommage : {e}"))?;
+    if case_only {
+        let parent = dst
+            .parent()
+            .ok_or_else(|| "Dossier parent introuvable.".to_string())?;
+        let tmp = parent.join(format!(".nooki-note-rename-{}", uuid::Uuid::new_v4()));
+        fs::rename(&src, &tmp).map_err(|e| format!("Erreur renommage : {e}"))?;
+        if let Err(e) = fs::rename(&tmp, &dst) {
+            let _ = fs::rename(&tmp, &src);
+            return Err(format!("Erreur renommage : {e}"));
+        }
+    } else {
+        fs::rename(&src, &dst).map_err(|e| format!("Erreur renommage : {e}"))?;
+    }
     Ok(normalized_new)
 }
 

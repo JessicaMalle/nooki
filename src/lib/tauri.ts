@@ -47,6 +47,7 @@ import type {
   RemoteCommitItem,
   RemoteRepoItem,
   RemoteTreeEntry,
+  RenameSpaceResult,
   RepoIndexSummary,
   RepoStatus,
   RepoSummary,
@@ -153,6 +154,18 @@ export const api = {
   reorderProjectGroups: (orderedGroupIds: string[]) =>
     invoke<NookiConfig>('reorder_project_groups', { orderedGroupIds }),
   setRailWidth: (width: number) => invoke<NookiConfig>('set_rail_width', { width }),
+  renameSpace: (params: {
+    spaceId: string;
+    newName: string;
+    renameFolder: boolean;
+    newFolderName?: string | null;
+  }) =>
+    invoke<RenameSpaceResult>('rename_space', {
+      spaceId: params.spaceId,
+      newName: params.newName,
+      renameFolder: params.renameFolder,
+      newFolderName: params.newFolderName ?? null,
+    }),
 
   // ── Full Git Client + AI Commits ──────────────────────────────────
   getGitRepoStatus: (spaceId?: string | null, repoPath?: string | null) =>
