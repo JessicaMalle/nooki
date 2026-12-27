@@ -1,0 +1,147 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump type (ignored if a custom version is set)"
+        type: choice
+        required: true
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      version:
+        description: "Optional exact semver version (e.g. 0.3.0) — overrides bump"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare:
+    name: Prepare Release PR
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Compute next version and bump project files
+        id: version
+        env:
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          CURRENT=$(node -p "require('./package.json').version")
+
+          if [ -n "$INPUT_VERSION" ]; then
+            NEXT="${INPUT_VERSION#v}"
+          else
+            NEXT=$(node -e "
+              const [maj, min, pat] = '$CURRENT'.split('-')[0].split('.').map(Number);
+              const bump = '$INPUT_BUMP';
+              if (bump === 'major') console.log((maj + 1) + '.0.0');
+              else if (bump === 'minor') console.log(maj + '.' + (min + 1) + '.0');
+              else console.log(maj + '.' + min + '.' + (pat + 1));
+            ")
+          fi
+
+          if [[ ! "$NEXT" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid semver version: $NEXT"
+            exit 1
+          fi
+
+          if git rev-parse -q --verify "refs/tags/v${NEXT}" >/dev/null; then
+            echo "::error::Tag v${NEXT} already exists!"
+            exit 1
+          fi
+
+          echo "Bumping version: ${CURRENT} -> ${NEXT}"
+          node -e "
+            const fs = require('fs');
+            for (const file of ['package.json', 'src-tauri/tauri.conf.json']) {
+              const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+              data.version = '$NEXT';
+              fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+            }
+            for (const file of ['src-tauri/Cargo.toml', 'crates/docnook-cli/Cargo.toml']) {
+              const raw = fs.readFileSync(file, 'utf8');
+              const next = raw.replace(/^version = \"[^\"]+\"/m, 'version = \"$NEXT\"');
+              fs.writeFileSync(file, next);
+            }
+          "
+
+          # Sync Cargo.lock with the bumped workspace crate versions
+          cargo metadata --format-version 1 >/dev/null
+
+          # Sync package-lock.json root version
+          npm version "$NEXT" --no-git-tag-version --allow-same-version >/dev/null
+
+          echo "current=${CURRENT}" >> "$GITHUB_OUTPUT"
+          echo "next=${NEXT}" >> "$GITHUB_OUTPUT"
+          echo "branch=release/v${NEXT}" >> "$GITHUB_OUTPUT"
+
+      - name: Push release branch and open Pull Request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT: ${{ steps.version.outputs.current }}
+          NEXT: ${{ steps.version.outputs.next }}
+          BRANCH: ${{ steps.version.outputs.branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$BRANCH"
+          git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml crates/docnook-cli/Cargo.toml Cargo.lock
+          git commit -m "chore: release v${NEXT}"
+          git push --force-with-lease origin "$BRANCH"
+
+          PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -n "$PREV_TAG" ]; then
+            CHANGES=$(git log "${PREV_TAG}..origin/main" --pretty=format:"- %s (%h)" --no-merges | head -n 50)
+          else
+            CHANGES=$(git log -n 20 --pretty=format:"- %s (%h)" --no-merges)
+          fi
+
+          BODY=$(cat <<EOF
+          ## Release v${NEXT}
+
+          Bumps Nooki from \`v${CURRENT}\` to \`v${NEXT}\` across:
+          - \`package.json\` & \`package-lock.json\`
+          - \`src-tauri/tauri.conf.json\`
+          - \`src-tauri/Cargo.toml\`
+          - \`crates/docnook-cli/Cargo.toml\`
+          - \`Cargo.lock\`
+
+          ### Changes since ${PREV_TAG:-initial commit}
+          ${CHANGES:-_No changes listed._}
+
+          ---
+          Merging this PR into \`main\` automatically triggers **Release Nooki** (quality gate, signed macOS/Windows/Linux builds, \`latest.json\`, and GitHub Release publication).
+          EOF
+          )
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "chore: release v${NEXT}" --body "$BODY"
+            echo "Updated existing release PR #${EXISTING_PR}"
+          else
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore: release v${NEXT}" \
+              --body "$BODY"
+          fi

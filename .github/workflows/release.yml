@@ -4,17 +4,31 @@ on:
   push:
     tags:
       - 'v*'
+  pull_request:
+    branches: ['main']
+    paths:
+      - 'src-tauri/tauri.conf.json'
+    types: [closed]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-nooki
+  cancel-in-progress: false
+
 jobs:
   quality-gate:
     name: Quality Gate (Tests & Lint)
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v'))
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
       - name: Install Linux Tauri dependencies
         run: |
           sudo apt-get update
@@ -62,6 +76,8 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
 
       - name: Install Linux Tauri dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -143,17 +159,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
       - name: Publish draft GitHub release once all platforms are uploaded
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.sha }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           TAG="v${VERSION}"
           RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
             --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .id" | head -n 1)
           if [ -n "$RELEASE_ID" ]; then
-            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -F draft=false
-            echo "Published release ${TAG} (id=${RELEASE_ID})"
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+              -f target_commitish="${TARGET_SHA}" \
+              -F draft=false
+            echo "Published release ${TAG} (id=${RELEASE_ID}, commit=${TARGET_SHA})"
           else
             echo "Release ${TAG} is already published or not found as draft."
           fi
