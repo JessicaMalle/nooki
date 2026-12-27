@@ -1,81 +1,87 @@
 <div align="center">
   <img src="website/assets/nooki-full.png" alt="Nooki mascot" width="156" />
   <h1>Nooki</h1>
-  <p><strong>Git, documentation, grimoire de notes et tâches réunis dans une seule application native locale.</strong></p>
+  <p><strong>Git, documentation, notes, and tasks united in a single local-first native desktop app.</strong></p>
   <p>
-    <a href="https://jessicamalle.github.io/nooki/">Site vitrine</a> ·
-    <a href="https://github.com/JessicaMalle/nooki/releases/latest">Télécharger (macOS · Windows · Linux)</a> ·
+    <a href="https://jessicamalle.github.io/nooki/">Website</a> ·
+    <a href="https://github.com/JessicaMalle/nooki/releases/latest">Download (macOS · Windows · Linux)</a> ·
     <a href="https://github.com/JessicaMalle/gitnook">GitNook Server</a>
+  </p>
+  <p>
+    <a href="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml/badge.svg" alt="Security Audit" /></a>
+    <a href="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" /></a>
+    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://img.shields.io/github/v/release/JessicaMalle/nooki" alt="Latest Release" /></a>
   </p>
 </div>
 
 ---
 
-**Nooki** est un studio desktop *local-first* écrit en **Rust + Tauri v2 + React** qui remplace le jonglage permanent entre ton client Git, tes docs Markdown, tes carnets de notes et tes tâches — **100 % sur ta machine**, sans compte, sans abonnement et sans télémétrie.
+**Nooki** is a *local-first* desktop workspace built with **Rust + Tauri v2 + React** that replaces constant context-switching between your Git client, Markdown docs, notebooks, and task lists — **100% on your machine**, with no account, no subscription, and no telemetry.
 
-## Fonctionnalités clés
+## Key Features
 
-- **Git clair & multi-remotes** — Diff lisible, historique, commits assistés par IA et push simultané vers GitHub, GitLab ou ton serveur self-hosted **[GitNook](https://github.com/JessicaMalle/gitnook)**.
-- **Documentation vivante (DocNook)** — Éditeur Markdown façon Notion (menu `/`, callouts GitHub, tableaux, sommaire live), vérification des liens internes et recherche universelle (`⌘K` / `Ctrl+K`).
-- **Grimoire & tâches par projet** — Carnet de notes global, tâches liées à chaque dépôt et capture rapide depuis la barre des menus / tray.
-- **Organisation sans friction** — Rail gauche redimensionnable (`⌘\`), groupes pliables façon Discord, bibliothèque rapide (`⌘P`), fenêtres détachables et renommage transactionnel de projets/dossiers disque avec rollback automatique.
-- **Serveur MCP local & vie privée** — CLI `nooki` / `docnook` avec serveur MCP local pour connecter tes agents IA (Claude, Cursor, Antigravity…) tout en bloquant l'accès aux espaces marqués privés.
-- **Mises à jour automatiques signées** — Détection, vérification de signature Ed25519 et installation directement dans l'application.
+- **Clear Git & multi-remotes** — Readable diffs, commit history, AI-assisted commit messages, and simultaneous push to GitHub, GitLab, or your self-hosted **[GitNook](https://github.com/JessicaMalle/gitnook)** server.
+- **Living documentation (DocNook)** — Notion-style Markdown editor (`/` slash menu, GitHub callouts, tables, live table of contents), internal link verification, and universal search (`⌘K` / `Ctrl+K`).
+- **Grimoire notes & project tasks** — Global Markdown notebook, per-repository tasks, and quick capture directly from the menu bar / system tray.
+- **Frictionless organization** — Resizable left rail (`⌘\`), Discord-style collapsible groups, quick project switcher (`⌘P`), detachable windows, and transactional project/folder renaming on disk with automatic rollback.
+- **Local MCP server & privacy** — `nooki` / `docnook` CLI with a built-in local MCP server to connect your AI agents (Claude, Cursor, Antigravity…) while strictly blocking access to spaces marked private.
+- **Signed automatic updates** — Built-in update detection, Ed25519 signature verification, and seamless in-app installation.
 
-## Téléchargement
+## Download
 
-Récupère la dernière version sur la page **[Releases](https://github.com/JessicaMalle/nooki/releases/latest)** :
+Grab the latest build from the **[Releases](https://github.com/JessicaMalle/nooki/releases/latest)** page:
 
-| Plateforme | Format |
+| Platform | Format |
 | :--- | :--- |
-| **macOS** (Apple Silicon) | `.dmg` — glisser `Nooki.app` dans `/Applications` |
-| **Windows** (x64) | `.exe` (NSIS) ou `.msi` |
-| **Linux** (x64) | `.AppImage`, `.deb` ou `.rpm` |
+| **macOS** (Apple Silicon) | `.dmg` — drag `Nooki.app` into `/Applications` |
+| **Windows** (x64) | `.exe` (NSIS) or `.msi` |
+| **Linux** (x64) | `.AppImage`, `.deb`, or `.rpm` |
 
-## Architecture du dépôt
+## Repository Architecture
 
 ```text
-├── src/                    # Interface React 19 + TypeScript + Vite
-├── src-tauri/              # Application desktop Tauri v2 (nooki-desktop)
+├── src/                    # React 19 + TypeScript + Vite frontend
+├── src-tauri/              # Tauri v2 desktop application (nooki-desktop)
 ├── crates/
-│   ├── nooki-core/         # Config, recherche universelle, migration, renommage sûr
-│   ├── nooki-git/          # Moteur Git multi-remotes & authentification
-│   ├── nooki-notes/        # Grimoire Markdown, tâches & capture rapide
-│   ├── nooki-forge/        # Connecteur GitNook self-hosted
-│   ├── docnook-core/       # Moteur de documentation, lint & serveur MCP local
-│   └── docnook-cli/        # Binaires CLI `nooki` et `docnook`
-├── website/                # Site vitrine statique (GitHub Pages)
-└── scripts/release.sh      # Script de bump de version multi-fichiers
+│   ├── nooki-core/         # Config, universal search, migration, safe renaming
+│   ├── nooki-git/          # Multi-remote Git engine & authentication
+│   ├── nooki-notes/        # Markdown notebook, tasks & quick capture
+│   ├── nooki-forge/        # Self-hosted GitNook connector
+│   ├── docnook-core/       # Documentation engine, link checker & local MCP server
+│   └── docnook-cli/        # `nooki` and `docnook` CLI binaries
+├── website/                # Static landing page (GitHub Pages)
+└── scripts/release.sh      # Multi-file version bump helper
 ```
 
-## Développement & Build
+## Development & Build
 
-### Prérequis
+### Prerequisites
 - Node.js 22+
 - Rust stable (`rustfmt`, `clippy`)
-- Dépendances système Tauri v2 selon ton OS
+- Tauri v2 system dependencies for your OS
 
-### Commandes locales
+### Local commands
 
 ```bash
 npm ci
 
-# Lancer l'app en mode développement
+# Run the app in development mode
 npm run tauri dev
 
-# Vérifier le frontend (TypeScript, ESLint, Vitest)
+# Check frontend (TypeScript, ESLint, Vitest)
 npm run typecheck && npm run lint && npm test
 
-# Vérifier le backend Rust
+# Check Rust workspace
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# Compiler le bundle desktop local
+# Build a local desktop bundle
 npm run tauri build
 ```
 
-### Publier une nouvelle release (macOS + Windows + Linux)
+### Publishing a new release (macOS + Windows + Linux)
 
 ```bash
 ./scripts/release.sh 0.3.0
@@ -83,4 +89,8 @@ git add -u && git commit -m "chore: release v0.3.0"
 git tag v0.3.0 && git push origin main --tags
 ```
 
-GitHub Actions lance le quality gate, compile et signe les binaires pour macOS, Windows et Linux, génère `latest.json` et publie la release automatiquement.
+GitHub Actions runs the quality gate, builds and signs binaries for macOS, Windows, and Linux, generates `latest.json`, and publishes the release automatically.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for the security architecture (path sandboxing, Git protocol hardening, DOMPurify sanitization) and vulnerability reporting. Dependencies are continuously audited with Dependabot, daily `npm audit` / `cargo audit` (RustSec) checks, and CodeQL.
