@@ -1,0 +1,10 @@
+# cargo-audit configuration
+# See https://rustsec.org/advisories/
+
+[advisories]
+ignore = [
+    # Transitive Linux-only D-Bus dependency (`zbus 5.19.0`) pinned by
+    # `tauri-plugin-opener 2.7.3` (latest Tauri v2 release).
+    # Remove once `tauri-plugin-opener` v2 upgrades to `zbus >= 6.9.0`.
+    "RUSTSEC-2026-0724",
+]

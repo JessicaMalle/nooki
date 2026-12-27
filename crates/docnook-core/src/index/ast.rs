@@ -179,7 +179,9 @@ fn extract_rust(source: &str) -> AstExtraction {
             "impl_item" => {
                 // Descend into impl block to collect public methods
                 if let Some(body) = node.child_by_field_name("body") {
-                    for idx in (0..body.named_child_count()).rev() {
+                    for idx in
+                        (0..u32::try_from(body.named_child_count()).unwrap_or(u32::MAX)).rev()
+                    {
                         if let Some(child) = body.named_child(idx) {
                             stack.push(child);
                         }
@@ -191,7 +193,7 @@ fn extract_rust(source: &str) -> AstExtraction {
         }
 
         if kind == "source_file" {
-            for idx in (0..node.named_child_count()).rev() {
+            for idx in (0..u32::try_from(node.named_child_count()).unwrap_or(u32::MAX)).rev() {
                 if let Some(child) = node.named_child(idx) {
                     stack.push(child);
                 }
@@ -233,7 +235,7 @@ fn extract_ts_js(source: &str, language: Language) -> AstExtraction {
                 if let Some(source_node) = node.child_by_field_name("source") {
                     push_unique_import(&mut out.imports, node_text(source_node, src).to_string());
                 }
-                for idx in (0..node.named_child_count()).rev() {
+                for idx in (0..u32::try_from(node.named_child_count()).unwrap_or(u32::MAX)).rev() {
                     if let Some(child) = node.named_child(idx) {
                         stack.push((child, true));
                     }
@@ -288,7 +290,7 @@ fn extract_ts_js(source: &str, language: Language) -> AstExtraction {
             }
             "lexical_declaration" | "variable_declaration" => {
                 if exported && out.symbols.len() < MAX_SYMBOLS_PER_FILE {
-                    for idx in 0..node.named_child_count() {
+                    for idx in 0..u32::try_from(node.named_child_count()).unwrap_or(u32::MAX) {
                         if let Some(decl) = node.named_child(idx) {
                             if decl.kind() == "variable_declarator" {
                                 if let Some(name) = child_text(decl, "name", src) {
@@ -307,7 +309,7 @@ fn extract_ts_js(source: &str, language: Language) -> AstExtraction {
                 continue;
             }
             "program" => {
-                for idx in (0..node.named_child_count()).rev() {
+                for idx in (0..u32::try_from(node.named_child_count()).unwrap_or(u32::MAX)).rev() {
                     if let Some(child) = node.named_child(idx) {
                         stack.push((child, false));
                     }
@@ -331,7 +333,7 @@ fn extract_python(source: &str) -> AstExtraction {
     let src = source.as_bytes();
     let root = tree.root_node();
 
-    for idx in 0..root.named_child_count() {
+    for idx in 0..u32::try_from(root.named_child_count()).unwrap_or(u32::MAX) {
         let Some(node) = root.named_child(idx) else {
             continue;
         };
@@ -440,7 +442,7 @@ fn extract_go(source: &str) -> AstExtraction {
                 continue;
             }
             "source_file" | "import_declaration" | "import_spec_list" | "type_declaration" => {
-                for idx in (0..node.named_child_count()).rev() {
+                for idx in (0..u32::try_from(node.named_child_count()).unwrap_or(u32::MAX)).rev() {
                     if let Some(child) = node.named_child(idx) {
                         stack.push(child);
                     }
@@ -515,7 +517,7 @@ fn extract_sql(source: &str) -> AstExtraction {
             continue;
         }
 
-        for idx in (0..node.named_child_count()).rev() {
+        for idx in (0..u32::try_from(node.named_child_count()).unwrap_or(u32::MAX)).rev() {
             if let Some(child) = node.named_child(idx) {
                 stack.push(child);
             }

@@ -3,10 +3,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection};
-use sha2::{Digest, Sha256};
 
 use crate::index::ast::IndexedSymbol;
-use crate::index::IndexedFile;
+use crate::index::{sha256_hex, IndexedFile};
 
 const SCHEMA_VERSION: i64 = 1;
 
@@ -16,9 +15,7 @@ pub struct IndexStore {
 
 pub fn repo_cache_dir(repo_root: &Path) -> Result<PathBuf, String> {
     let canon = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
-    let mut hasher = Sha256::new();
-    hasher.update(canon.to_string_lossy().as_bytes());
-    let digest = format!("{:x}", hasher.finalize());
+    let digest = sha256_hex(canon.to_string_lossy().as_bytes());
     let base = dirs::cache_dir()
         .or_else(dirs::config_dir)
         .ok_or_else(|| "Dossier cache introuvable".to_string())?;
