@@ -141,8 +141,7 @@ export function buildRailProjectLayout(
 
   const folders: RailFolderGroup[] = [];
   for (const group of groups) {
-    const rawMembers = membersByGroup.get(group.id);
-    if (!rawMembers || rawMembers.length === 0) continue;
+    const rawMembers = membersByGroup.get(group.id) ?? [];
     const sortedMembers = sortProjects(rawMembers, sortMode, repoSummaries);
 
     let totalDirty = 0;
@@ -222,3 +221,24 @@ export const SORT_MODE_LABELS: Record<ProjectSortMode, string> = {
   activity: 'Activité Git en premier',
   alpha: 'Alphabétique (A → Z)',
 };
+
+/**
+ * Inserts `draggedId` immediately before or after `targetId` inside `currentIds`.
+ */
+export function computeReorderedIds(
+  currentIds: string[],
+  draggedId: string,
+  targetId: string,
+  position: 'before' | 'after'
+): string[] {
+  if (draggedId === targetId) return currentIds;
+  const filtered = currentIds.filter((id) => id !== draggedId);
+  const idx = filtered.indexOf(targetId);
+  if (idx === -1) {
+    filtered.push(draggedId);
+    return filtered;
+  }
+  const insertAt = position === 'after' ? idx + 1 : idx;
+  filtered.splice(insertAt, 0, draggedId);
+  return filtered;
+}

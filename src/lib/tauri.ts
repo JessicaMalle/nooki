@@ -151,6 +151,32 @@ export const api = {
       movedSpaceId: movedSpaceId ?? null,
       newGroupId: updateGroup ? (newGroupId ?? null) : undefined,
     }),
+  moveProjectDrop: (params: {
+    spaceId: string;
+    updateGroup?: boolean;
+    targetGroupId?: string | null;
+    pinned?: boolean | null;
+    orderedIds?: string[] | null;
+  }) =>
+    invoke<NookiConfig>('move_project_drop', {
+      spaceId: params.spaceId,
+      updateGroup: params.updateGroup ?? false,
+      targetGroupId: params.targetGroupId ?? null,
+      pinned: params.pinned ?? null,
+      orderedIds: params.orderedIds ?? null,
+    }),
+  createGroupWithProjects: (params: {
+    name: string;
+    color?: string | null;
+    emoji?: string | null;
+    projectIds: string[];
+  }) =>
+    invoke<NookiConfig>('create_group_with_projects', {
+      name: params.name,
+      color: params.color ?? null,
+      emoji: params.emoji ?? null,
+      projectIds: params.projectIds,
+    }),
   reorderProjectGroups: (orderedGroupIds: string[]) =>
     invoke<NookiConfig>('reorder_project_groups', { orderedGroupIds }),
   setRailWidth: (width: number) => invoke<NookiConfig>('set_rail_width', { width }),

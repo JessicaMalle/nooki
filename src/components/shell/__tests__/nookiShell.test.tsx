@@ -2,24 +2,28 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProjectsHubView } from '@/components/projects/ProjectsHubView';
+import { SanctuaryView } from '@/components/sanctuary/SanctuaryView';
 import { NookiRail } from '@/components/shell/NookiRail';
-import { ProjectsLibraryModal } from '@/components/shell/ProjectsLibraryModal';
 import {
   RenameSpaceModal,
   suggestFolderSlug,
   validateFolderNameClient,
 } from '@/components/shell/RenameSpaceModal';
 import { UpdateBanner } from '@/components/shell/UpdateBanner';
+import { DragDropProvider } from '@/context/DragDropContext';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground } from '@/lib/projectIcons';
 import type { ModulesConfig, ProjectGroup, RepoSummary, SpaceEntry } from '@/types';
 
 const renameSpaceMock = vi.hoisted(() => vi.fn());
+const listDumpEntriesMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/tauri', () => ({
   api: {
     renameSpace: renameSpaceMock,
+    listDumpEntries: listDumpEntriesMock,
   },
 }));
 
@@ -36,6 +40,14 @@ const SAMPLE_GROUPS: ProjectGroup[] = [
     emoji: '🎮',
     collapsed: true,
     sort_order: 0,
+  },
+  {
+    id: 'grp-empty',
+    name: 'Clients',
+    color: '#f59e0b',
+    emoji: '💼',
+    collapsed: false,
+    sort_order: 1,
   },
 ];
 
@@ -72,6 +84,25 @@ const SAMPLE_SPACES: SpaceEntry[] = [
     pinned: false,
     group_id: 'grp-godot',
     sort_order: 1,
+    pinned_paths: [],
+    auto_sync_enabled: false,
+    auto_sync_interval_secs: 60,
+    linked_grimoire_id: null,
+    last_opened_at: null,
+  },
+  {
+    id: 'proj-3',
+    kind: 'project',
+    name: 'nooki-web',
+    path: '/tmp/apps/nooki-web',
+    color: '#3b82f6',
+    emoji: null,
+    icon_file: null,
+    lucide_icon: null,
+    push_target: '__all__',
+    pinned: false,
+    group_id: null,
+    sort_order: 2,
     pinned_paths: [],
     auto_sync_enabled: false,
     auto_sync_interval_secs: 60,
@@ -127,7 +158,7 @@ const baseRailProps = {
   openTasksCount: 5,
   onSelectTarget: vi.fn(),
   onOpenPalette: vi.fn(),
-  onOpenProjectsModal: vi.fn(),
+  onOpenProjectsHub: vi.fn(),
   onChangeRailWidth: vi.fn(),
   onChangeProjectRailPrefs: vi.fn(),
   onAutoGroupByFolder: vi.fn(),
@@ -135,8 +166,10 @@ const baseRailProps = {
   onTogglePinProject: vi.fn(),
   onAssignProjectGroup: vi.fn(),
   onDeleteProjectGroup: vi.fn(),
-  onReorderProjects: vi.fn(),
+  onMoveProjectDrop: vi.fn(),
+  onRequestCreateGroupWithProjects: vi.fn(),
   onReorderProjectGroups: vi.fn(),
+  onDropDumpOnSpace: vi.fn(),
   onAddProject: vi.fn(),
   onAddGrimoire: vi.fn(),
   onRenameSpace: vi.fn(),
@@ -148,12 +181,27 @@ const baseRailProps = {
   onOpenSettings: vi.fn(),
 };
 
+function mockRect(el: Element, rect: { left: number; top: number; width: number; height: number }) {
+  const domRect = {
+    left: rect.left,
+    top: rect.top,
+    right: rect.left + rect.width,
+    bottom: rect.top + rect.height,
+    width: rect.width,
+    height: rect.height,
+    x: rect.left,
+    y: rect.top,
+    toJSON: () => ({}),
+  };
+  vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(domRect as DOMRect);
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
 
-describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
+describe('Nooki modularity, Drag-and-Drop Rail & ProjectsHubView', () => {
   it('computes smart, first_two, and first_last initials accurately', () => {
     expect(computeProjectInitials('my-cool-app', 'smart')).toBe('MC');
     expect(computeProjectInitials('DocNook', 'smart')).toBe('DN');
@@ -166,19 +214,21 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
     expect(getContrastForeground('#111827')).toBe('#ffffff');
   });
 
-  it('renders collapsible Discord-style folder tiles and triggers Mes Projets & sort controls', () => {
+  it('renders collapsible Discord-style folders (including empty groups) and triggers Mes Projets hub', () => {
     const onSelectTarget = vi.fn();
-    const onOpenProjectsModal = vi.fn();
+    const onOpenProjectsHub = vi.fn();
     const onToggleGroupCollapsed = vi.fn();
 
     render(
       <ModulesProvider modules={FULL_MODULES}>
-        <NookiRail
-          {...baseRailProps}
-          onSelectTarget={onSelectTarget}
-          onOpenProjectsModal={onOpenProjectsModal}
-          onToggleGroupCollapsed={onToggleGroupCollapsed}
-        />
+        <DragDropProvider>
+          <NookiRail
+            {...baseRailProps}
+            onSelectTarget={onSelectTarget}
+            onOpenProjectsHub={onOpenProjectsHub}
+            onToggleGroupCollapsed={onToggleGroupCollapsed}
+          />
+        </DragDropProvider>
       </ModulesProvider>
     );
 
@@ -188,12 +238,15 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
     expect(screen.getByLabelText('docnook')).toBeTruthy();
     // aetherloom is inside collapsed folder grp-godot, so folder tile is visible instead
     expect(screen.queryByLabelText('aetherloom')).toBeNull();
+    // Empty group grp-empty is visible too!
+    expect(screen.getByTestId('rail-folder-grp-empty')).toBeTruthy();
+
     const folderBtn = screen.getByLabelText('Dossier Godot (1 projets)');
     fireEvent.click(folderBtn);
     expect(onToggleGroupCollapsed).toHaveBeenCalledWith('grp-godot');
 
     fireEvent.click(screen.getByLabelText('Mes Projets (⌘P)'));
-    expect(onOpenProjectsModal).toHaveBeenCalledTimes(1);
+    expect(onOpenProjectsHub).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByLabelText('Forge GitNook et GitHub'));
     expect(onSelectTarget).toHaveBeenCalledWith({ kind: 'forge' });
@@ -210,7 +263,9 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
 
     render(
       <ModulesProvider modules={devDuo}>
-        <NookiRail {...baseRailProps} />
+        <DragDropProvider>
+          <NookiRail {...baseRailProps} />
+        </DragDropProvider>
       </ModulesProvider>
     );
 
@@ -220,47 +275,169 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
     expect(screen.getByLabelText('docnook')).toBeTruthy();
   });
 
-  it('filters projects by query and group inside ProjectsLibraryModal and opens on click', () => {
+  it('supports Pointer-Events drag-and-drop in ProjectsHubView (Board & Grid) including empty group columns', () => {
     const onOpenProject = vi.fn();
-    const onClose = vi.fn();
+    const onMoveProjectDrop = vi.fn().mockResolvedValue(undefined);
+    const onRequestCreateGroupWithProjects = vi.fn();
     const projectsOnly = SAMPLE_SPACES.filter((s) => s.kind === 'project');
 
     render(
-      <ProjectsLibraryModal
-        open
-        projects={projectsOnly}
-        groups={SAMPLE_GROUPS}
-        sortMode="alpha"
-        railGrouped
-        activeSpaceId="proj-1"
-        repoSummaries={new Map()}
-        spaceIcons={{}}
-        initialsMode="smart"
-        onClose={onClose}
-        onOpenProject={onOpenProject}
-        onDetachProject={vi.fn()}
-        onRenameProject={vi.fn()}
-        onCustomizeProject={vi.fn()}
-        onAddProject={vi.fn()}
-        onChangeRailPrefs={vi.fn().mockResolvedValue(undefined)}
-        onTogglePin={vi.fn().mockResolvedValue(undefined)}
-        onAssignGroup={vi.fn().mockResolvedValue(undefined)}
-        onCreateGroup={vi.fn().mockResolvedValue(undefined)}
-        onUpdateGroup={vi.fn().mockResolvedValue(undefined)}
-        onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
-        onAutoGroupByFolder={vi.fn().mockResolvedValue(undefined)}
-      />
+      <DragDropProvider>
+        <ProjectsHubView
+          projects={projectsOnly}
+          groups={SAMPLE_GROUPS}
+          sortMode="alpha"
+          railGrouped
+          activeSpaceId="proj-1"
+          repoSummaries={new Map()}
+          spaceIcons={{}}
+          initialsMode="smart"
+          onOpenProject={onOpenProject}
+          onDetachProject={vi.fn()}
+          onRenameProject={vi.fn()}
+          onCustomizeProject={vi.fn()}
+          onAddProject={vi.fn()}
+          onChangeRailPrefs={vi.fn().mockResolvedValue(undefined)}
+          onTogglePin={vi.fn().mockResolvedValue(undefined)}
+          onMoveProjectDrop={onMoveProjectDrop}
+          onCreateGroup={vi.fn().mockResolvedValue(undefined)}
+          onRequestCreateGroupWithProjects={onRequestCreateGroupWithProjects}
+          onUpdateGroup={vi.fn().mockResolvedValue(undefined)}
+          onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
+          onReorderProjectGroups={vi.fn().mockResolvedValue(undefined)}
+          onAutoGroupByFolder={vi.fn().mockResolvedValue(undefined)}
+        />
+      </DragDropProvider>
     );
 
-    expect(screen.getByText('docnook')).toBeTruthy();
-    expect(screen.getByText('aetherloom')).toBeTruthy();
+    // Default Board mode shows Favorites, Godot, empty Clients column, Ungrouped, and "+ Nouveau groupe"
+    expect(screen.getByTestId('hub-column-__pinned__')).toBeTruthy();
+    expect(screen.getByTestId('hub-column-grp-godot')).toBeTruthy();
+    expect(screen.getByTestId('hub-column-grp-empty')).toBeTruthy();
+    expect(screen.getByTestId('hub-new-group-column')).toBeTruthy();
 
+    // Drag docnook card into empty Clients column body
+    const card = screen.getByTestId('hub-project-card-proj-1');
+    const emptyColBody = screen
+      .getByTestId('hub-column-grp-empty')
+      .querySelector('[data-dnd-scroll="y"]')!;
+    mockRect(card, { left: 10, top: 10, width: 260, height: 90 });
+    mockRect(emptyColBody, { left: 400, top: 60, width: 280, height: 400 });
+
+    fireEvent.pointerDown(card, { button: 0, pointerId: 1, clientX: 50, clientY: 50 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 450, clientY: 180 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 450, clientY: 180 });
+
+    expect(onMoveProjectDrop).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spaceId: 'proj-1',
+        updateGroup: true,
+        targetGroupId: 'grp-empty',
+        pinned: false,
+      })
+    );
+
+    // Drag docnook card onto "+ Nouveau groupe" column
+    const newGroupCol = screen.getByTestId('hub-new-group-column');
+    mockRect(newGroupCol, { left: 800, top: 60, width: 240, height: 200 });
+    fireEvent.pointerDown(card, { button: 0, pointerId: 2, clientX: 50, clientY: 50 });
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 900, clientY: 120 });
+    fireEvent.pointerUp(window, { pointerId: 2, clientX: 900, clientY: 120 });
+
+    expect(onRequestCreateGroupWithProjects).toHaveBeenCalledWith(['proj-1']);
+
+    // Search filters projects and click opens project
     const search = screen.getByRole('searchbox');
     fireEvent.change(search, { target: { value: 'aether' } });
     expect(screen.queryByText('docnook')).toBeNull();
     fireEvent.click(screen.getByText('aetherloom'));
     expect(onOpenProject).toHaveBeenCalledWith('proj-2');
-    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports Pointer-Events drag onto folder and project-on-project merge in NookiRail', () => {
+    const onMoveProjectDrop = vi.fn();
+    const onRequestCreateGroupWithProjects = vi.fn();
+
+    render(
+      <ModulesProvider modules={FULL_MODULES}>
+        <DragDropProvider>
+          <NookiRail
+            {...baseRailProps}
+            onMoveProjectDrop={onMoveProjectDrop}
+            onRequestCreateGroupWithProjects={onRequestCreateGroupWithProjects}
+          />
+        </DragDropProvider>
+      </ModulesProvider>
+    );
+
+    const proj1Btn = screen.getByLabelText('docnook');
+    const proj3Btn = screen.getByLabelText('nooki-web');
+    const godotFolder = screen.getByTestId('rail-folder-grp-godot');
+
+    mockRect(proj1Btn, { left: 16, top: 200, width: 40, height: 40 });
+    mockRect(proj3Btn, { left: 16, top: 250, width: 40, height: 40 });
+    mockRect(godotFolder, { left: 16, top: 140, width: 40, height: 40 });
+
+    // 1. Drag docnook into collapsed Godot folder
+    fireEvent.pointerDown(proj1Btn, { button: 0, pointerId: 10, clientX: 36, clientY: 220 });
+    fireEvent.pointerMove(window, { pointerId: 10, clientX: 36, clientY: 160 });
+    fireEvent.pointerUp(window, { pointerId: 10, clientX: 36, clientY: 160 });
+
+    expect(onMoveProjectDrop).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spaceId: 'proj-1',
+        updateGroup: true,
+        targetGroupId: 'grp-godot',
+        pinned: false,
+      })
+    );
+
+    // 2. Drag docnook onto center of ungrouped nooki-web -> triggers merge group creation
+    fireEvent.pointerDown(proj1Btn, { button: 0, pointerId: 11, clientX: 36, clientY: 220 });
+    fireEvent.pointerMove(window, { pointerId: 11, clientX: 36, clientY: 270 });
+    fireEvent.pointerUp(window, { pointerId: 11, clientX: 36, clientY: 270 });
+
+    expect(onRequestCreateGroupWithProjects).toHaveBeenCalledWith(['proj-1', 'proj-3']);
+  });
+
+  it('supports cross-surface drag of a Sanctuary thought onto a Grimoire in NookiRail', async () => {
+    const sampleDump = {
+      id: 'dump-1',
+      filePath: 'dumps/2026-12-27.md',
+      content: 'Idée de mécanique de combat',
+      createdAt: '2026-12-27T18:00:00Z',
+      category: 'jeu',
+      status: 'open',
+      movedTo: null,
+    };
+    listDumpEntriesMock.mockResolvedValueOnce([sampleDump]);
+    const onDropDumpOnSpace = vi.fn();
+
+    render(
+      <ModulesProvider modules={FULL_MODULES}>
+        <DragDropProvider>
+          <div className="flex">
+            <NookiRail {...baseRailProps} onDropDumpOnSpace={onDropDumpOnSpace} />
+            <SanctuaryView
+              allSpaces={SAMPLE_SPACES}
+              refreshSignal={0}
+              onToast={vi.fn()}
+            />
+          </div>
+        </DragDropProvider>
+      </ModulesProvider>
+    );
+
+    const dumpCard = await screen.findByTestId('sanctuary-dump-dump-1');
+    const grimoireTile = screen.getByLabelText('Game Design Bible');
+    mockRect(dumpCard, { left: 300, top: 200, width: 400, height: 60 });
+    mockRect(grimoireTile, { left: 16, top: 180, width: 40, height: 40 });
+
+    fireEvent.pointerDown(dumpCard, { button: 0, pointerId: 21, clientX: 350, clientY: 220 });
+    fireEvent.pointerMove(window, { pointerId: 21, clientX: 36, clientY: 200 });
+    fireEvent.pointerUp(window, { pointerId: 21, clientX: 36, clientY: 200 });
+
+    expect(onDropDumpOnSpace).toHaveBeenCalledWith(sampleDump, SAMPLE_SPACES[3]);
   });
 
   it('expands the left rail with full labels and reveals rich hovercard tooltip on repo focus', () => {
@@ -295,16 +472,17 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
 
     const view = render(
       <ModulesProvider modules={FULL_MODULES}>
-        <NookiRail
-          {...baseRailProps}
-          railWidth={72}
-          repoSummaries={summaryMap}
-          onChangeRailWidth={onChangeRailWidth}
-        />
+        <DragDropProvider>
+          <NookiRail
+            {...baseRailProps}
+            railWidth={72}
+            repoSummaries={summaryMap}
+            onChangeRailWidth={onChangeRailWidth}
+          />
+        </DragDropProvider>
       </ModulesProvider>
     );
 
-    // Focus repo tile -> rich tooltip renders immediately with branch, dirty, ahead & last commit
     fireEvent.focus(screen.getByLabelText('docnook'));
     const tip = screen.getByRole('tooltip');
     expect(tip.textContent).toContain('feat/nooki');
@@ -312,19 +490,19 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
     expect(tip.textContent).toContain('4 à pousser');
     expect(tip.textContent).toContain('Polish expandable left rail');
 
-    // Expand rail button triggers width change to expanded mode
     fireEvent.click(screen.getByLabelText('Agrandir la barre latérale'));
     expect(onChangeRailWidth).toHaveBeenCalledWith(248);
 
-    // Expanded rail renders full text labels & collapse button
     view.rerender(
       <ModulesProvider modules={FULL_MODULES}>
-        <NookiRail
-          {...baseRailProps}
-          railWidth={248}
-          repoSummaries={summaryMap}
-          onChangeRailWidth={onChangeRailWidth}
-        />
+        <DragDropProvider>
+          <NookiRail
+            {...baseRailProps}
+            railWidth={248}
+            repoSummaries={summaryMap}
+            onChangeRailWidth={onChangeRailWidth}
+          />
+        </DragDropProvider>
       </ModulesProvider>
     );
 
@@ -360,13 +538,11 @@ describe('Nooki modularity, Discord folders & ProjectsLibraryModal', () => {
     fireEvent.click(checkbox);
     const folderInput = screen.getByLabelText('Nouveau nom du dossier');
 
-    // Invalid character disables submit & shows live hint
     fireEvent.change(folderInput, { target: { value: 'bad/path' } });
     expect(screen.getByText(/Caractères interdits/)).toBeTruthy();
     const submitBtn = screen.getByRole('button', { name: /Renommer projet & dossier/i });
     expect((submitBtn as HTMLButtonElement).disabled).toBe(true);
 
-    // Valid name triggers IPC, shows backend collision alert, and keeps modal open
     fireEvent.change(folderInput, { target: { value: 'existing' } });
     fireEvent.click(submitBtn);
 

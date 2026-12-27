@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GrimoireWorkspace } from '@/components/notes/GrimoireWorkspace';
 import { ProjectWorkspace } from '@/components/project/ProjectWorkspace';
+import { DragDropProvider } from '@/context/DragDropContext';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { useNookiSync } from '@/hooks/useNookiSync';
 import { useTheme } from '@/hooks/useTheme';
@@ -82,7 +83,8 @@ export function DetachedSpaceWindow({
   return (
     <I18nProvider locale={config.locale}>
       <ModulesProvider modules={config.modules}>
-        <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
+        <DragDropProvider>
+          <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
           {space.kind === 'grimoire' ? (
             <GrimoireWorkspace
               space={space}
@@ -117,18 +119,19 @@ export function DetachedSpaceWindow({
               onToast={showToast}
             />
           )}
-          {toast && (
-            <div
-              className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl border text-xs shadow-lg"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-strong)',
-              }}
-            >
-              {toast}
-            </div>
-          )}
-        </div>
+            {toast && (
+              <div
+                className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl border text-xs shadow-lg"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-strong)',
+                }}
+              >
+                {toast}
+              </div>
+            )}
+          </div>
+        </DragDropProvider>
       </ModulesProvider>
     </I18nProvider>
   );

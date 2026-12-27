@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SanctuaryView } from '@/components/sanctuary/SanctuaryView';
+import { DragDropProvider } from '@/context/DragDropContext';
 import { useNookiSync } from '@/hooks/useNookiSync';
 import { useTheme } from '@/hooks/useTheme';
 import { I18nProvider } from '@/i18n';
@@ -40,25 +41,27 @@ export function SanctuaryWindow() {
 
   return (
     <I18nProvider locale={config?.locale ?? 'fr'}>
-      <div className="h-screen w-screen flex flex-col overflow-hidden">
-        <SanctuaryView
-          allSpaces={config?.spaces ?? []}
-          refreshSignal={refreshSignal}
-          isStandaloneWindow
-          onToast={showToast}
-        />
-        {toast && (
-          <div
-            className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl border text-xs shadow-lg"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-strong)',
-            }}
-          >
-            {toast}
-          </div>
-        )}
-      </div>
+      <DragDropProvider>
+        <div className="h-screen w-screen flex flex-col overflow-hidden">
+          <SanctuaryView
+            allSpaces={config?.spaces ?? []}
+            refreshSignal={refreshSignal}
+            isStandaloneWindow
+            onToast={showToast}
+          />
+          {toast && (
+            <div
+              className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl border text-xs shadow-lg"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-strong)',
+              }}
+            >
+              {toast}
+            </div>
+          )}
+        </div>
+      </DragDropProvider>
     </I18nProvider>
   );
 }

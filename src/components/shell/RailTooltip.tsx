@@ -162,26 +162,32 @@ export function RailTooltip({
         )}
 
         <div className="flex flex-col gap-1 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-          {projects.slice(0, 5).map((p) => {
-            const m = getProjectMetrics(repoSummaries.get(p.id));
-            return (
-              <div key={p.id} className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: p.color || folderColor }}
-                  />
-                  <span className="truncate text-[var(--text-secondary)] font-medium">{p.name}</span>
-                </span>
-                <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0 flex items-center gap-1">
-                  {m.dirtyCount > 0 && (
-                    <span className="text-[var(--accent)] font-semibold">{m.dirtyCount}m</span>
-                  )}
-                  {m.aheadCount > 0 && <span>↑{m.aheadCount}</span>}
-                </span>
-              </div>
-            );
-          })}
+          {projects.length === 0 ? (
+            <div className="text-[11px] text-[var(--text-muted)] italic">
+              Dossier vide — glisse un projet ici
+            </div>
+          ) : (
+            projects.slice(0, 5).map((p) => {
+              const m = getProjectMetrics(repoSummaries.get(p.id));
+              return (
+                <div key={p.id} className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: p.color || folderColor }}
+                    />
+                    <span className="truncate text-[var(--text-secondary)] font-medium">{p.name}</span>
+                  </span>
+                  <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0 flex items-center gap-1">
+                    {m.dirtyCount > 0 && (
+                      <span className="text-[var(--accent)] font-semibold">{m.dirtyCount}m</span>
+                    )}
+                    {m.aheadCount > 0 && <span>↑{m.aheadCount}</span>}
+                  </span>
+                </div>
+              );
+            })
+          )}
           {projects.length > 5 && (
             <div className="text-[10.5px] text-[var(--text-muted)]">
               +{projects.length - 5} autre{projects.length - 5 > 1 ? 's' : ''}…

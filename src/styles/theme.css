@@ -139,6 +139,119 @@
   }
 }
 
+/* Unified Pointer-Events Drag & Drop styles (Modern Web Guidance) */
+html[data-dragging='true'],
+html[data-dragging='true'] * {
+  cursor: grabbing !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+.dnd-handle {
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.dnd-handle:active {
+  cursor: grabbing;
+}
+
+.dnd-source-active {
+  opacity: 0.35;
+  transform: scale(0.98);
+  transition: opacity 120ms ease-out, transform 120ms ease-out;
+}
+
+.dnd-line-before,
+.dnd-line-after,
+.dnd-line-left,
+.dnd-line-right {
+  position: relative;
+}
+
+.dnd-line-before::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -3px;
+  height: 2.5px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-rail);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.dnd-line-after::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -3px;
+  height: 2.5px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-rail);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.dnd-line-left::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -5px;
+  width: 3px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.dnd-line-right::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  right: -5px;
+  width: 3px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  pointer-events: none;
+  z-index: 30;
+}
+
+.dnd-merge-target {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-soft);
+  transform: scale(1.04);
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.dnd-drop-zone-ready {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  transition: border-color 140ms ease-out, background-color 140ms ease-out, box-shadow 140ms ease-out;
+}
+
+.dnd-drop-zone-active {
+  border-color: var(--accent) !important;
+  background-color: var(--accent-soft) !important;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dnd-source-active,
+  .dnd-merge-target,
+  .dnd-drop-zone-ready {
+    transition: none;
+    transform: none;
+  }
+}
+
 @supports not (scrollbar-color: auto) {
   .scroller {
     scrollbar-width: auto;

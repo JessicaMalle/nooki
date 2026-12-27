@@ -672,6 +672,45 @@ pub fn reorder_projects(
 }
 
 #[tauri::command]
+pub fn move_project_drop(
+    app: AppHandle,
+    space_id: String,
+    update_group: bool,
+    target_group_id: Option<String>,
+    pinned: Option<bool>,
+    ordered_ids: Option<Vec<String>>,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.apply_project_drop(
+        &space_id,
+        update_group,
+        target_group_id,
+        pinned,
+        ordered_ids.as_deref(),
+    )?;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn create_group_with_projects(
+    app: AppHandle,
+    name: String,
+    color: Option<String>,
+    emoji: Option<String>,
+    project_ids: Vec<String>,
+) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.create_group_with_projects(&name, color, emoji, &project_ids)?;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
+}
+
+#[tauri::command]
 pub fn reorder_project_groups(
     app: AppHandle,
     ordered_group_ids: Vec<String>,

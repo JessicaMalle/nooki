@@ -6,12 +6,18 @@ import { ScanFolderModal } from '@/components/modals/ScanFolderModal';
 import { SettingsModal } from '@/components/modals/SettingsModal';
 import { AddGrimoireModal } from '@/components/notes/AddGrimoireModal';
 import { ProjectWorkspace } from '@/components/project/ProjectWorkspace';
+import { CreateGroupFromDropModal } from '@/components/projects/CreateGroupFromDropModal';
+import {
+  ProjectsHubView,
+  type MoveProjectDropInput,
+} from '@/components/projects/ProjectsHubView';
+import type { PendingSanctuaryProjectDrop } from '@/components/sanctuary/SanctuaryView';
 import { NookiRail, type ActiveNavTarget } from '@/components/shell/NookiRail';
 import { OnboardingModal } from '@/components/shell/OnboardingModal';
-import { ProjectsLibraryModal } from '@/components/shell/ProjectsLibraryModal';
 import { RenameSpaceModal } from '@/components/shell/RenameSpaceModal';
 import { UniversalCommandPalette } from '@/components/shell/UniversalCommandPalette';
 import { UpdateBanner } from '@/components/shell/UpdateBanner';
+import { DragDropProvider } from '@/context/DragDropContext';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { useAppUpdater } from '@/hooks/useAppUpdater';
 import { useNookiSync } from '@/hooks/useNookiSync';
@@ -20,9 +26,11 @@ import { useVaultAutoSync } from '@/hooks/useVaultAutoSync';
 import { I18nProvider } from '@/i18n';
 import { api, pickDirectory } from '@/lib/tauri';
 import type {
+  DumpEntry,
   NookiConfig,
   ProjectOpState,
   RepoSummary,
+  SpaceEntry,
   ThemeMode,
   UniversalSearchHit,
 } from '@/types';
@@ -142,15 +150,18 @@ export function App() {
   const [opsBySpace, setOpsBySpace] = useState<Record<string, ProjectOpState>>({});
   const [refreshSignal, setRefreshSignal] = useState(0);
 
-  // Modals
+  // Modals & Drag-and-Drop Flows
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [projectsModalOpen, setProjectsModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [addGrimoireOpen, setAddGrimoireOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [appearanceSpaceId, setAppearanceSpaceId] = useState<string | null>(null);
   const [renameSpaceId, setRenameSpaceId] = useState<string | null>(null);
+  const [pendingGroupProjectIds, setPendingGroupProjectIds] = useState<string[] | null>(null);
+  const [pendingDumpProjectDrop, setPendingDumpProjectDrop] =
+    useState<PendingSanctuaryProjectDrop | null>(null);
+  const previousNonProjectsTargetRef = useRef<ActiveNavTarget>({ kind: 'sanctuary' });
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -327,19 +338,31 @@ export function App() {
     },
   });
 
-  // Global Cmd+K universal palette, Cmd+P Mes Projets library & Cmd+\ sidebar width toggle
+  // Track last non-projects target so ⌘P can toggle back cleanly
+  useEffect(() => {
+    if (activeTarget.kind !== 'projects') {
+      previousNonProjectsTargetRef.current = activeTarget;
+    }
+  }, [activeTarget]);
+
+  const toggleProjectsHub = useCallback(() => {
+    setActiveTarget((prev) =>
+      prev.kind === 'projects' ? previousNonProjectsTargetRef.current : { kind: 'projects' }
+    );
+  }, []);
+
+  // Global Cmd+K universal palette, Cmd+P Mes Projets hub & Cmd+\ sidebar width toggle
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
       const key = e.key.toLowerCase();
       if (key === 'k') {
         e.preventDefault();
-        setProjectsModalOpen(false);
         setPaletteOpen((prev) => !prev);
       } else if (key === 'p' && !e.shiftKey) {
         e.preventDefault();
         setPaletteOpen(false);
-        setProjectsModalOpen((prev) => !prev);
+        toggleProjectsHub();
       } else if (e.key === '\\') {
         e.preventDefault();
         const nextWidth = (config.rail_width ?? 72) > 120 ? 72 : 248;
@@ -351,7 +374,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [config.rail_width, showToast]);
+  }, [config.rail_width, showToast, toggleProjectsHub]);
 
   const repoSummaryMap = useMemo(() => {
     const map = new Map<string, RepoSummary>();
@@ -456,6 +479,12 @@ export function App() {
     [config.spaces]
   );
 
+  const pendingGroupProjects = useMemo(() => {
+    if (!pendingGroupProjectIds) return [];
+    const idSet = new Set(pendingGroupProjectIds);
+    return projectSpaces.filter((p) => idSet.has(p.id));
+  }, [pendingGroupProjectIds, projectSpaces]);
+
   const runConfigMutation = useCallback(
     async (fn: () => Promise<NookiConfig>, toastMsg?: string) => {
       try {
@@ -469,104 +498,205 @@ export function App() {
     [showToast]
   );
 
+  const handleMoveProjectDrop = useCallback(
+    async (params: MoveProjectDropInput) => {
+      await runConfigMutation(
+        () =>
+          api.moveProjectDrop({
+            spaceId: params.spaceId,
+            updateGroup: params.updateGroup,
+            targetGroupId: params.targetGroupId,
+            pinned: params.pinned,
+            orderedIds: params.orderedIds,
+          }),
+        params.toastMessage
+      );
+    },
+    [runConfigMutation]
+  );
+
+  const handleDropDumpOnSpace = useCallback(
+    async (entry: DumpEntry, targetSpace: SpaceEntry) => {
+      if (targetSpace.kind === 'grimoire') {
+        try {
+          const title = entry.content.split('\n')[0].slice(0, 56).trim() || undefined;
+          await api.moveDumpEntryToGrimoire({
+            entryFilePath: entry.filePath,
+            targetGrimoireId: targetSpace.id,
+            mode: 'new_note',
+            newNoteTitle: title,
+          });
+          setRefreshSignal((n) => n + 1);
+          void refreshBadges();
+          showToast(`Pensée rangée dans « ${targetSpace.name} » ✨`);
+        } catch (e) {
+          showToast(String(e));
+        }
+        return;
+      }
+
+      if (targetSpace.kind === 'project') {
+        setPendingDumpProjectDrop({ entry, projectId: targetSpace.id });
+        setActiveTarget({ kind: 'sanctuary' });
+      }
+    },
+    [refreshBadges, showToast]
+  );
+
   return (
     <I18nProvider locale={config.locale}>
       <ModulesProvider modules={config.modules}>
-        <div className="h-screen w-screen flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-          {/* Concept A: Unified 3-Zone Left Rail */}
-          <NookiRail
-            spaces={config.spaces}
-            projectGroups={config.project_groups ?? []}
-            projectSortMode={config.project_sort_mode ?? 'manual'}
-            projectRailGrouped={config.project_rail_grouped ?? true}
-            railWidth={config.rail_width ?? 72}
-            repoSummaries={repoSummaryMap}
-            activeTarget={activeTarget}
-            opsBySpace={opsBySpace}
-            spaceIcons={spaceIcons}
-            initialsMode={config.initials_mode}
-            theme={config.theme}
-            openDumpCount={openDumpCount}
-            openTasksCount={openTasksCount}
-            onSelectTarget={handleSelectTarget}
-            onOpenPalette={() => setPaletteOpen(true)}
-            onOpenProjectsModal={() => setProjectsModalOpen(true)}
-            onChangeRailWidth={(w) =>
-              void runConfigMutation(() => api.setRailWidth(w))
-            }
-            onChangeProjectRailPrefs={(mode, grouped) =>
-              void runConfigMutation(() => api.setProjectRailPrefs(mode, grouped))
-            }
-            onAutoGroupByFolder={() =>
-              void runConfigMutation(
-                () => api.autoGroupProjectsByFolder(false),
-                'Projets regroupés par dossier parent ✨'
-              )
-            }
-            onToggleGroupCollapsed={(gid) =>
-              void runConfigMutation(() => api.toggleProjectGroupCollapsed(gid))
-            }
-            onTogglePinProject={(sid) =>
-              void runConfigMutation(() => api.toggleSpacePinned(sid))
-            }
-            onAssignProjectGroup={(sid, gid) =>
-              void runConfigMutation(() => api.assignProjectGroup(sid, gid))
-            }
-            onDeleteProjectGroup={(gid) =>
-              void runConfigMutation(
-                () => api.deleteProjectGroup(gid),
-                'Groupe dissous (les projets sont conservés)'
-              )
-            }
-            onReorderProjects={(ids, movedId, newGid, updateGroup) =>
-              void runConfigMutation(() =>
-                api.reorderProjects(ids, movedId, newGid, updateGroup)
-              )
-            }
-            onReorderProjectGroups={(gids) =>
-              void runConfigMutation(() => api.reorderProjectGroups(gids))
-            }
-            onAddProject={() => setAddProjectOpen(true)}
-            onAddGrimoire={() => setAddGrimoireOpen(true)}
-            onRenameSpace={(sid) => setRenameSpaceId(sid)}
-            onCustomizeSpace={(sid) => setAppearanceSpaceId(sid)}
-            onDetachSpace={(sid) => {
-              const sp = config.spaces.find((s) => s.id === sid);
-              const mode = sp?.kind === 'grimoire' ? 'notes' : 'docs';
-              void api.openDetachedSpaceWindow(sid, mode).catch((e) => showToast(String(e)));
-            }}
-            onOpenSanctuaryWindow={() => {
-              void api.openSanctuaryWindow().catch((e) => showToast(String(e)));
-            }}
-            onRemoveSpace={(sid) => void handleRemoveSpace(sid)}
-            onCycleTheme={() => void handleCycleTheme()}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
+        <DragDropProvider>
+          <div className="h-screen w-screen flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+            {/* Concept A: Unified 3-Zone Left Rail */}
+            <NookiRail
+              spaces={config.spaces}
+              projectGroups={config.project_groups ?? []}
+              projectSortMode={config.project_sort_mode ?? 'manual'}
+              projectRailGrouped={config.project_rail_grouped ?? true}
+              railWidth={config.rail_width ?? 72}
+              repoSummaries={repoSummaryMap}
+              activeTarget={activeTarget}
+              opsBySpace={opsBySpace}
+              spaceIcons={spaceIcons}
+              initialsMode={config.initials_mode}
+              theme={config.theme}
+              openDumpCount={openDumpCount}
+              openTasksCount={openTasksCount}
+              onSelectTarget={handleSelectTarget}
+              onOpenPalette={() => setPaletteOpen(true)}
+              onOpenProjectsHub={() => setActiveTarget({ kind: 'projects' })}
+              onChangeRailWidth={(w) =>
+                void runConfigMutation(() => api.setRailWidth(w))
+              }
+              onChangeProjectRailPrefs={(mode, grouped) =>
+                void runConfigMutation(() => api.setProjectRailPrefs(mode, grouped))
+              }
+              onAutoGroupByFolder={() =>
+                void runConfigMutation(
+                  () => api.autoGroupProjectsByFolder(false),
+                  'Projets regroupés par dossier parent ✨'
+                )
+              }
+              onToggleGroupCollapsed={(gid) =>
+                void runConfigMutation(() => api.toggleProjectGroupCollapsed(gid))
+              }
+              onTogglePinProject={(sid) =>
+                void runConfigMutation(() => api.toggleSpacePinned(sid))
+              }
+              onAssignProjectGroup={(sid, gid) =>
+                void runConfigMutation(() => api.assignProjectGroup(sid, gid))
+              }
+              onDeleteProjectGroup={(gid) =>
+                void runConfigMutation(
+                  () => api.deleteProjectGroup(gid),
+                  'Groupe dissous (les projets sont conservés)'
+                )
+              }
+              onMoveProjectDrop={(params) => void handleMoveProjectDrop(params)}
+              onRequestCreateGroupWithProjects={(ids) => setPendingGroupProjectIds(ids)}
+              onReorderProjectGroups={(gids) =>
+                void runConfigMutation(() => api.reorderProjectGroups(gids))
+              }
+              onDropDumpOnSpace={(entry, sp) => void handleDropDumpOnSpace(entry, sp)}
+              onAddProject={() => setAddProjectOpen(true)}
+              onAddGrimoire={() => setAddGrimoireOpen(true)}
+              onRenameSpace={(sid) => setRenameSpaceId(sid)}
+              onCustomizeSpace={(sid) => setAppearanceSpaceId(sid)}
+              onDetachSpace={(sid) => {
+                const sp = config.spaces.find((s) => s.id === sid);
+                const mode = sp?.kind === 'grimoire' ? 'notes' : 'docs';
+                void api.openDetachedSpaceWindow(sid, mode).catch((e) => showToast(String(e)));
+              }}
+              onOpenSanctuaryWindow={() => {
+                void api.openSanctuaryWindow().catch((e) => showToast(String(e)));
+              }}
+              onRemoveSpace={(sid) => void handleRemoveSpace(sid)}
+              onCycleTheme={() => void handleCycleTheme()}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
 
-          {/* Main Contextual Canvas */}
-          <main className="flex-1 flex min-w-0 h-full overflow-hidden">
-            {loading ? (
-              <div className="flex-1 flex items-center justify-center text-xs text-[var(--text-muted)]">
-                Ouverture de Nooki…
-              </div>
-            ) : (
-              <Suspense
-                fallback={
-                  <div className="flex-1 flex items-center justify-center text-xs text-[var(--text-muted)]">
-                    Chargement…
-                  </div>
-                }
-              >
-                {activeTarget.kind === 'sanctuary' && config.modules.sanctuary && (
-                  <SanctuaryView
-                    allSpaces={config.spaces}
-                    refreshSignal={refreshSignal}
-                    onDetachZen={() => {
-                      void api.openSanctuaryWindow().catch((e) => showToast(String(e)));
-                    }}
-                    onToast={showToast}
-                  />
-                )}
+            {/* Main Contextual Canvas */}
+            <main className="flex-1 flex min-w-0 h-full overflow-hidden">
+              {loading ? (
+                <div className="flex-1 flex items-center justify-center text-xs text-[var(--text-muted)]">
+                  Ouverture de Nooki…
+                </div>
+              ) : (
+                <Suspense
+                  fallback={
+                    <div className="flex-1 flex items-center justify-center text-xs text-[var(--text-muted)]">
+                      Chargement…
+                    </div>
+                  }
+                >
+                  {activeTarget.kind === 'projects' && (config.modules.git || config.modules.docs) && (
+                    <ProjectsHubView
+                      projects={projectSpaces}
+                      groups={config.project_groups ?? []}
+                      sortMode={config.project_sort_mode ?? 'manual'}
+                      railGrouped={config.project_rail_grouped ?? true}
+                      activeSpaceId={config.active_space_id}
+                      repoSummaries={repoSummaryMap}
+                      spaceIcons={spaceIcons}
+                      initialsMode={config.initials_mode}
+                      onOpenProject={(sid) => selectSpace(sid)}
+                      onDetachProject={(sid) => {
+                        void api
+                          .openDetachedSpaceWindow(sid, 'git')
+                          .catch((e) => showToast(String(e)));
+                      }}
+                      onRenameProject={(sid) => setRenameSpaceId(sid)}
+                      onCustomizeProject={(sid) => setAppearanceSpaceId(sid)}
+                      onAddProject={() => setAddProjectOpen(true)}
+                      onChangeRailPrefs={(mode, grouped) =>
+                        runConfigMutation(() => api.setProjectRailPrefs(mode, grouped))
+                      }
+                      onTogglePin={(sid) => runConfigMutation(() => api.toggleSpacePinned(sid))}
+                      onMoveProjectDrop={handleMoveProjectDrop}
+                      onCreateGroup={(name, color, emoji) =>
+                        runConfigMutation(
+                          () => api.createProjectGroup(name, color, emoji),
+                          `Groupe « ${name} » créé ✨`
+                        )
+                      }
+                      onRequestCreateGroupWithProjects={(ids) => setPendingGroupProjectIds(ids)}
+                      onUpdateGroup={(gid, name, color, emoji) =>
+                        runConfigMutation(
+                          () => api.updateProjectGroup(gid, name, color, emoji),
+                          `Groupe « ${name} » mis à jour`
+                        )
+                      }
+                      onDeleteGroup={(gid) =>
+                        runConfigMutation(
+                          () => api.deleteProjectGroup(gid),
+                          'Groupe dissous (les projets sont conservés)'
+                        )
+                      }
+                      onReorderProjectGroups={(gids) =>
+                        runConfigMutation(() => api.reorderProjectGroups(gids))
+                      }
+                      onAutoGroupByFolder={() =>
+                        runConfigMutation(
+                          () => api.autoGroupProjectsByFolder(false),
+                          'Projets regroupés par dossier parent ✨'
+                        )
+                      }
+                    />
+                  )}
+
+                  {activeTarget.kind === 'sanctuary' && config.modules.sanctuary && (
+                    <SanctuaryView
+                      allSpaces={config.spaces}
+                      refreshSignal={refreshSignal}
+                      pendingProjectDrop={pendingDumpProjectDrop}
+                      onConsumePendingProjectDrop={() => setPendingDumpProjectDrop(null)}
+                      onDetachZen={() => {
+                        void api.openSanctuaryWindow().catch((e) => showToast(String(e)));
+                      }}
+                      onToast={showToast}
+                    />
+                  )}
 
                 {activeTarget.kind === 'tasks' && config.modules.tasks && (
                   <TasksWorkspace
@@ -697,55 +827,19 @@ export function App() {
           </main>
 
           {/* Modals */}
-          <ProjectsLibraryModal
-            open={projectsModalOpen}
-            projects={projectSpaces}
-            groups={config.project_groups ?? []}
-            sortMode={config.project_sort_mode ?? 'manual'}
-            railGrouped={config.project_rail_grouped ?? true}
-            activeSpaceId={activeTarget.kind === 'space' ? activeTarget.spaceId : null}
-            repoSummaries={repoSummaryMap}
+          <CreateGroupFromDropModal
+            open={Boolean(pendingGroupProjectIds && pendingGroupProjectIds.length > 0)}
+            projects={pendingGroupProjects}
+            existingGroupCount={(config.project_groups ?? []).length}
             spaceIcons={spaceIcons}
             initialsMode={config.initials_mode}
-            onClose={() => setProjectsModalOpen(false)}
-            onOpenProject={(sid) => selectSpace(sid)}
-            onDetachProject={(sid) => {
-              void api.openDetachedSpaceWindow(sid, 'git').catch((e) => showToast(String(e)));
-            }}
-            onRenameProject={(sid) => setRenameSpaceId(sid)}
-            onCustomizeProject={(sid) => setAppearanceSpaceId(sid)}
-            onAddProject={() => setAddProjectOpen(true)}
-            onChangeRailPrefs={(mode, grouped) =>
-              runConfigMutation(() => api.setProjectRailPrefs(mode, grouped))
-            }
-            onTogglePin={(sid) => runConfigMutation(() => api.toggleSpacePinned(sid))}
-            onAssignGroup={(sid, gid) =>
-              runConfigMutation(() => api.assignProjectGroup(sid, gid))
-            }
-            onCreateGroup={(name, color, emoji) =>
-              runConfigMutation(
-                () => api.createProjectGroup(name, color, emoji),
+            onClose={() => setPendingGroupProjectIds(null)}
+            onConfirm={async (name, color, emoji, projectIds) => {
+              await runConfigMutation(
+                () => api.createGroupWithProjects({ name, color, emoji, projectIds }),
                 `Groupe « ${name} » créé ✨`
-              )
-            }
-            onUpdateGroup={(gid, name, color, emoji) =>
-              runConfigMutation(
-                () => api.updateProjectGroup(gid, name, color, emoji),
-                `Groupe « ${name} » mis à jour`
-              )
-            }
-            onDeleteGroup={(gid) =>
-              runConfigMutation(
-                () => api.deleteProjectGroup(gid),
-                'Groupe dissous (les projets sont conservés)'
-              )
-            }
-            onAutoGroupByFolder={() =>
-              runConfigMutation(
-                () => api.autoGroupProjectsByFolder(false),
-                'Projets regroupés par dossier parent ✨'
-              )
-            }
+              );
+            }}
           />
 
           <UniversalCommandPalette
@@ -848,7 +942,8 @@ export function App() {
               {toast}
             </div>
           )}
-        </div>
+          </div>
+        </DragDropProvider>
       </ModulesProvider>
     </I18nProvider>
   );

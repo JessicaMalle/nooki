@@ -5,6 +5,7 @@ import {
   Check,
   ExternalLink,
   FolderGit2,
+  GripVertical,
   Loader2,
   Moon,
   RotateCcw,
@@ -13,21 +14,105 @@ import {
   Wand2,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { useDraggable, useDropTarget } from '@/context/DragDropContext';
+import type { DragPayload } from '@/lib/dragDrop';
 import { api } from '@/lib/tauri';
 import type { DumpEntry, DumpTriageSuggestion, SpaceEntry } from '@/types';
+
+export interface PendingSanctuaryProjectDrop {
+  entry: DumpEntry;
+  projectId: string;
+}
 
 interface SanctuaryViewProps {
   allSpaces: SpaceEntry[];
   refreshSignal: number;
   isStandaloneWindow?: boolean;
+  pendingProjectDrop?: PendingSanctuaryProjectDrop | null;
+  onConsumePendingProjectDrop?: () => void;
   onDetachZen?: () => void;
   onToast: (msg: string) => void;
+}
+
+function DraggableDumpCard({
+  entry,
+  className,
+  style,
+  children,
+}: {
+  entry: DumpEntry;
+  className: string;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  const payload = useMemo<DragPayload>(
+    () => ({ kind: 'dump_entry', entry }),
+    [entry]
+  );
+  const { isDragging, dragHandlers } = useDraggable(payload);
+
+  return (
+    <div
+      {...dragHandlers}
+      data-testid={`sanctuary-dump-${entry.id}`}
+      className={`${className} ${isDragging ? 'dnd-source-active' : ''}`}
+      style={style}
+    >
+      {children}
+    </div>
+  );
+}
+
+function ArchiveTabDropButton({
+  active,
+  count,
+  onClick,
+  onArchiveDump,
+}: {
+  active: boolean;
+  count: number;
+  onClick: () => void;
+  onArchiveDump: (entry: DumpEntry) => void;
+}) {
+  const { ref, isOver, isValidTarget } = useDropTarget({
+    id: 'sanctuary:tab:archive',
+    mode: 'container',
+    priority: 10,
+    accepts: (p) => p.kind === 'dump_entry',
+    getLabel: () => '🗂️ Archiver cette pensée',
+    onDrop: (p) => {
+      if (p.kind === 'dump_entry') onArchiveDump(p.entry);
+    },
+  });
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-pressed={active}
+      data-testid="sanctuary-tab-archive"
+      onClick={onClick}
+      className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+        isOver
+          ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-2 ring-[var(--accent)]'
+          : isValidTarget
+            ? 'ring-1 ring-dashed ring-[var(--accent)]/60 text-[var(--text-primary)]'
+            : active
+              ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+      }`}
+    >
+      Archives ({count})
+    </button>
+  );
 }
 
 export function SanctuaryView({
   allSpaces,
   refreshSignal,
   isStandaloneWindow,
+  pendingProjectDrop,
+  onConsumePendingProjectDrop,
   onDetachZen,
   onToast,
 }: SanctuaryViewProps) {
@@ -88,6 +173,17 @@ export function SanctuaryView({
       setSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    if (!pendingProjectDrop) return;
+    const { entry, projectId } = pendingProjectDrop;
+    setTriageTarget(entry);
+    setAiSuggestion(null);
+    setDestTitle(entry.content.split('\n')[0].slice(0, 56));
+    setDestKind('project_doc');
+    setTargetSpaceId(projectId);
+    onConsumePendingProjectDrop?.();
+  }, [pendingProjectDrop, onConsumePendingProjectDrop]);
 
   const openTriage = (entry: DumpEntry) => {
     setTriageTarget(entry);
@@ -208,7 +304,6 @@ export function SanctuaryView({
             [
               ['release', 'Déposer'],
               ['sort', `Trier (${openEntries.length})`],
-              ['archive', `Archives (${archivedEntries.length})`],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -225,6 +320,17 @@ export function SanctuaryView({
               {label}
             </button>
           ))}
+          <ArchiveTabDropButton
+            active={tab === 'archive'}
+            count={archivedEntries.length}
+            onClick={() => setTab('archive')}
+            onArchiveDump={(entry) => {
+              void api.updateDumpEntryStatus(entry.filePath, 'archived').then(() => {
+                onToast('Pensée archivée 🗂️');
+                void loadEntries();
+              });
+            }}
+          />
         </nav>
 
         <div className="flex items-center justify-end gap-1.5 justify-self-end">
@@ -306,19 +412,31 @@ export function SanctuaryView({
 
               {openEntries.length > 0 && (
                 <div className="flex flex-col gap-2">
-                  <div className="text-xs font-medium text-[var(--text-muted)]">
-                    Déposées récemment
+                  <div className="flex items-center justify-between gap-2 text-xs font-medium text-[var(--text-muted)]">
+                    <span>Déposées récemment</span>
+                    {!isStandaloneWindow && (
+                      <span className="text-[11px] font-normal opacity-80">
+                        Glisse vers un Grimoire ou un Projet dans la barre latérale
+                      </span>
+                    )}
                   </div>
                   {openEntries.slice(0, 4).map((e) => (
-                    <div
+                    <DraggableDumpCard
                       key={e.id}
-                      className="rounded-xl border px-4 py-3 text-sm text-[var(--text-secondary)] flex items-start justify-between gap-3"
+                      entry={e}
+                      className="group rounded-xl border px-3.5 py-3 text-sm text-[var(--text-secondary)] flex items-start justify-between gap-3 hover:border-[var(--border-strong)] transition-colors"
                       style={{
                         backgroundColor: 'var(--bg-surface)',
                         borderColor: 'var(--border-subtle)',
                       }}
                     >
-                      <p className="whitespace-pre-wrap leading-relaxed">{e.content}</p>
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <GripVertical
+                          className="dnd-handle w-4 h-4 mt-0.5 text-[var(--text-muted)] opacity-45 group-hover:opacity-100 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <p className="whitespace-pre-wrap leading-relaxed min-w-0">{e.content}</p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => openTriage(e)}
@@ -327,7 +445,7 @@ export function SanctuaryView({
                       >
                         Trier
                       </button>
-                    </div>
+                    </DraggableDumpCard>
                   ))}
                 </div>
               )}
@@ -336,22 +454,34 @@ export function SanctuaryView({
 
           {tab === 'sort' && (
             <div className="flex flex-col gap-3">
+              {openEntries.length > 0 && !isStandaloneWindow && (
+                <div className="text-xs text-[var(--text-muted)] px-1">
+                  Astuce : glisse une carte directement sur un Grimoire, un Projet du rail ou sur l’onglet Archives.
+                </div>
+              )}
               {openEntries.length === 0 ? (
                 <div className="text-center py-12 text-sm text-[var(--text-muted)]">
                   Tout est trié — esprit léger ✨
                 </div>
               ) : (
                 openEntries.map((e) => (
-                  <div
+                  <DraggableDumpCard
                     key={e.id}
-                    className="rounded-2xl border p-4 flex flex-col gap-3"
+                    entry={e}
+                    className="group rounded-2xl border p-4 flex flex-col gap-3 hover:border-[var(--border-strong)] transition-colors"
                     style={{
                       backgroundColor: 'var(--bg-surface)',
                       borderColor: 'var(--border-subtle)',
                     }}
                   >
                     <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                      <span>{new Date(e.createdAt).toLocaleString()}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <GripVertical
+                          className="dnd-handle w-3.5 h-3.5 opacity-50 group-hover:opacity-100"
+                          aria-hidden="true"
+                        />
+                        {new Date(e.createdAt).toLocaleString()}
+                      </span>
                       {e.category && (
                         <span
                           className="px-2 py-0.5 rounded-full text-[var(--accent)]"
@@ -385,7 +515,7 @@ export function SanctuaryView({
                         Laisser aller
                       </button>
                     </div>
-                  </div>
+                  </DraggableDumpCard>
                 ))
               )}
             </div>

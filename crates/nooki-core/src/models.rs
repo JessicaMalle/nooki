@@ -421,6 +421,136 @@ impl NookiConfig {
         }
         assigned_count
     }
+
+    /// Atomically applies a project drag-and-drop operation:
+    /// - Optionally updates `group_id` (validated against existing groups)
+    /// - Optionally updates `pinned` (e.g. unpinning when dragged into a group, or pinning when dropped in Favorites)
+    /// - Optionally applies `ordered_ids` (switches sort mode to `Manual` ONLY when manual reordering is requested)
+    pub fn apply_project_drop(
+        &mut self,
+        space_id: &str,
+        update_group: bool,
+        target_group_id: Option<String>,
+        pinned: Option<bool>,
+        ordered_ids: Option<&[String]>,
+    ) -> Result<(), String> {
+        if update_group {
+            if let Some(ref gid) = target_group_id {
+                if !self.project_groups.iter().any(|g| g.id == *gid) {
+                    return Err("Groupe cible introuvable".to_string());
+                }
+            }
+        }
+
+        let space = self
+            .spaces
+            .iter_mut()
+            .find(|s| s.id == space_id && s.kind == SpaceKind::Project)
+            .ok_or_else(|| "Projet introuvable".to_string())?;
+
+        if update_group {
+            space.group_id = target_group_id;
+        }
+        if let Some(pin_val) = pinned {
+            space.pinned = pin_val;
+        }
+
+        if let Some(ids) = ordered_ids {
+            for (idx, sid) in ids.iter().enumerate() {
+                if let Some(sp) = self.spaces.iter_mut().find(|s| s.id == *sid) {
+                    sp.sort_order = idx as i32;
+                }
+            }
+            self.project_sort_mode = ProjectSortMode::Manual;
+        }
+
+        Ok(())
+    }
+
+    /// Creates a new project group and atomically assigns `project_ids` to it (unpinning them so they appear inside).
+    pub fn create_group_with_projects(
+        &mut self,
+        name: &str,
+        color: Option<String>,
+        emoji: Option<String>,
+        project_ids: &[String],
+    ) -> Result<String, String> {
+        use crate::icons::{pick_space_color, validate_hex_color};
+
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("Le nom du groupe ne peut pas être vide".to_string());
+        }
+        let validated_color = match color.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+            Some(c) => Some(validate_hex_color(c)?),
+            None => None,
+        };
+        let clean_emoji = emoji
+            .as_deref()
+            .map(str::trim)
+            .filter(|e| !e.is_empty())
+            .map(String::from);
+
+        let next_order = self
+            .project_groups
+            .iter()
+            .map(|g| g.sort_order)
+            .max()
+            .unwrap_or(-1)
+            + 1;
+        let group_id = uuid::Uuid::new_v4().to_string();
+        let color_final =
+            validated_color.or_else(|| Some(pick_space_color(self.project_groups.len())));
+
+        self.project_groups.push(ProjectGroup {
+            id: group_id.clone(),
+            name: trimmed.to_string(),
+            color: color_final,
+            emoji: clean_emoji,
+            collapsed: false,
+            sort_order: next_order,
+        });
+
+        for pid in project_ids {
+            if let Some(sp) = self
+                .spaces
+                .iter_mut()
+                .find(|s| s.id == *pid && s.kind == SpaceKind::Project)
+            {
+                sp.group_id = Some(group_id.clone());
+                sp.pinned = false;
+            }
+        }
+
+        self.project_rail_grouped = true;
+        Ok(group_id)
+    }
+
+    /// Updates `pinned_paths` inside a Grimoire space when a note or folder is moved/renamed.
+    /// Returns `true` if any pinned path changed.
+    pub fn remap_space_pinned_paths(
+        &mut self,
+        space_id: &str,
+        old_rel: &str,
+        new_rel: &str,
+    ) -> bool {
+        let Some(space) = self.spaces.iter_mut().find(|s| s.id == space_id) else {
+            return false;
+        };
+        let old_prefix = format!("{}/", old_rel.trim_end_matches('/'));
+        let new_prefix = format!("{}/", new_rel.trim_end_matches('/'));
+        let mut changed = false;
+        for pinned in &mut space.pinned_paths {
+            if pinned == old_rel {
+                *pinned = new_rel.to_string();
+                changed = true;
+            } else if let Some(rest) = pinned.strip_prefix(&old_prefix) {
+                *pinned = format!("{new_prefix}{rest}");
+                changed = true;
+            }
+        }
+        changed
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -504,5 +634,133 @@ mod tests {
         assert!(parsed.project_groups.is_empty());
         assert_eq!(parsed.project_sort_mode, ProjectSortMode::Manual);
         assert!(parsed.project_rail_grouped);
+    }
+
+    #[test]
+    fn apply_project_drop_moves_and_unpins_while_preserving_sort_mode() {
+        let mut cfg = NookiConfig {
+            project_sort_mode: ProjectSortMode::Activity,
+            ..Default::default()
+        };
+        cfg.project_groups.push(ProjectGroup {
+            id: "g1".to_string(),
+            name: "Godot".to_string(),
+            color: Some("#10b981".to_string()),
+            emoji: None,
+            collapsed: false,
+            sort_order: 0,
+        });
+        cfg.spaces.push(SpaceEntry {
+            id: "p1".to_string(),
+            kind: SpaceKind::Project,
+            name: "aether".to_string(),
+            path: "/tmp/aether".to_string(),
+            color: None,
+            emoji: None,
+            icon_file: None,
+            lucide_icon: None,
+            push_target: "__all__".to_string(),
+            pinned: true,
+            group_id: None,
+            sort_order: 0,
+            pinned_paths: Vec::new(),
+            auto_sync_enabled: false,
+            auto_sync_interval_secs: 300,
+            linked_grimoire_id: None,
+            last_opened_at: None,
+        });
+
+        cfg.apply_project_drop("p1", true, Some("g1".to_string()), Some(false), None)
+            .unwrap();
+        assert_eq!(cfg.spaces[0].group_id.as_deref(), Some("g1"));
+        assert!(!cfg.spaces[0].pinned);
+        // Sort mode preserved when not manually reordering
+        assert_eq!(cfg.project_sort_mode, ProjectSortMode::Activity);
+
+        // Passing ordered_ids switches to Manual
+        cfg.apply_project_drop("p1", false, None, None, Some(&["p1".to_string()]))
+            .unwrap();
+        assert_eq!(cfg.project_sort_mode, ProjectSortMode::Manual);
+    }
+
+    #[test]
+    fn create_group_with_projects_assigns_and_unpins_atomically() {
+        let mut cfg = NookiConfig {
+            project_rail_grouped: false,
+            ..Default::default()
+        };
+        for (id, pinned) in [("p1", true), ("p2", false)] {
+            cfg.spaces.push(SpaceEntry {
+                id: id.to_string(),
+                kind: SpaceKind::Project,
+                name: id.to_string(),
+                path: format!("/tmp/{id}"),
+                color: None,
+                emoji: None,
+                icon_file: None,
+                lucide_icon: None,
+                push_target: "__all__".to_string(),
+                pinned,
+                group_id: None,
+                sort_order: 0,
+                pinned_paths: Vec::new(),
+                auto_sync_enabled: false,
+                auto_sync_interval_secs: 300,
+                linked_grimoire_id: None,
+                last_opened_at: None,
+            });
+        }
+
+        let gid = cfg
+            .create_group_with_projects(
+                "Jeux",
+                Some("#10b981".to_string()),
+                Some("🎮".to_string()),
+                &["p1".to_string(), "p2".to_string()],
+            )
+            .unwrap();
+        assert!(cfg.project_rail_grouped);
+        assert_eq!(cfg.project_groups.len(), 1);
+        assert_eq!(cfg.spaces[0].group_id.as_deref(), Some(gid.as_str()));
+        assert!(!cfg.spaces[0].pinned);
+        assert_eq!(cfg.spaces[1].group_id.as_deref(), Some(gid.as_str()));
+    }
+
+    #[test]
+    fn remap_space_pinned_paths_updates_moved_note_and_folder_descendants() {
+        let mut cfg = NookiConfig::default();
+        cfg.spaces.push(SpaceEntry {
+            id: "g1".to_string(),
+            kind: SpaceKind::Grimoire,
+            name: "Notes".to_string(),
+            path: "/tmp/notes".to_string(),
+            color: None,
+            emoji: None,
+            icon_file: None,
+            lucide_icon: None,
+            push_target: "origin".to_string(),
+            pinned: false,
+            group_id: None,
+            sort_order: 0,
+            pinned_paths: vec![
+                "lore/world.md".to_string(),
+                "lore/sub/npc.md".to_string(),
+                "other.md".to_string(),
+            ],
+            auto_sync_enabled: false,
+            auto_sync_interval_secs: 300,
+            linked_grimoire_id: None,
+            last_opened_at: None,
+        });
+
+        assert!(cfg.remap_space_pinned_paths("g1", "lore", "archive/lore"));
+        assert_eq!(
+            cfg.spaces[0].pinned_paths,
+            vec![
+                "archive/lore/world.md".to_string(),
+                "archive/lore/sub/npc.md".to_string(),
+                "other.md".to_string(),
+            ]
+        );
     }
 }

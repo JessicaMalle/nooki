@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildRailProjectLayout, sortProjects } from '@/lib/projectOrganization';
+import {
+  buildRailProjectLayout,
+  computeReorderedIds,
+  sortProjects,
+} from '@/lib/projectOrganization';
 import type { ProjectGroup, RepoSummary, SpaceEntry } from '@/types';
 
 function makeProject(overrides: Partial<SpaceEntry> & { id: string; name: string }): SpaceEntry {
@@ -134,5 +138,30 @@ describe('projectOrganization', () => {
     expect(layout.pinned.map((p) => p.id)).toEqual(['p-pinned']);
     expect(layout.folders).toEqual([]);
     expect(layout.ungrouped.map((p) => p.id)).toEqual(['p-alpha', 'p-solo', 'p-zeta']);
+  });
+
+  it('includes empty groups in grouped rail layout so newly created folders are immediately droppable', () => {
+    const groupsWithEmpty: ProjectGroup[] = [
+      ...groups,
+      { id: 'g-empty', name: 'Clients', color: '#f59e0b', emoji: '💼', collapsed: false, sort_order: 2 },
+    ];
+    const layout = buildRailProjectLayout(
+      projects,
+      groupsWithEmpty,
+      'manual',
+      true,
+      new Map(),
+      null
+    );
+
+    const emptyFolder = layout.folders.find((f) => f.group.id === 'g-empty');
+    expect(emptyFolder).toBeDefined();
+    expect(emptyFolder?.projects).toEqual([]);
+  });
+
+  it('reorders IDs accurately for before and after drop insertions', () => {
+    expect(computeReorderedIds(['a', 'b', 'c'], 'c', 'a', 'before')).toEqual(['c', 'a', 'b']);
+    expect(computeReorderedIds(['a', 'b', 'c'], 'a', 'b', 'after')).toEqual(['b', 'a', 'c']);
+    expect(computeReorderedIds(['a', 'b', 'c'], 'b', 'b', 'before')).toEqual(['a', 'b', 'c']);
   });
 });

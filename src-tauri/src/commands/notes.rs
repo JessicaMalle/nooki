@@ -319,15 +319,22 @@ pub fn create_note_folder(
 
 #[tauri::command]
 pub fn rename_note_file(
+    app: AppHandle,
     watcher: State<'_, MultiSpaceWatcher>,
     grimoire_id: String,
     old_rel: String,
     new_rel: String,
 ) -> Result<String, String> {
-    let cfg = load_nooki_config()?;
-    let space = find_space_by_id(&cfg, &grimoire_id)?;
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let space_path = find_space_by_id(&cfg, &grimoire_id)?.path.clone();
     watcher.mark_internal_write(&grimoire_id);
-    rename_note(Path::new(&space.path), &old_rel, &new_rel)
+    let normalized = rename_note(Path::new(&space_path), &old_rel, &new_rel)?;
+    if cfg.remap_space_pinned_paths(&grimoire_id, &old_rel, &normalized) {
+        save_nooki_config(&cfg)?;
+        broadcast_sync(&app, "nooki:config-updated", &cfg);
+    }
+    Ok(normalized)
 }
 
 #[tauri::command]

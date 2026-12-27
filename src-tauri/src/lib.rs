@@ -95,6 +95,8 @@ pub fn run() {
             commands::spaces::assign_project_group,
             commands::spaces::auto_group_projects_by_folder,
             commands::spaces::reorder_projects,
+            commands::spaces::move_project_drop,
+            commands::spaces::create_group_with_projects,
             commands::spaces::reorder_project_groups,
             commands::spaces::set_rail_width,
             commands::spaces::rename_space,
