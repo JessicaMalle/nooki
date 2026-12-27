@@ -14,7 +14,7 @@ jobs:
     name: Quality Gate (Tests & Lint)
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Linux Tauri dependencies
         run: |
           sudo apt-get update
@@ -61,7 +61,7 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux Tauri dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -142,7 +142,7 @@ jobs:
     needs: build-release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Publish draft GitHub release once all platforms are uploaded
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
