@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -5,15 +6,15 @@ use std::time::Duration;
 use nooki_core::models::{SshAuthMethod, SshHostProfile};
 use russh::client::{self, Handle};
 use russh::keys::agent::client::AgentClient;
-use russh::keys::{load_secret_key, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
+use russh::keys::{load_secret_key, Algorithm, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh_sftp::client::SftpSession;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use crate::host_config::{expand_tilde, parse_ssh_config_default};
 use crate::known_hosts::{
-    check_key_against_file, default_known_hosts_path, fingerprint_sha256, learn_key_to_file,
-    KnownHostCheck,
+    check_host_key, default_known_hosts_path, fingerprint_sha256, global_known_hosts_path,
+    known_algorithms_for_host, learn_key_to_file, KnownHostCheck,
 };
 use crate::models::{SshAuthPrompt, SshAuthPromptKind, SshHostKeyChallenge};
 use crate::secrets::{host_passphrase_key, host_password_key, SecretStore};
@@ -22,6 +23,8 @@ pub type HostKeyPromptFn =
     Arc<dyn Fn(SshHostKeyChallenge) -> oneshot::Receiver<bool> + Send + Sync>;
 pub type AuthPromptFn =
     Arc<dyn Fn(SshAuthPrompt) -> oneshot::Receiver<Option<String>> + Send + Sync>;
+
+const MAX_PRIVATE_KEY_BYTES: u64 = 64 * 1024;
 
 pub struct NookiSshHandler {
     host_id: String,
@@ -48,37 +51,52 @@ impl client::Handler for NookiSshHandler {
         let algorithm = pubkey.algorithm().to_string();
         let fp = fingerprint_sha256(pubkey);
         let kh_path = default_known_hosts_path().map_err(|_| russh::Error::UnknownKey)?;
+        let global_path = global_known_hosts_path();
 
-        match check_key_against_file(&self.host, self.port, pubkey, &kh_path) {
+        let base_challenge = |mismatch: bool| SshHostKeyChallenge {
+            challenge_id: Uuid::new_v4().to_string(),
+            host_id: self.host_id.clone(),
+            host: self.host.clone(),
+            port: self.port,
+            algorithm: algorithm.clone(),
+            fingerprint_sha256: fp.clone(),
+            mismatch,
+            previous_fingerprint: None,
+            revoked: false,
+            other_algorithms_known: Vec::new(),
+            known_fingerprints: Vec::new(),
+        };
+
+        match check_host_key(&self.host, self.port, pubkey, &kh_path, &global_path) {
             Ok(KnownHostCheck::Match) => Ok(true),
+            Ok(KnownHostCheck::Revoked) => {
+                // Explicitly revoked key: notify UI and strictly reject.
+                let mut challenge = base_challenge(true);
+                challenge.revoked = true;
+                drop((self.on_host_key)(challenge));
+                Ok(false)
+            }
             Ok(KnownHostCheck::Mismatch {
                 previous_fingerprint,
             }) => {
                 // Always notify UI about the mismatch and strictly reject the connection.
-                let challenge = SshHostKeyChallenge {
-                    challenge_id: Uuid::new_v4().to_string(),
-                    host_id: self.host_id.clone(),
-                    host: self.host.clone(),
-                    port: self.port,
-                    algorithm,
-                    fingerprint_sha256: fp,
-                    mismatch: true,
-                    previous_fingerprint,
-                };
+                let mut challenge = base_challenge(true);
+                challenge.previous_fingerprint = previous_fingerprint;
                 drop((self.on_host_key)(challenge));
                 Ok(false)
             }
-            Ok(KnownHostCheck::Unknown) => {
-                let challenge = SshHostKeyChallenge {
-                    challenge_id: Uuid::new_v4().to_string(),
-                    host_id: self.host_id.clone(),
-                    host: self.host.clone(),
-                    port: self.port,
-                    algorithm,
-                    fingerprint_sha256: fp,
-                    mismatch: false,
-                    previous_fingerprint: None,
-                };
+            Ok(
+                check @ (KnownHostCheck::Unknown | KnownHostCheck::UnknownOtherTypesKnown { .. }),
+            ) => {
+                let mut challenge = base_challenge(false);
+                if let KnownHostCheck::UnknownOtherTypesKnown {
+                    known_algorithms,
+                    known_fingerprints,
+                } = check
+                {
+                    challenge.other_algorithms_known = known_algorithms;
+                    challenge.known_fingerprints = known_fingerprints;
+                }
                 let rx = (self.on_host_key)(challenge);
                 let approved = tokio::time::timeout(Duration::from_secs(120), rx)
                     .await
@@ -97,11 +115,38 @@ impl client::Handler for NookiSshHandler {
     }
 }
 
-pub fn build_client_config() -> Arc<client::Config> {
+fn same_key_family(a: &Algorithm, b: &Algorithm) -> bool {
+    match (a, b) {
+        (Algorithm::Rsa { .. }, Algorithm::Rsa { .. }) => true,
+        _ => a == b,
+    }
+}
+
+/// Builds a hardened client config:
+/// - drops the legacy `ssh-rsa` (SHA-1) host-key signature algorithm,
+/// - prefers host-key algorithms already recorded in known_hosts (like OpenSSH),
+///   so a legitimate server never triggers a spurious "new key type" prompt.
+pub fn build_client_config(host: &str, port: u16) -> Arc<client::Config> {
     let mut config = client::Config::default();
     config.inactivity_timeout = Some(Duration::from_secs(1800));
     config.keepalive_interval = Some(Duration::from_secs(20));
     config.keepalive_max = 3;
+
+    let known = known_algorithms_for_host(host, port);
+    let base: Vec<Algorithm> = config
+        .preferred
+        .key
+        .iter()
+        .filter(|a| !matches!(a, Algorithm::Rsa { hash: None }))
+        .cloned()
+        .collect();
+    let (mut preferred, rest): (Vec<Algorithm>, Vec<Algorithm>) = base
+        .into_iter()
+        .partition(|a| known.iter().any(|k| same_key_family(a, k)));
+    preferred.extend(rest);
+    if !preferred.is_empty() {
+        config.preferred.key = Cow::Owned(preferred);
+    }
     Arc::new(config)
 }
 
@@ -149,7 +194,7 @@ pub async fn connect_and_authenticate(
     on_host_key: HostKeyPromptFn,
     on_auth_prompt: AuthPromptFn,
 ) -> Result<(Handle<NookiSshHandler>, Arc<SftpSession>, String), String> {
-    let cfg = build_client_config();
+    let cfg = build_client_config(profile.host.trim(), profile.port);
     let user = if profile.user.trim().is_empty() {
         std::env::var("USER")
             .or_else(|_| std::env::var("USERNAME"))
@@ -176,7 +221,7 @@ pub async fn connect_and_authenticate(
         let mut jump_handle = tokio::time::timeout(
             Duration::from_secs(20),
             client::connect(
-                Arc::clone(&cfg),
+                build_client_config(&jump_host, jump_port),
                 (jump_host.as_str(), jump_port),
                 jump_handler,
             ),
@@ -436,6 +481,10 @@ async fn try_key_path_auth(
     let key_path: PathBuf = expand_tilde(raw_key_path);
     if !key_path.is_file() {
         return Err(format!("Clé privée introuvable : {raw_key_path}"));
+    }
+    // Defensive bound: private keys are tiny; refuse to slurp arbitrary large files into memory.
+    if std::fs::metadata(&key_path).map(|m| m.len()).unwrap_or(0) > MAX_PRIVATE_KEY_BYTES {
+        return Err(format!("Fichier de clé trop volumineux : {raw_key_path}"));
     }
 
     let stored_pass = secrets

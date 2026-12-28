@@ -10,6 +10,9 @@ interface MarkdownReaderProps {
   relPath: string;
   body: string;
   onNavigateMarkdown?: (targetRelPath: string) => void;
+  /** Untrusted/remote content: never resolve image paths against the local
+   *  filesystem (only `https:` and `data:` images are rendered). */
+  disableLocalAssets?: boolean;
 }
 
 const CALLOUT_LABELS: Record<string, string> = {
@@ -29,6 +32,11 @@ function enhanceCalloutsForReadMode(html: string): string {
       return `<aside class="dn-callout" data-callout="${kind}"><div class="dn-callout-header">${label}</div><div class="dn-callout-body">${inner}</div></aside>`;
     }
   );
+}
+
+function resolveRemoteOnlyAssetUrl(src: string): string {
+  const trimmed = src.trim();
+  return /^(https:\/\/|data:image\/)/i.test(trimmed) ? trimmed : '';
 }
 
 function resolveRelativeDocPath(currentRelPath: string, href: string): string | null {
@@ -51,11 +59,15 @@ export function MarkdownReader({
   relPath,
   body,
   onNavigateMarkdown,
+  disableLocalAssets = false,
 }: MarkdownReaderProps) {
   const segments = useMemo(() => splitMarkdownMermaidBlocks(body), [body]);
 
   const renderedSegments = useMemo(() => {
-    const resolveAsset = (rel: string) => resolveLocalAssetUrl(repoPath, relPath, rel);
+    const resolveAsset = (rel: string) =>
+      disableLocalAssets
+        ? resolveRemoteOnlyAssetUrl(rel)
+        : resolveLocalAssetUrl(repoPath, relPath, rel);
     return segments.map((seg) => {
       if (seg.type === 'mermaid') return seg;
       const tiptapHtml = markdownBodyToTiptapHtml(seg.content, resolveAsset);
@@ -64,7 +76,7 @@ export function MarkdownReader({
         html: enhanceCalloutsForReadMode(tiptapHtml),
       };
     });
-  }, [segments, repoPath, relPath]);
+  }, [segments, repoPath, relPath, disableLocalAssets]);
 
   const handleClick = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {

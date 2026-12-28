@@ -116,7 +116,7 @@ const DEFAULT_CONFIG: NookiConfig = {
   ssh: {
     default_view: 'columns',
     show_hidden_files: false,
-    sync_terminal_cwd: true,
+    sync_terminal_cwd: false,
     confirm_delete: true,
     hosts: [],
   },

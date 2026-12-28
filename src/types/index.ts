@@ -271,6 +271,11 @@ export interface SshHostKeyChallenge {
   fingerprint_sha256: string;
   mismatch: boolean;
   previous_fingerprint: string | null;
+  /** Key is marked `@revoked` in a known_hosts file: connection is refused. */
+  revoked?: boolean;
+  /** Other host-key algorithms already trusted for this host (possible downgrade/MITM). */
+  other_algorithms_known?: string[];
+  known_fingerprints?: string[];
 }
 
 export interface SshAuthPrompt {
@@ -327,6 +332,8 @@ export interface RemoteFilePreview {
   content: string;
   base64_data: string | null;
   mime_hint: string;
+  /** Content is not valid UTF-8 and was decoded lossily: editing would corrupt it. */
+  is_lossy?: boolean;
 }
 
 export type TransferDirection = 'upload' | 'download';
@@ -346,6 +353,7 @@ export interface TransferItem {
   speed_bps: number;
   started_at: number;
   finished_at: number | null;
+  file_mode?: number | null;
 }
 
 export interface SshPtySessionInfo {

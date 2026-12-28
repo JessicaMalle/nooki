@@ -32,6 +32,15 @@ pub struct SshHostKeyChallenge {
     pub fingerprint_sha256: String,
     pub mismatch: bool,
     pub previous_fingerprint: Option<String>,
+    /// The presented key is explicitly revoked in known_hosts (hard block).
+    #[serde(default)]
+    pub revoked: bool,
+    /// Non-empty when the host is already known with keys of OTHER algorithms only
+    /// (possible downgrade / MITM): the UI must show a strong warning.
+    #[serde(default)]
+    pub other_algorithms_known: Vec<String>,
+    #[serde(default)]
+    pub known_fingerprints: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -99,6 +108,9 @@ pub struct RemoteFilePreview {
     pub modified_at: Option<i64>,
     pub is_binary: bool,
     pub truncated: bool,
+    /// Content is not valid UTF-8: shown lossily, must stay read-only to avoid corruption.
+    #[serde(default)]
+    pub is_lossy: bool,
     pub content: String,
     /// Optional base64 payload for image Quick Look (strictly capped in size).
     pub base64_data: Option<String>,
@@ -137,6 +149,9 @@ pub struct TransferItem {
     pub speed_bps: u64,
     pub started_at: i64,
     pub finished_at: Option<i64>,
+    /// Remote POSIX mode (downloads) used to restore safe local permissions.
+    #[serde(default)]
+    pub file_mode: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

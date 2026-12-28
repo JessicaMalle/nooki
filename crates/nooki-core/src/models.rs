@@ -381,7 +381,9 @@ pub struct SshConfig {
     pub default_view: SshViewMode,
     #[serde(default)]
     pub show_hidden_files: bool,
-    #[serde(default = "default_true")]
+    /// Opt-in: typing `cd` into the remote shell can interfere with foreground
+    /// programs, so it is disabled by default.
+    #[serde(default)]
     pub sync_terminal_cwd: bool,
     #[serde(default = "default_true")]
     pub confirm_delete: bool,
@@ -400,7 +402,7 @@ impl Default for SshConfig {
         Self {
             default_view: SshViewMode::Columns,
             show_hidden_files: false,
-            sync_terminal_cwd: true,
+            sync_terminal_cwd: false,
             confirm_delete: true,
             hosts: Vec::new(),
             project_links: std::collections::BTreeMap::new(),
@@ -855,7 +857,7 @@ mod tests {
         assert!(parsed.modules.ssh);
         assert!(parsed.ssh.hosts.is_empty());
         assert_eq!(parsed.ssh.default_view, SshViewMode::Columns);
-        assert!(parsed.ssh.sync_terminal_cwd);
+        assert!(!parsed.ssh.sync_terminal_cwd);
         assert!(parsed.ssh.confirm_delete);
     }
 

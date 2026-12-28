@@ -118,7 +118,7 @@ export function SshWorkspace({
   const sshCfg = config.ssh ?? {
     default_view: 'columns' as SshViewMode,
     show_hidden_files: false,
-    sync_terminal_cwd: true,
+    sync_terminal_cwd: false,
     confirm_delete: true,
     hosts: [],
   };
@@ -463,8 +463,11 @@ export function SshWorkspace({
     if (!activeHostId) return;
     setQlSaving(true);
     try {
-      await api.sshWriteFile(activeHostId, path, content);
-      setQlPreview((prev) => (prev ? { ...prev, content } : prev));
+      const expected = qlPreview?.path === path ? qlPreview.modified_at : null;
+      const newModifiedAt = await api.sshWriteFile(activeHostId, path, content, expected);
+      setQlPreview((prev) =>
+        prev ? { ...prev, content, modified_at: newModifiedAt ?? prev.modified_at } : prev
+      );
       onToast('Fichier enregistré sur le serveur ✨');
       await loadDirectory(activeHostId, currentPath, false);
     } catch (e) {

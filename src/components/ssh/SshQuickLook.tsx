@@ -51,7 +51,9 @@ export function SshQuickLook({
 
   const isMarkdown = preview?.mime_hint === 'markdown';
   const isImage = Boolean(preview?.base64_data && preview.mime_hint.startsWith('image/'));
-  const isEditable = Boolean(preview && !preview.is_binary && !preview.truncated);
+  const isEditable = Boolean(
+    preview && !preview.is_binary && !preview.truncated && !preview.is_lossy
+  );
   const dirty = Boolean(preview && isEditable && draft !== preview.content);
 
   const handleSave = () => {
@@ -172,6 +174,20 @@ export function SshQuickLook({
           </div>
         )}
 
+        {preview?.is_lossy && !preview.is_binary && !preview.truncated && (
+          <div
+            className="px-4 py-2 text-[11px] border-b flex items-center gap-2 shrink-0"
+            style={{
+              backgroundColor: 'rgba(245, 158, 11, 0.1)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--status-warning)',
+            }}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            Encodage non UTF-8 détecté — lecture seule pour ne pas corrompre le fichier distant.
+          </div>
+        )}
+
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
           {loading ? (
@@ -207,7 +223,7 @@ export function SshQuickLook({
             </div>
           ) : isMarkdown && viewTab === 'preview' ? (
             <div className="h-full overflow-y-auto scroller p-6">
-              <MarkdownReader body={draft} repoPath="" relPath={preview.path} />
+              <MarkdownReader body={draft} repoPath="" relPath={preview.path} disableLocalAssets />
             </div>
           ) : (
             <SshCodeEditor

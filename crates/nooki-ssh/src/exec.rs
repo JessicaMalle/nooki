@@ -8,7 +8,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::host_config::{shell_quote, validate_remote_path};
+use crate::host_config::{quote_path_arg, shell_quote, validate_remote_path};
 use crate::models::{
     DiskUsageEntry, DiskUsageReport, DockerContainerInfo, ListeningPortInfo, RemoteDiskMetric,
     RemoteSearchHit, RemoteSearchMode, RemoteSecurityAudit, RemoteSystemMetrics, SshLogChunkEvent,
@@ -29,9 +29,11 @@ pub fn validate_systemd_unit(raw: &str) -> Result<String, String> {
     if trimmed.is_empty() || trimmed.len() > 200 {
         return Err("Nom d'unité systemd invalide.".to_string());
     }
-    if !trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '@' | ':'))
+    // A leading '-' would be parsed as an option (e.g. `-H host` = act on another machine).
+    if trimmed.starts_with('-')
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '@' | ':'))
     {
         return Err("Caractères interdits dans le nom d'unité systemd.".to_string());
     }
@@ -44,33 +46,59 @@ pub fn validate_docker_target(raw: &str) -> Result<String, String> {
     if trimmed.is_empty() || trimmed.len() > 128 {
         return Err("Identifiant de conteneur Docker invalide.".to_string());
     }
-    if !trimmed
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    if trimmed.starts_with('-')
+        || trimmed.starts_with('.')
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
     {
         return Err("Caractères interdits dans le nom de conteneur Docker.".to_string());
     }
     Ok(trimmed.to_string())
 }
 
-/// Runs a short read-only or validated control command over a fresh SSH exec channel.
-pub async fn run_exec_capture(
+/// Wraps a POSIX script in a brace group that `/bin/sh` reads ENTIRELY before executing it,
+/// with stdin redirected to /dev/null so no child process can consume the rest of the script.
+pub fn wrap_posix_script(script: &str) -> String {
+    format!("{{\n{script}\n}} </dev/null\n")
+}
+
+/// Starts `script` on a fresh channel through `/bin/sh -s`.
+///
+/// SECURITY: the remote *login* shell only ever parses the constant string `/bin/sh -s`
+/// (safe in bash/zsh/fish/csh/tcsh). The actual script — which embeds POSIX-quoted,
+/// attacker-influenced values such as remote file names — is fed on stdin and parsed by a
+/// POSIX `sh`, so `shell_quote` is always interpreted with POSIX semantics.
+async fn spawn_posix_script(
     handle: &Arc<AsyncMutex<Handle<NookiSshHandler>>>,
-    command: &str,
-) -> Result<(i32, String), String> {
-    let mut channel = {
+    script: &str,
+) -> Result<russh::Channel<russh::client::Msg>, String> {
+    let channel = {
         let guard = handle.lock().await;
         guard
             .channel_open_session()
             .await
             .map_err(|e| format!("Impossible d'ouvrir le canal SSH exec : {e}"))?
     };
-
     channel
-        .exec(true, command)
+        .exec(true, "/bin/sh -s")
         .await
         .map_err(|e| format!("Exécution SSH refusée : {e}"))?;
+    let wrapped = wrap_posix_script(script);
+    channel
+        .data(wrapped.as_bytes())
+        .await
+        .map_err(|e| format!("Envoi du script SSH impossible : {e}"))?;
+    channel
+        .eof()
+        .await
+        .map_err(|e| format!("Envoi du script SSH impossible : {e}"))?;
+    Ok(channel)
+}
 
+async fn collect_channel_output(
+    mut channel: russh::Channel<russh::client::Msg>,
+) -> Result<(i32, String), String> {
     let mut out: Vec<u8> = Vec::new();
     let mut err_out: Vec<u8> = Vec::new();
     let mut exit_code: i32 = 0;
@@ -93,7 +121,7 @@ pub async fn run_exec_capture(
                 ChannelMsg::ExitStatus { exit_status } => {
                     exit_code = exit_status as i32;
                 }
-                ChannelMsg::Close | ChannelMsg::Eof => break,
+                ChannelMsg::Close => break,
                 _ => {}
             }
         }
@@ -114,10 +142,40 @@ pub async fn run_exec_capture(
     }
 }
 
+/// Runs a short read-only or validated control script through a POSIX `/bin/sh`
+/// (never through the user's login shell), with bounded output and a timeout.
+pub async fn run_exec_capture(
+    handle: &Arc<AsyncMutex<Handle<NookiSshHandler>>>,
+    script: &str,
+) -> Result<(i32, String), String> {
+    let channel = spawn_posix_script(handle, script).await?;
+    collect_channel_output(channel).await
+}
+
+/// Runs a user-authored command through the remote LOGIN shell. Used only for snippets,
+/// which are explicitly written and confirmed by the user and may rely on bash/zsh/fish syntax.
+pub async fn run_login_shell_capture(
+    handle: &Arc<AsyncMutex<Handle<NookiSshHandler>>>,
+    command: &str,
+) -> Result<(i32, String), String> {
+    let channel = {
+        let guard = handle.lock().await;
+        guard
+            .channel_open_session()
+            .await
+            .map_err(|e| format!("Impossible d'ouvrir le canal SSH exec : {e}"))?
+    };
+    channel
+        .exec(true, command)
+        .await
+        .map_err(|e| format!("Exécution SSH refusée : {e}"))?;
+    collect_channel_output(channel).await
+}
+
 // ── Remote Search ────────────────────────────────────────────────────
 
 pub fn build_search_command(base_path: &str, query: &str, mode: RemoteSearchMode) -> String {
-    let q_base = shell_quote(base_path);
+    let q_base = quote_path_arg(base_path);
     match mode {
         RemoteSearchMode::Filename => {
             let pattern = format!("*{query}*");
@@ -521,7 +579,7 @@ pub fn build_log_stream_command(
             let safe_path = validate_remote_path(target)?;
             Ok(format!(
                 "tail -n {lines} -f {} 2>&1",
-                shell_quote(&safe_path)
+                quote_path_arg(&safe_path)
             ))
         }
         SshLogSourceKind::Systemd => {
@@ -567,17 +625,8 @@ impl SshLogStreamManager {
         tail_lines: u32,
     ) -> Result<String, String> {
         let cmd = build_log_stream_command(source_kind, target, tail_lines)?;
-        let mut channel = {
-            let guard = handle.lock().await;
-            guard
-                .channel_open_session()
-                .await
-                .map_err(|e| format!("Impossible d'ouvrir le canal de logs : {e}"))?
-        };
-        channel
-            .exec(true, cmd)
-            .await
-            .map_err(|e| format!("Impossible de démarrer le stream de logs : {e}"))?;
+        // Runs through POSIX /bin/sh (never the login shell): see `spawn_posix_script`.
+        let mut channel = spawn_posix_script(handle, &cmd).await?;
 
         let stream_id = Uuid::new_v4().to_string();
         let token = CancellationToken::new();
@@ -747,7 +796,7 @@ pub async fn analyze_disk_usage(
     raw_base_path: &str,
 ) -> Result<DiskUsageReport, String> {
     let base_path = validate_remote_path(raw_base_path)?;
-    let q_base = shell_quote(&base_path);
+    let q_base = quote_path_arg(&base_path);
     let cmd =
         format!("du -x -k --max-depth=1 {q_base} 2>/dev/null || du -k -d 1 {q_base} 2>/dev/null");
     let (_code, raw) = run_exec_capture(handle, &cmd).await?;
@@ -855,7 +904,7 @@ pub async fn run_snippet(
         return Err("La commande du snippet est vide.".to_string());
     }
     let started = std::time::Instant::now();
-    let (exit_code, output) = run_exec_capture(handle, trimmed).await?;
+    let (exit_code, output) = run_login_shell_capture(handle, trimmed).await?;
     Ok(SshSnippetResult {
         exit_code,
         output,

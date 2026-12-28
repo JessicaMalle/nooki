@@ -22,6 +22,11 @@ pub struct LocalSshKeyInfo {
 }
 
 /// Strictly quotes a string for POSIX shells (`sh`/`bash`/`zsh`).
+///
+/// SECURITY: this quoting is only correct when the string is parsed by a POSIX `sh`.
+/// Never interpolate it into a command that will be parsed by the remote *login* shell
+/// (which may be fish/csh/tcsh, where `\'` inside single quotes has a different meaning).
+/// Use `exec::run_exec_capture` which always runs scripts through `/bin/sh`.
 pub fn shell_quote(value: &str) -> String {
     if value.is_empty() {
         return "''".to_string();
@@ -37,6 +42,38 @@ pub fn shell_quote(value: &str) -> String {
     }
     out.push('\'');
     out
+}
+
+/// Quotes a path used as a positional argument for tools like `find`, `du`, `tail`,
+/// neutralising option injection for paths that start with `-` (e.g. `-delete`).
+pub fn quote_path_arg(path: &str) -> String {
+    if path.starts_with('-') {
+        shell_quote(&format!("./{path}"))
+    } else {
+        shell_quote(path)
+    }
+}
+
+/// Builds a `cd` argument that is safe to *type* into ANY interactive shell
+/// (bash, zsh, fish, csh/tcsh, dash) because it only contains characters that are
+/// never special in any of them. Spaces are backslash-escaped (understood by all).
+/// Returns `None` when the path contains anything else: callers must then skip the
+/// automatic `cd` instead of risking keystroke/command injection.
+pub fn interactive_cd_arg(path: &str) -> Option<String> {
+    if !path.starts_with('/') || path.len() > 1024 {
+        return None;
+    }
+    let mut out = String::with_capacity(path.len() + 8);
+    for ch in path.chars() {
+        if ch.is_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | '+' | '@' | ':' | ',') {
+            out.push(ch);
+        } else if ch == ' ' {
+            out.push_str("\\ ");
+        } else {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 /// Validates and normalizes a POSIX remote path, rejecting control/NUL bytes.
@@ -60,23 +97,36 @@ pub fn validate_host_profile(profile: &SshHostProfile) -> Result<(), String> {
     if host.is_empty() {
         return Err("L'adresse du serveur (Host) est obligatoire.".to_string());
     }
-    if host.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    // Strict hostname / IPv4 / IPv6 charset: also prevents known_hosts pattern injection
+    // (e.g. `evil.com,github.com`) and option-like values.
+    if host.len() > 253
+        || host.starts_with('-')
+        || !host.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '%' | '[' | ']')
+        })
+    {
         return Err("Adresse de serveur invalide.".to_string());
     }
     if profile.port == 0 {
         return Err("Le port SSH doit être compris entre 1 et 65535.".to_string());
     }
-    if profile
-        .user
-        .trim()
-        .chars()
-        .any(|c| c.is_whitespace() || c.is_control())
+    let user = profile.user.trim();
+    if user.len() > 128
+        || user.starts_with('-')
+        || user.chars().any(|c| {
+            c.is_whitespace() || c.is_control() || matches!(c, ',' | ':' | '/' | '\'' | '"')
+        })
     {
         return Err("Nom d'utilisateur SSH invalide.".to_string());
     }
     if let Some(ref kp) = profile.key_path {
         if kp.contains('\0') || kp.contains('\n') || kp.contains('\r') {
             return Err("Chemin de clé SSH invalide.".to_string());
+        }
+    }
+    if let Some(ref jump) = profile.proxy_jump {
+        if jump.starts_with('-') || jump.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            return Err("Bastion ProxyJump invalide.".to_string());
         }
     }
     if let Some(ref dp) = profile.default_path {
@@ -385,6 +435,51 @@ mod tests {
         assert_eq!(validate_remote_path("").unwrap(), ".");
         assert!(validate_remote_path("/tmp/\0evil").is_err());
         assert!(validate_remote_path("/tmp/foo\nbar").is_err());
+    }
+
+    #[test]
+    fn neutralises_option_injection_in_path_arguments() {
+        assert_eq!(quote_path_arg("/var/www"), "'/var/www'");
+        assert_eq!(quote_path_arg("-delete"), "'./-delete'");
+    }
+
+    #[test]
+    fn interactive_cd_arg_only_allows_universally_safe_characters() {
+        assert_eq!(
+            interactive_cd_arg("/var/www/mon site").as_deref(),
+            Some("/var/www/mon\\ site")
+        );
+        assert_eq!(
+            interactive_cd_arg("/home/jérôme/projets").as_deref(),
+            Some("/home/jérôme/projets")
+        );
+        // fish/csh-specific injection payloads must be refused, never typed
+        assert!(interactive_cd_arg("/tmp/x\\';touch pwned;'").is_none());
+        assert!(interactive_cd_arg("/tmp/$(whoami)").is_none());
+        assert!(interactive_cd_arg("/tmp/a;b").is_none());
+        assert!(interactive_cd_arg("/tmp/`id`").is_none());
+        assert!(interactive_cd_arg("relative/path").is_none());
+    }
+
+    #[test]
+    fn rejects_dangerous_host_profiles() {
+        let base = SshHostProfile {
+            host: "srv.example.com".to_string(),
+            user: "deploy".to_string(),
+            ..Default::default()
+        };
+        assert!(validate_host_profile(&base).is_ok());
+        let mut bad = base.clone();
+        bad.host = "evil.com,github.com".to_string();
+        assert!(validate_host_profile(&bad).is_err());
+        bad.host = "-oProxyCommand=id".to_string();
+        assert!(validate_host_profile(&bad).is_err());
+        let mut bad_user = base.clone();
+        bad_user.user = "-l root".to_string();
+        assert!(validate_host_profile(&bad_user).is_err());
+        let mut v6 = base;
+        v6.host = "[2001:db8::1]".to_string();
+        assert!(validate_host_profile(&v6).is_ok());
     }
 
     #[test]

@@ -9,15 +9,23 @@ interface SshHostKeyModalProps {
 
 export function SshHostKeyModal({ challenge, onResolve }: SshHostKeyModalProps) {
   if (!challenge) return null;
+  const revoked = Boolean(challenge.revoked);
+  const otherAlgorithms = challenge.other_algorithms_known ?? [];
+  const knownFingerprints = challenge.known_fingerprints ?? [];
+  const typeChanged = !challenge.mismatch && otherAlgorithms.length > 0;
 
   return (
     <Modal
       open={Boolean(challenge)}
       onClose={() => onResolve(challenge.challenge_id, false)}
       title={
-        challenge.mismatch
-          ? 'Alerte sécurité — Clé serveur modifiée'
-          : 'Vérifier l’empreinte du serveur SSH'
+        revoked
+          ? 'Alerte sécurité — Clé serveur révoquée'
+          : challenge.mismatch
+            ? 'Alerte sécurité — Clé serveur modifiée'
+            : typeChanged
+              ? 'Attention — Nouveau type de clé serveur'
+              : 'Vérifier l’empreinte du serveur SSH'
       }
       maxWidth="max-w-lg"
     >
@@ -34,10 +42,39 @@ export function SshHostKeyModal({ challenge, onResolve }: SshHostKeyModalProps) 
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="flex flex-col gap-1">
               <strong>Connexion bloquée par sécurité (possible attaque MITM).</strong>
+              {revoked ? (
+                <span>
+                  La clé hôte présentée par{' '}
+                  <code className="font-mono">{challenge.host}:{challenge.port}</code> est marquée{' '}
+                  <code>@revoked</code> dans un fichier known_hosts.
+                </span>
+              ) : (
+                <span>
+                  La clé hôte présentée par{' '}
+                  <code className="font-mono">{challenge.host}:{challenge.port}</code> ne correspond
+                  plus à celle enregistrée dans <code>~/.ssh/known_hosts</code>.
+                </span>
+              )}
+            </div>
+          </div>
+        ) : typeChanged ? (
+          <div
+            role="alert"
+            className="p-3.5 rounded-xl border flex gap-2.5"
+            style={{
+              backgroundColor: 'rgba(245, 158, 11, 0.12)',
+              borderColor: 'var(--status-warning)',
+              color: 'var(--status-warning)',
+            }}
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="flex flex-col gap-1">
+              <strong>Ce serveur est déjà connu avec un autre type de clé.</strong>
               <span>
-                La clé hôte présentée par{' '}
-                <code className="font-mono">{challenge.host}:{challenge.port}</code> ne correspond
-                plus à celle enregistrée dans <code>~/.ssh/known_hosts</code>.
+                <code className="font-mono">{challenge.host}:{challenge.port}</code> est enregistré
+                avec <code>{otherAlgorithms.join(', ')}</code> mais présente maintenant une clé{' '}
+                <code>{challenge.algorithm}</code>. Cela peut être une attaque MITM (downgrade).
+                N’accepte que si tu sais que la clé du serveur a été changée.
               </span>
             </div>
           </div>
@@ -73,6 +110,16 @@ export function SshHostKeyModal({ challenge, onResolve }: SshHostKeyModalProps) 
             <span className="text-[var(--text-muted)]">Empreinte reçue</span>
             <span className="break-all select-all">{challenge.fingerprint_sha256}</span>
           </div>
+          {typeChanged && knownFingerprints.length > 0 && (
+            <div className="flex flex-col gap-0.5 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+              <span className="text-[var(--text-muted)]">Empreintes déjà connues</span>
+              {knownFingerprints.map((fp) => (
+                <span key={fp} className="break-all">
+                  {fp}
+                </span>
+              ))}
+            </div>
+          )}
           {challenge.previous_fingerprint && (
             <div className="flex flex-col gap-0.5 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
               <span className="text-[var(--text-muted)]">Empreinte attendue</span>
@@ -105,9 +152,11 @@ export function SshHostKeyModal({ challenge, onResolve }: SshHostKeyModalProps) 
                 type="button"
                 onClick={() => onResolve(challenge.challenge_id, true)}
                 className="px-4 py-2 rounded-xl font-semibold text-white cursor-pointer"
-                style={{ backgroundColor: 'var(--accent-strong)' }}
+                style={{
+                  backgroundColor: typeChanged ? 'var(--status-warning)' : 'var(--accent-strong)',
+                }}
               >
-                Faire confiance et connecter
+                {typeChanged ? 'Je confirme le changement de clé' : 'Faire confiance et connecter'}
               </button>
             </>
           )}

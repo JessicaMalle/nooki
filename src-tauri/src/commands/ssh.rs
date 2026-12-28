@@ -282,9 +282,12 @@ pub async fn ssh_write_file(
     host_id: String,
     path: String,
     content: String,
-) -> Result<(), String> {
+    expected_modified_at: Option<i64>,
+) -> Result<Option<i64>, String> {
     ensure_ssh_enabled()?;
-    manager.write_file(&host_id, &path, &content).await
+    manager
+        .write_file(&host_id, &path, &content, expected_modified_at)
+        .await
 }
 
 #[tauri::command]

@@ -7,7 +7,7 @@ use russh::ChannelMsg;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-use crate::host_config::shell_quote;
+use crate::host_config::interactive_cd_arg;
 use crate::models::{SshPtyAttachPayload, SshPtyOutputEvent, SshPtySessionInfo};
 
 pub const MAX_SSH_PTY_TOTAL: usize = 16;
@@ -72,8 +72,16 @@ pub fn append_scrollback(buf: &mut VecDeque<u8>, data: &[u8]) {
     }
 }
 
-pub fn build_ssh_cd_command(path: &str) -> String {
-    format!("cd {} 2>/dev/null\r", shell_quote(path))
+/// Builds the keystrokes used to `cd` the interactive remote shell into `path`.
+///
+/// SECURITY:
+/// - only universally safe characters are allowed (see `interactive_cd_arg`), because the
+///   interactive shell may be bash, zsh, fish or csh with different quoting rules: a remote
+///   directory name like `x\';touch pwned;'` would otherwise execute code in fish;
+/// - `Ctrl-U` first clears any half-typed command line so we never append to e.g. `rm -rf `;
+/// - the leading space keeps the command out of history (HISTCONTROL=ignorespace / fish).
+pub fn build_ssh_cd_command(path: &str) -> Option<String> {
+    interactive_cd_arg(path).map(|arg| format!("\u{15} cd {arg}\r"))
 }
 
 #[derive(Default)]
@@ -193,11 +201,12 @@ impl SshPtyManager {
             .unwrap_or_else(|e| e.into_inner())
             .insert(session_id.clone(), Arc::clone(&entry));
 
-        if let Some(dir) = initial_cwd
+        if let Some(cmd) = initial_cwd
             .map(str::trim)
             .filter(|d| !d.is_empty() && *d != "~")
+            .and_then(build_ssh_cd_command)
         {
-            let _ = tx.send(PtyCommand::Write(build_ssh_cd_command(dir).into_bytes()));
+            let _ = tx.send(PtyCommand::Write(cmd.into_bytes()));
         }
 
         let out_cb = self
@@ -372,13 +381,14 @@ impl SshPtyManager {
             .get(session_id)
             .cloned()
             .ok_or_else(|| format!("Session PTY SSH introuvable : {session_id}"))?;
+        let cmd = build_ssh_cd_command(remote_dir).ok_or_else(|| {
+            "Ce dossier contient des caractères spéciaux : synchronisation automatique du terminal ignorée par sécurité.".to_string()
+        })?;
         {
             let mut st = entry.state.lock().unwrap_or_else(|e| e.into_inner());
             st.cwd = remote_dir.to_string();
         }
-        let _ = entry.tx.send(PtyCommand::Write(
-            build_ssh_cd_command(remote_dir).into_bytes(),
-        ));
+        let _ = entry.tx.send(PtyCommand::Write(cmd.into_bytes()));
         Ok(())
     }
 
@@ -458,10 +468,12 @@ mod tests {
     }
 
     #[test]
-    fn cd_command_quotes_spaces_and_injection_attempts() {
+    fn cd_command_clears_line_and_refuses_shell_specific_payloads() {
         assert_eq!(
-            build_ssh_cd_command("/var/www/my app;whoami"),
-            "cd '/var/www/my app;whoami' 2>/dev/null\r"
+            build_ssh_cd_command("/var/www/my app").as_deref(),
+            Some("\u{15} cd /var/www/my\\ app\r")
         );
+        assert!(build_ssh_cd_command("/var/www/my app;whoami").is_none());
+        assert!(build_ssh_cd_command("/tmp/x\\';touch pwned;'").is_none());
     }
 }

@@ -173,8 +173,34 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       let lastSeq = 0;
       const bufferedEvents: TerminalOutputEvent[] = [];
 
+      // Safety: require explicit Cmd/Ctrl+click and allow strictly http/https links.
+      // Shared by plain-text URLs (WebLinksAddon) and OSC 8 hyperlinks, whose
+      // visible label can differ from the real target (spoofing): the real URL
+      // is always what gets validated and opened.
+      const activateLink = (event: MouseEvent, uri: string) => {
+        if (!(event.metaKey || event.ctrlKey)) {
+          callbacksRef.current.onToast('Maintiens ⌘+clic (ou Ctrl+clic) pour ouvrir un lien');
+          return;
+        }
+        if (!isSafeHttpUrl(uri)) {
+          callbacksRef.current.onToast('Lien bloqué : seuls http:// et https:// sont autorisés');
+          return;
+        }
+        void api.terminalOpenExternalUrl(uri).catch((e) => callbacksRef.current.onToast(String(e)));
+      };
+
       const term = new Terminal({
         allowProposedApi: false,
+        // OSC 8 hyperlinks: never fall back to xterm's default window.open handler.
+        linkHandler: {
+          allowNonHttpProtocols: false,
+          activate: (event, uri) => {
+            if (event.metaKey || event.ctrlKey) {
+              callbacksRef.current.onToast(`Ouverture de ${uri}`);
+            }
+            activateLink(event, uri);
+          },
+        },
         cursorBlink: true,
         cursorStyle: 'bar',
         fontFamily: "'JetBrains Mono', 'SF Mono', Menlo, Monaco, Consolas, monospace",
@@ -187,18 +213,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
 
       const fitAddon = new FitAddon();
       const searchAddon = new SearchAddon();
-      const webLinksAddon = new WebLinksAddon((event, uri) => {
-        // Safety: require explicit Cmd/Ctrl+click and allow strictly http/https links
-        if (!(event.metaKey || event.ctrlKey)) {
-          callbacksRef.current.onToast('Maintiens ⌘+clic (ou Ctrl+clic) pour ouvrir un lien');
-          return;
-        }
-        if (!isSafeHttpUrl(uri)) {
-          callbacksRef.current.onToast('Lien bloqué : seuls http:// et https:// sont autorisés');
-          return;
-        }
-        void api.terminalOpenExternalUrl(uri).catch((e) => callbacksRef.current.onToast(String(e)));
-      });
+      const webLinksAddon = new WebLinksAddon(activateLink);
 
       // Security hardening: explicitly swallow OSC 52 silent clipboard access
       term.parser.registerOscHandler(52, () => true);

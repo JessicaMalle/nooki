@@ -4,9 +4,20 @@ use russh::client::Handle;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::exec::run_exec_capture;
-use crate::host_config::{shell_quote, validate_remote_path};
+use crate::host_config::{quote_path_arg, shell_quote, validate_remote_path};
 use crate::models::{RemoteGitBranch, RemoteGitChangedFile, RemoteGitCommit, RemoteGitStatus};
 use crate::session::NookiSshHandler;
+
+/// Non-interactive, hardened environment for every remote git invocation:
+/// never block on credential prompts and never spawn a pager.
+const GIT_ENV: &str = "GIT_TERMINAL_PROMPT=0; GIT_ASKPASS=; SSH_ASKPASS=; GIT_PAGER=cat; export GIT_TERMINAL_PROMPT GIT_ASKPASS SSH_ASKPASS GIT_PAGER";
+
+async fn run_git(
+    handle: &Arc<AsyncMutex<Handle<NookiSshHandler>>>,
+    script: &str,
+) -> Result<(i32, String), String> {
+    run_exec_capture(handle, &format!("{GIT_ENV}\n{script}")).await
+}
 
 /// Strict validation for Git branch / ref names (prevents flag injection like `--foo` or shell metachars).
 pub fn validate_git_ref(raw: &str) -> Result<String, String> {
@@ -48,11 +59,11 @@ pub async fn discover_git_repos(
     raw_search_root: &str,
 ) -> Result<Vec<String>, String> {
     let root = validate_remote_path(raw_search_root)?;
-    let q_root = shell_quote(&root);
+    let q_root = quote_path_arg(&root);
     let cmd = format!(
         "find {q_root} -maxdepth 4 -type d -name .git 2>/dev/null | sed 's|/\\.git$||' | sort -u | head -n 50"
     );
-    let (_code, out) = run_exec_capture(handle, &cmd).await?;
+    let (_code, out) = run_git(handle, &cmd).await?;
     let repos = out
         .lines()
         .map(str::trim)
@@ -210,7 +221,7 @@ if ! command -v git >/dev/null 2>&1; then
   echo "===NO_GIT==="
   exit 0
 fi
-ROOT=$(git -C {q_path} rev-parse --show-toplevel 2>/dev/null || true)
+ROOT=$(git -c core.fsmonitor=false -C {q_path} rev-parse --show-toplevel 2>/dev/null || true)
 if [ -z "$ROOT" ]; then
   echo "===NOT_REPO==="
   exit 0
@@ -218,19 +229,19 @@ fi
 echo "===ROOT==="
 printf '%s\n' "$ROOT"
 echo "===STATUS==="
-git -C "$ROOT" status --porcelain=v1 -b 2>/dev/null || true
+git -c core.fsmonitor=false -C "$ROOT" status --porcelain=v1 -b 2>/dev/null || true
 echo "===BRANCHES==="
-git -C "$ROOT" branch --no-color 2>/dev/null || true
+git -c core.fsmonitor=false -C "$ROOT" branch --no-color 2>/dev/null || true
 echo "===REMOTES==="
-git -C "$ROOT" remote -v 2>/dev/null | awk '/\(push\)/{{print $1 "\t" $2}}' || true
+git -c core.fsmonitor=false -C "$ROOT" remote -v 2>/dev/null | awk '/\(push\)/{{print $1 "\t" $2}}' || true
 echo "===STASH==="
-git -C "$ROOT" stash list 2>/dev/null | wc -l | tr -d ' '
+git -c core.fsmonitor=false -C "$ROOT" stash list 2>/dev/null | wc -l | tr -d ' '
 echo "===LOG==="
-git -C "$ROOT" log -n 15 --pretty=format:'%H%x1f%h%x1f%s%x1f%an%x1f%ar' 2>/dev/null || true
+git -c core.fsmonitor=false -C "$ROOT" log -n 15 --pretty=format:'%H%x1f%h%x1f%s%x1f%an%x1f%ar' 2>/dev/null || true
 "#
     );
 
-    let (_code, raw) = run_exec_capture(handle, &cmd).await?;
+    let (_code, raw) = run_git(handle, &cmd).await?;
     if raw.contains("===NO_GIT===") {
         return Err("Git n'est pas installé sur ce serveur.".to_string());
     }
@@ -325,13 +336,13 @@ pub async fn get_remote_git_diff(
         Some(fp) => {
             let safe_fp = validate_rel_git_path(fp)?;
             format!(
-                "git -C {q_repo} diff {cached} -- {} 2>&1",
+                "git -c core.fsmonitor=false -C {q_repo} diff --no-ext-diff --no-textconv --no-color {cached} -- {} 2>&1",
                 shell_quote(&safe_fp)
             )
         }
-        None => format!("git -C {q_repo} diff {cached} 2>&1"),
+        None => format!("git -c core.fsmonitor=false -C {q_repo} diff --no-ext-diff --no-textconv --no-color {cached} 2>&1"),
     };
-    let (_code, out) = run_exec_capture(handle, &cmd).await?;
+    let (_code, out) = run_git(handle, &cmd).await?;
     Ok(out)
 }
 
@@ -340,7 +351,7 @@ async fn run_git_checked(
     cmd: &str,
     fallback_err: &str,
 ) -> Result<String, String> {
-    let (code, out) = run_exec_capture(handle, cmd).await?;
+    let (code, out) = run_git(handle, cmd).await?;
     if code != 0 {
         let msg = out.trim();
         return Err(if msg.is_empty() {
@@ -357,7 +368,10 @@ pub async fn remote_git_fetch(
     raw_repo_path: &str,
 ) -> Result<String, String> {
     let repo = validate_remote_path(raw_repo_path)?;
-    let cmd = format!("git -C {} fetch --all --prune 2>&1", shell_quote(&repo));
+    let cmd = format!(
+        "git -c core.fsmonitor=false -C {} fetch --all --prune 2>&1",
+        shell_quote(&repo)
+    );
     run_git_checked(handle, &cmd, "Échec de git fetch").await
 }
 
@@ -366,7 +380,10 @@ pub async fn remote_git_pull(
     raw_repo_path: &str,
 ) -> Result<String, String> {
     let repo = validate_remote_path(raw_repo_path)?;
-    let cmd = format!("git -C {} pull 2>&1", shell_quote(&repo));
+    let cmd = format!(
+        "git -c core.fsmonitor=false -C {} pull 2>&1",
+        shell_quote(&repo)
+    );
     run_git_checked(handle, &cmd, "Échec de git pull").await
 }
 
@@ -375,7 +392,10 @@ pub async fn remote_git_push(
     raw_repo_path: &str,
 ) -> Result<String, String> {
     let repo = validate_remote_path(raw_repo_path)?;
-    let cmd = format!("git -C {} push 2>&1", shell_quote(&repo));
+    let cmd = format!(
+        "git -c core.fsmonitor=false -C {} push 2>&1",
+        shell_quote(&repo)
+    );
     run_git_checked(handle, &cmd, "Échec de git push").await
 }
 
@@ -389,7 +409,7 @@ pub async fn remote_git_checkout(
     let safe_branch = validate_git_ref(branch)?;
     let flag = if create_new { "-b " } else { "" };
     let cmd = format!(
-        "git -C {} checkout {flag}{} 2>&1",
+        "git -c core.fsmonitor=false -C {} checkout {flag}{} -- 2>&1",
         shell_quote(&repo),
         shell_quote(&safe_branch)
     );
@@ -407,17 +427,20 @@ pub async fn remote_git_stage(
     let cmd = match (file_path.map(str::trim).filter(|s| !s.is_empty()), unstage) {
         (Some(fp), false) => {
             let safe_fp = validate_rel_git_path(fp)?;
-            format!("git -C {q_repo} add -- {} 2>&1", shell_quote(&safe_fp))
+            format!(
+                "git -c core.fsmonitor=false -C {q_repo} add -- {} 2>&1",
+                shell_quote(&safe_fp)
+            )
         }
         (Some(fp), true) => {
             let safe_fp = validate_rel_git_path(fp)?;
             format!(
-                "git -C {q_repo} reset HEAD -- {} 2>&1",
+                "git -c core.fsmonitor=false -C {q_repo} reset HEAD -- {} 2>&1",
                 shell_quote(&safe_fp)
             )
         }
-        (None, false) => format!("git -C {q_repo} add -A 2>&1"),
-        (None, true) => format!("git -C {q_repo} reset HEAD 2>&1"),
+        (None, false) => format!("git -c core.fsmonitor=false -C {q_repo} add -A 2>&1"),
+        (None, true) => format!("git -c core.fsmonitor=false -C {q_repo} reset HEAD 2>&1"),
     };
     run_git_checked(handle, &cmd, "Échec de l'opération Git stage").await
 }
@@ -438,11 +461,17 @@ pub async fn remote_git_commit(
     let q_msg = shell_quote(clean_msg);
     let mut cmd = String::new();
     if stage_all {
-        cmd.push_str(&format!("git -C {q_repo} add -A 2>&1 && "));
+        cmd.push_str(&format!(
+            "git -c core.fsmonitor=false -C {q_repo} add -A 2>&1 && "
+        ));
     }
-    cmd.push_str(&format!("git -C {q_repo} commit -m {q_msg} 2>&1"));
+    cmd.push_str(&format!(
+        "git -c core.fsmonitor=false -C {q_repo} commit -m {q_msg} 2>&1"
+    ));
     if push_after {
-        cmd.push_str(&format!(" && git -C {q_repo} push 2>&1"));
+        cmd.push_str(&format!(
+            " && git -c core.fsmonitor=false -C {q_repo} push 2>&1"
+        ));
     }
     run_git_checked(handle, &cmd, "Échec du commit Git").await
 }
@@ -458,7 +487,10 @@ pub async fn remote_git_stash(
         "pop" => "pop",
         _ => return Err("Action stash non supportée.".to_string()),
     };
-    let cmd = format!("git -C {} stash {sub} 2>&1", shell_quote(&repo));
+    let cmd = format!(
+        "git -c core.fsmonitor=false -C {} stash {sub} 2>&1",
+        shell_quote(&repo)
+    );
     run_git_checked(handle, &cmd, "Échec de git stash").await
 }
 
@@ -473,9 +505,9 @@ pub async fn remote_git_discard_file(
     let q_repo = shell_quote(&repo);
     let q_fp = shell_quote(&safe_fp);
     let cmd = if is_untracked {
-        format!("git -C {q_repo} clean -f -- {q_fp} 2>&1")
+        format!("git -c core.fsmonitor=false -C {q_repo} clean -f -- {q_fp} 2>&1")
     } else {
-        format!("git -C {q_repo} checkout -- {q_fp} 2>&1")
+        format!("git -c core.fsmonitor=false -C {q_repo} checkout -- {q_fp} 2>&1")
     };
     run_git_checked(handle, &cmd, "Impossible d'annuler les modifications").await
 }

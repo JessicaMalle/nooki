@@ -461,9 +461,15 @@ impl SshManager {
         .await
     }
 
-    pub async fn write_file(&self, host_id: &str, path: &str, content: &str) -> Result<(), String> {
+    pub async fn write_file(
+        &self,
+        host_id: &str,
+        path: &str,
+        content: &str,
+        expected_modified_at: Option<i64>,
+    ) -> Result<Option<i64>, String> {
         let sftp = self.get_sftp(host_id).await?;
-        sftp::write_file_atomic(&sftp, path, content.as_bytes()).await
+        sftp::write_file_atomic(&sftp, path, content.as_bytes(), expected_modified_at).await
     }
 
     pub async fn mkdir(&self, host_id: &str, path: &str) -> Result<(), String> {
@@ -544,13 +550,14 @@ impl SshManager {
         )
         .await?;
         let mut queued = Vec::with_capacity(entries.len());
-        for (rp, lp, size) in entries {
+        for (rp, lp, size, mode) in entries {
             queued.push(self.transfers.enqueue_download(
                 host_id.to_string(),
                 Arc::clone(&sftp),
                 rp,
                 lp,
                 size,
+                mode,
                 false,
             ));
         }
@@ -577,6 +584,7 @@ impl SshManager {
                 prev.remote_path,
                 prev.local_path,
                 prev.bytes_total,
+                prev.file_mode,
                 true,
             )),
         }

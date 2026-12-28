@@ -885,8 +885,20 @@ export const api = {
     invoke<RemoteFileStat>('ssh_stat', { hostId, path }),
   sshReadPreview: (hostId: string, path: string, maxBytes?: number) =>
     invoke<RemoteFilePreview>('ssh_read_preview', { hostId, path, maxBytes }),
-  sshWriteFile: (hostId: string, path: string, content: string) =>
-    invoke<void>('ssh_write_file', { hostId, path, content }),
+  /** Atomically writes a remote text file. Fails if the remote mtime differs from
+   *  `expectedModifiedAt` (edit conflict). Returns the new mtime. */
+  sshWriteFile: (
+    hostId: string,
+    path: string,
+    content: string,
+    expectedModifiedAt?: number | null,
+  ) =>
+    invoke<number | null>('ssh_write_file', {
+      hostId,
+      path,
+      content,
+      expectedModifiedAt: expectedModifiedAt ?? null,
+    }),
   sshMkdir: (hostId: string, path: string) =>
     invoke<void>('ssh_mkdir', { hostId, path }),
   sshCreateFile: (hostId: string, path: string) =>

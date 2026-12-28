@@ -152,4 +152,57 @@ describe('SshFinder UI components', () => {
     fireEvent.click(screen.getByText('Faire confiance et connecter'));
     expect(onResolve).toHaveBeenCalledWith('chg-2', true);
   });
+
+  it('hard-blocks a revoked host key', () => {
+    const onResolve = vi.fn();
+    render(
+      <SshHostKeyModal
+        challenge={{
+          challenge_id: 'chg-3',
+          host_id: 'h-3',
+          host: 'old.example.com',
+          port: 22,
+          algorithm: 'ssh-ed25519',
+          fingerprint_sha256: 'SHA256:revoked',
+          mismatch: true,
+          previous_fingerprint: null,
+          revoked: true,
+        }}
+        onResolve={onResolve}
+      />
+    );
+
+    expect(screen.getByText(/Clé serveur révoquée/)).toBeTruthy();
+    expect(screen.getByText('@revoked')).toBeTruthy();
+    expect(screen.queryByText('Faire confiance et connecter')).toBeNull();
+    fireEvent.click(screen.getByText('Fermer (connexion bloquée)'));
+    expect(onResolve).toHaveBeenCalledWith('chg-3', false);
+  });
+
+  it('warns loudly when the host is already known with another key type (downgrade)', () => {
+    const onResolve = vi.fn();
+    render(
+      <SshHostKeyModal
+        challenge={{
+          challenge_id: 'chg-4',
+          host_id: 'h-4',
+          host: 'git.example.com',
+          port: 22,
+          algorithm: 'ecdsa-sha2-nistp256',
+          fingerprint_sha256: 'SHA256:attacker',
+          mismatch: false,
+          previous_fingerprint: null,
+          other_algorithms_known: ['ssh-ed25519'],
+          known_fingerprints: ['SHA256:legit'],
+        }}
+        onResolve={onResolve}
+      />
+    );
+
+    expect(screen.getByRole('alert').textContent).toContain('ssh-ed25519');
+    expect(screen.getByText('SHA256:legit')).toBeTruthy();
+    expect(screen.queryByText('Faire confiance et connecter')).toBeNull();
+    fireEvent.click(screen.getByText('Refuser'));
+    expect(onResolve).toHaveBeenCalledWith('chg-4', false);
+  });
 });
