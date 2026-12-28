@@ -2,6 +2,19 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.7.0] - 2026-12-28
+
+### Added
+- **Jira-Style Kanban Ticket Board (`nooki-tickets` + `TicketsWorkspace`)**:
+  - Dedicated **Tickets** tab (`⌘3`) inside every Project workspace with a customizable horizontal Kanban board, Backlog/Sprint list view, WIP limits with visual overrun warnings, inline quick-add, real-time filtering (type, priority, label, sprint, ready-only, search), and native pointer drag-and-drop across and within columns.
+  - Full Jira-like **Ticket Detail Drawer** with inline title editing, Markdown description preview (`marked` + `DOMPurify`), interactive acceptance criteria, linked source files, 1-click Git branch creation, Epic/child links, `blocked_by` dependency tracking, human & agent activity timeline with structured implementation reports, and active agent lock release.
+  - **Hybrid Local-First Storage**: stores tickets as clean Git-friendly Markdown + YAML frontmatter files in `<repo>/.nooki/` (`board.json` + `tickets/<KEY>-001.md`) by default, with a per-project toggle to migrate atomically to private out-of-Git storage (`~/.config/nooki/boards/<space_id>/`) plus an optional 1-click `.gitignore` helper.
+  - **Live Integration**: real-time filesystem watcher (`MultiSpaceWatcher` emitting `nooki:tickets-updated`), universal `⌘K` SQLite FTS5 indexing (jumping straight to the matching ticket drawer), 1-click **Promote to Kanban ticket** from project Markdown tasks, and a modular `modules.tickets` toggle in Settings.
+- **8 MCP Ticket Tools, CLI & `nooki-tickets` Multi-Agent Skill**:
+  - Added 8 MCP tools in `nooki mcp` (17 total): `get_ticket_board`, `get_ticket` (with focused AST RepoMap & Git branch context), `create_ticket`, `update_ticket` (`toggle_criterion_index`), `move_ticket`, `claim_ticket` (lock & blocker enforcement), `add_ticket_comment`, and `complete_ticket` (implementation report, lock release, `in_review` default, and DocNook drift detection).
+  - Added `nooki tickets` CLI subcommands (`list`, `show`, `create`, `claim`, `move`, `complete`, `install-skill`).
+  - Added the **Agents & Skill MCP** modal for 1-click installation of the `nooki-tickets` skill across `.agents/skills/` (Antigravity / Codex / universal), `.claude/skills/` (Claude Code), and `.cursor/rules/` (Cursor), plus per-ticket **Copy agent prompt** actions and updated Antigravity Nooki plugin (`nooki-mcp-wrapper.mjs` + `skills/nooki-tickets`).
+
 ## [0.6.0] - 2026-12-28
 
 ### Added
