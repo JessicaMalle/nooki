@@ -21,7 +21,6 @@ interface CreateTicketModalProps {
   config: BoardConfig;
   allTickets: Ticket[];
   locale: Locale;
-  defaultStatus?: string;
   onClose: () => void;
   onCreate: (input: CreateTicketInput) => Promise<void>;
 }
@@ -31,14 +30,12 @@ export function CreateTicketModal({
   config,
   allTickets,
   locale,
-  defaultStatus,
   onClose,
   onCreate,
 }: CreateTicketModalProps) {
   const [title, setTitle] = useState('');
   const [ticketType, setTicketType] = useState<TicketType>('task');
   const [priority, setPriority] = useState<TicketPriority>('medium');
-  const [status, setStatus] = useState<string>(defaultStatus ?? 'todo');
   const [description, setDescription] = useState('');
   const [criteriaText, setCriteriaText] = useState('');
   const [labels, setLabels] = useState<string[]>([]);
@@ -82,7 +79,6 @@ export function CreateTicketModal({
         title: trimmed,
         ticketType,
         priority,
-        status: config.columns.some((c) => c.id === status) ? status : config.columns[0]?.id,
         description: description.trim() || undefined,
         acceptanceCriteria: acceptanceCriteria.length > 0 ? acceptanceCriteria : undefined,
         labels: labels.length > 0 ? labels : undefined,
@@ -128,6 +124,12 @@ export function CreateTicketModal({
           <h2 className="text-sm font-semibold flex items-center gap-2">
             <Plus className="w-4 h-4 text-[var(--accent)]" />
             Nouveau ticket ({config.projectKey})
+            <span
+              className="px-2 py-0.5 rounded-full text-[10.5px] font-medium"
+              style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-muted)' }}
+            >
+              → Backlog
+            </span>
           </h2>
           <button
             type="button"
@@ -154,7 +156,7 @@ export function CreateTicketModal({
             />
           </label>
 
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             <label className="flex flex-col gap-1">
               <span className="font-semibold text-[var(--text-secondary)]">Type</span>
               <select
@@ -182,22 +184,6 @@ export function CreateTicketModal({
                 {TICKET_PRIORITIES.map((p) => (
                   <option key={p} value={p}>
                     {locale === 'fr' ? TICKET_PRIORITY_META[p].label : TICKET_PRIORITY_META[p].labelEn}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="flex flex-col gap-1">
-              <span className="font-semibold text-[var(--text-secondary)]">Colonne</span>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="px-2.5 py-2 rounded-xl border bg-[var(--bg-canvas)] cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                {config.columns.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
                   </option>
                 ))}
               </select>

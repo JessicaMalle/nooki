@@ -10,7 +10,6 @@ interface KanbanBoardProps {
   selectedTicketId: string | null;
   onSelectTicket: (ticketId: string) => void;
   onCopyPrompt: (ticket: Ticket) => void;
-  onQuickCreate: (columnId: string, title: string) => Promise<void>;
   onDropToColumn: (draggedTicketId: string, targetColumnId: string) => void;
   onDropOnCard: (
     draggedTicketId: string,
@@ -28,7 +27,6 @@ export function KanbanBoard({
   selectedTicketId,
   onSelectTicket,
   onCopyPrompt,
-  onQuickCreate,
   onDropToColumn,
   onDropOnCard,
 }: KanbanBoardProps) {
@@ -73,7 +71,6 @@ export function KanbanBoard({
             selectedTicketId={selectedTicketId}
             onSelectTicket={onSelectTicket}
             onCopyPrompt={onCopyPrompt}
-            onQuickCreate={onQuickCreate}
             onDropToColumn={onDropToColumn}
             onDropOnCard={onDropOnCard}
           />

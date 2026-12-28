@@ -519,13 +519,8 @@ pub fn create_ticket(
     }
     cfg.next_number = number + 1;
 
-    let status = input
-        .status
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && cfg.column_by_id(s).is_some())
-        .map(String::from)
-        .unwrap_or_else(|| cfg.default_status_for_new_ticket());
+    // New tickets always start in the Backlog column (ignoring any requested status).
+    let status = cfg.default_status_for_new_ticket();
 
     let max_order = existing
         .iter()
@@ -1244,11 +1239,13 @@ mod tests {
                 title: "Base schema".to_string(),
                 ticket_type: Some(TicketType::Task),
                 priority: Some(TicketPriority::High),
+                status: Some("in_progress".to_string()),
                 ..Default::default()
             },
         )
         .unwrap();
         assert_eq!(blocker.id, "MYAPP-001");
+        assert_eq!(blocker.status, "backlog");
 
         let child = create_ticket(
             &board,

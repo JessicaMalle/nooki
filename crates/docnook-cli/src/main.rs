@@ -203,7 +203,7 @@ enum TicketCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Create a new ticket on the project board
+    /// Create a new ticket in the project's Backlog column
     Create {
         #[arg(long)]
         title: String,
@@ -211,8 +211,6 @@ enum TicketCommands {
         ticket_type: String,
         #[arg(long, default_value = "medium")]
         priority: String,
-        #[arg(long)]
-        status: Option<String>,
         #[arg(long)]
         description: Option<String>,
         /// Acceptance criterion (can be passed multiple times)
@@ -1249,7 +1247,6 @@ async fn main() -> ExitCode {
                     title,
                     ticket_type,
                     priority,
-                    status,
                     description,
                     criteria,
                     json,
@@ -1275,7 +1272,7 @@ async fn main() -> ExitCode {
                         title,
                         ticket_type: parsed_type,
                         priority: parsed_priority,
-                        status,
+                        status: None,
                         description,
                         acceptance_criteria: acc,
                         ..Default::default()

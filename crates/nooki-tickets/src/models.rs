@@ -180,16 +180,16 @@ impl BoardConfig {
     }
 
     pub fn default_status_for_new_ticket(&self) -> String {
-        if self.column_by_id("todo").is_some() {
-            "todo".to_string()
-        } else if self.column_by_id("backlog").is_some() {
+        if self.column_by_id("backlog").is_some() {
             "backlog".to_string()
+        } else if let Some(todo) = self.first_todo_column_id() {
+            todo.to_string()
         } else {
             self.columns
                 .iter()
                 .min_by_key(|c| c.order)
                 .map(|c| c.id.clone())
-                .unwrap_or_else(|| "todo".to_string())
+                .unwrap_or_else(|| "backlog".to_string())
         }
     }
 }

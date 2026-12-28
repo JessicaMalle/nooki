@@ -176,7 +176,7 @@ pub fn mcp_tool_definitions() -> Value {
         },
         {
             "name": "create_ticket",
-            "description": "Creates a new Kanban ticket in the project's board with sequential key allocation (e.g. KEY-001).",
+            "description": "Creates a new Kanban ticket in the project's Backlog column with sequential key allocation (e.g. KEY-001). New tickets always start in `backlog`.",
             "inputSchema": {
                 "type": "object",
                 "required": ["title"],
@@ -184,7 +184,6 @@ pub fn mcp_tool_definitions() -> Value {
                     "title": { "type": "string" },
                     "ticket_type": { "type": "string", "enum": ["epic", "story", "task", "bug", "chore"] },
                     "priority": { "type": "string", "enum": ["urgent", "high", "medium", "low"] },
-                    "status": { "type": "string" },
                     "description": { "type": "string" },
                     "acceptance_criteria": {
                         "type": "array",
@@ -782,7 +781,7 @@ fn call_create_ticket(repo_root: &Path, args: &Value) -> Value {
         priority: args
             .get("priority")
             .and_then(|v| serde_json::from_value(v.clone()).ok()),
-        status: args["status"].as_str().map(String::from),
+        status: None,
         description: args["description"].as_str().map(String::from),
         acceptance_criteria: criteria,
         labels: args.get("labels").and_then(parse_json_vec_strings),

@@ -239,21 +239,36 @@ describe('TicketsWorkspace', () => {
     });
   });
 
-  it('creates a ticket inline from a column quick-add box', async () => {
+  it('always creates new tickets in Backlog without column selection', async () => {
     renderWorkspace();
     await screen.findByText('À faire');
 
-    const addButtons = screen.getAllByRole('button', { name: /Ajouter un ticket/i });
-    fireEvent.click(addButtons[0]);
+    // No per-column quick-add button
+    expect(screen.queryByRole('button', { name: /Ajouter un ticket/i })).not.toBeInTheDocument();
 
-    const input = screen.getByPlaceholderText('Titre du ticket…');
-    fireEvent.change(input, { target: { value: 'Nouveau quick ticket' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: /Nouveau ticket/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Créer un nouveau ticket/i });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.queryByLabelText('Colonne')).not.toBeInTheDocument();
+    expect(screen.getByText('→ Backlog')).toBeInTheDocument();
+
+    const titleInput = screen.getByPlaceholderText(/Ajouter le filtrage par sprint/i);
+    fireEvent.change(titleInput, { target: { value: 'Nouveau ticket backlog' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Créer le ticket' }));
 
     await waitFor(() => {
       expect(mockApi.ticketsCreate).toHaveBeenCalledWith('space-1', {
-        title: 'Nouveau quick ticket',
-        status: 'todo',
+        title: 'Nouveau ticket backlog',
+        ticketType: 'task',
+        priority: 'medium',
+        description: undefined,
+        acceptanceCriteria: undefined,
+        labels: undefined,
+        sprintId: undefined,
+        epicId: undefined,
+        storyPoints: undefined,
+        dueDate: undefined,
+        linkedFiles: undefined,
       });
     });
   });

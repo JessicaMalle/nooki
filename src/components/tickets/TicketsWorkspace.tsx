@@ -171,15 +171,11 @@ export function TicketsWorkspace({
   const handleCreate = async (input: CreateTicketInput) => {
     try {
       const created = await api.ticketsCreate(space.id, input);
-      onToast(`Ticket ${created.id} créé`);
+      onToast(`Ticket ${created.id} créé dans le Backlog`);
       await loadBoard();
     } catch (e) {
       onToast(String(e));
     }
-  };
-
-  const handleQuickCreate = async (columnId: string, title: string) => {
-    await handleCreate({ title, status: columnId });
   };
 
   const handleUpdate = async (ticketId: string, patch: UpdateTicketInput) => {
@@ -516,7 +512,6 @@ export function TicketsWorkspace({
           selectedTicketId={selectedId}
           onSelectTicket={(id) => void loadDetail(id)}
           onCopyPrompt={(t) => void handleCopyPrompt(t)}
-          onQuickCreate={handleQuickCreate}
           onDropToColumn={handleDropToColumn}
           onDropOnCard={handleDropOnCard}
         />

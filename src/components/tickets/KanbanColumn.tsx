@@ -1,5 +1,3 @@
-import { useState } from 'react';
-import { Plus } from 'lucide-react';
 import { useDropTarget } from '@/context/DragDropContext';
 import type { BoardColumn, BoardConfig, Ticket } from '@/types';
 import { TicketCard } from './TicketCard';
@@ -13,7 +11,6 @@ interface KanbanColumnProps {
   selectedTicketId: string | null;
   onSelectTicket: (ticketId: string) => void;
   onCopyPrompt: (ticket: Ticket) => void;
-  onQuickCreate: (columnId: string, title: string) => Promise<void>;
   onDropToColumn: (draggedTicketId: string, targetColumnId: string) => void;
   onDropOnCard: (
     draggedTicketId: string,
@@ -32,14 +29,9 @@ export function KanbanColumn({
   selectedTicketId,
   onSelectTicket,
   onCopyPrompt,
-  onQuickCreate,
   onDropToColumn,
   onDropOnCard,
 }: KanbanColumnProps) {
-  const [adding, setAdding] = useState(false);
-  const [draftTitle, setDraftTitle] = useState('');
-  const [saving, setSaving] = useState(false);
-
   const overWip = column.wipLimit != null && tickets.length > column.wipLimit;
 
   const { ref, isOver } = useDropTarget({
@@ -53,19 +45,6 @@ export function KanbanColumn({
       onDropToColumn(p.ticketId, column.id);
     },
   });
-
-  const submitQuickAdd = async () => {
-    const trimmed = draftTitle.trim();
-    if (!trimmed || saving) return;
-    setSaving(true);
-    try {
-      await onQuickCreate(column.id, trimmed);
-      setDraftTitle('');
-      setAdding(false);
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <section
@@ -135,64 +114,6 @@ export function KanbanColumn({
             }
           />
         ))}
-      </div>
-
-      {/* Inline quick-add */}
-      <div className="px-2.5 pb-2.5 shrink-0">
-        {adding ? (
-          <div
-            className="rounded-xl border p-2 flex flex-col gap-2"
-            style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
-          >
-            <input
-              type="text"
-              autoFocus
-              value={draftTitle}
-              onChange={(e) => setDraftTitle(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void submitQuickAdd();
-                } else if (e.key === 'Escape') {
-                  setAdding(false);
-                  setDraftTitle('');
-                }
-              }}
-              placeholder="Titre du ticket…"
-              className="w-full text-xs bg-transparent outline-none text-[var(--text-primary)]"
-            />
-            <div className="flex items-center justify-end gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setAdding(false);
-                  setDraftTitle('');
-                }}
-                className="px-2 py-1 rounded-lg text-[11px] text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] cursor-pointer"
-              >
-                Annuler
-              </button>
-              <button
-                type="button"
-                disabled={!draftTitle.trim() || saving}
-                onClick={() => void submitQuickAdd()}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-white disabled:opacity-40 cursor-pointer"
-                style={{ backgroundColor: 'var(--accent-strong)' }}
-              >
-                Ajouter
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setAdding(true)}
-            className="w-full flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Ajouter un ticket</span>
-          </button>
-        )}
       </div>
     </section>
   );
