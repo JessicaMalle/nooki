@@ -2,6 +2,13 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.7.1] - 2026-12-28
+
+### Changed
+- **Enforced Backlog for New Tickets**:
+  - Newly created tickets now **always** start in the **Backlog** column with no column selection option anywhere (UI, Rust store, MCP `create_ticket`, and CLI `nooki tickets create`).
+  - Removed per-column inline quick-add buttons from Kanban columns and replaced the `Column` selector in the New Ticket modal with an informative `→ Backlog` indicator.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added
