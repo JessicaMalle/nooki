@@ -14,12 +14,22 @@ import {
   RefreshCw,
   RotateCw,
   ScrollText,
+  ShieldAlert,
   Square,
+  Terminal,
+  Waypoints,
 } from 'lucide-react';
+import {
+  SshDiskUsageView,
+  SshSecurityAuditView,
+  SshSnippetsView,
+  SshTunnelsView,
+} from '@/components/ssh/SshDevOpsViews';
 import { formatBytes } from '@/components/ssh/sshFormat';
 import { api } from '@/lib/tauri';
 import type {
   DockerContainerInfo,
+  NookiConfig,
   RemoteSystemMetrics,
   SshLogChunkEvent,
   SshLogClosedEvent,
@@ -27,7 +37,15 @@ import type {
   SystemdUnitInfo,
 } from '@/types';
 
-export type AdminSubTab = 'metrics' | 'systemd' | 'docker' | 'logs';
+export type AdminSubTab =
+  | 'metrics'
+  | 'systemd'
+  | 'docker'
+  | 'logs'
+  | 'tunnels'
+  | 'snippets'
+  | 'disk'
+  | 'audit';
 
 export interface LogStreamTarget {
   sourceKind: SshLogSourceKind;
@@ -37,9 +55,12 @@ export interface LogStreamTarget {
 
 interface SshAdminPanelProps {
   hostId: string;
+  config?: NookiConfig;
+  currentPath?: string;
   initialSubTab?: AdminSubTab;
   initialLogTarget?: LogStreamTarget | null;
   onConsumeInitialLogTarget?: () => void;
+  onConfigChanged?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -57,9 +78,12 @@ function formatUptime(secs: number | null): string {
 
 export function SshAdminPanel({
   hostId,
+  config,
+  currentPath = '/',
   initialSubTab = 'metrics',
   initialLogTarget = null,
   onConsumeInitialLogTarget,
+  onConfigChanged,
   onToast,
 }: SshAdminPanelProps) {
   const [tab, setTab] = useState<AdminSubTab>(initialSubTab);
@@ -323,11 +347,11 @@ export function SshAdminPanel({
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
       {/* Sub-navigation bar */}
       <div
-        className="h-11 px-4 border-b flex items-center justify-between gap-3 shrink-0 text-xs"
+        className="h-11 px-4 border-b flex items-center justify-between gap-3 shrink-0 text-xs overflow-hidden"
         style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
       >
         <div
-          className="inline-flex p-0.5 rounded-xl border"
+          className="inline-flex p-0.5 rounded-xl border overflow-x-auto max-w-full scroller"
           style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
           {(
@@ -336,13 +360,17 @@ export function SshAdminPanel({
               ['systemd', 'systemd', Cog],
               ['docker', 'Docker', Box],
               ['logs', 'Logs live', ScrollText],
+              ['tunnels', 'Tunnels', Waypoints],
+              ['snippets', 'Snippets', Terminal],
+              ['disk', 'Disque', HardDrive],
+              ['audit', 'Audit', ShieldAlert],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium cursor-pointer transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 tab === id
                   ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -913,6 +941,36 @@ export function SshAdminPanel({
                 : 'Choisis une source (fichier, service systemd ou conteneur Docker) puis clique sur « Suivre ». ')}
           </pre>
         </div>
+      )}
+
+      {tab === 'tunnels' && config && (
+        <SshTunnelsView
+          hostId={hostId}
+          config={config}
+          onConfigChanged={() => onConfigChanged?.()}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'snippets' && config && (
+        <SshSnippetsView
+          hostId={hostId}
+          config={config}
+          onConfigChanged={() => onConfigChanged?.()}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'disk' && (
+        <SshDiskUsageView
+          hostId={hostId}
+          initialPath={currentPath}
+          onToast={onToast}
+        />
+      )}
+
+      {tab === 'audit' && (
+        <SshSecurityAuditView hostId={hostId} onToast={onToast} />
       )}
     </div>
   );

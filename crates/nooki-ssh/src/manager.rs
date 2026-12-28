@@ -9,16 +9,17 @@ use tokio::sync::{oneshot, Mutex as AsyncMutex};
 use crate::exec::{self, LogChunkCallback, LogClosedCallback, SshLogStreamManager};
 use crate::host_config::validate_host_profile;
 use crate::models::{
-    DockerContainerInfo, RemoteDirEntry, RemoteFilePreview, RemoteFileStat, RemoteSearchHit,
-    RemoteSearchMode, RemoteSystemMetrics, SshAuthPrompt, SshConnectionInfo, SshConnectionState,
-    SshHostKeyChallenge, SshLogSourceKind, SshPtyAttachPayload, SshPtySessionInfo, SystemdUnitInfo,
-    TransferItem,
+    DiskUsageReport, DockerContainerInfo, RemoteDirEntry, RemoteFilePreview, RemoteFileStat,
+    RemoteSearchHit, RemoteSearchMode, RemoteSecurityAudit, RemoteSystemMetrics, SshAuthPrompt,
+    SshConnectionInfo, SshConnectionState, SshHostKeyChallenge, SshLogSourceKind,
+    SshPtyAttachPayload, SshPtySessionInfo, SshSnippetResult, SystemdUnitInfo, TransferItem,
 };
 use crate::pty::{PtyChangedCallback, PtyOutputCallback, SshPtyManager};
 use crate::secrets::{default_secret_store, host_passphrase_key, host_password_key, SecretStore};
 use crate::session::{connect_and_authenticate, NookiSshHandler};
 use crate::sftp;
 use crate::transfers::TransferQueue;
+use crate::tunnels::{SshActiveTunnel, SshTunnelManager};
 
 #[derive(Clone, Default)]
 pub struct SshCallbacks {
@@ -48,6 +49,7 @@ pub struct SshManager {
     transfers: TransferQueue,
     pty: SshPtyManager,
     logs: SshLogStreamManager,
+    tunnels: SshTunnelManager,
 }
 
 impl Default for SshManager {
@@ -68,6 +70,7 @@ impl SshManager {
             transfers: TransferQueue::default(),
             pty: SshPtyManager::default(),
             logs: SshLogStreamManager::default(),
+            tunnels: SshTunnelManager::default(),
         }
     }
 
@@ -319,6 +322,7 @@ impl SshManager {
     }
 
     pub async fn disconnect(&self, host_id: &str) {
+        self.tunnels.stop_host(host_id);
         self.logs.stop_host_streams(host_id);
         self.pty.close_host_sessions(host_id);
         let removed = self.sessions.lock().await.remove(host_id);
@@ -341,6 +345,7 @@ impl SshManager {
     }
 
     pub fn disconnect_all_blocking_safe(&self) {
+        self.tunnels.stop_all();
         self.logs.stop_all();
         self.pty.close_all();
         // Cancel any pending prompts
@@ -705,5 +710,52 @@ impl SshManager {
 
     pub fn stop_log_stream(&self, stream_id: &str) -> bool {
         self.logs.stop_stream(stream_id)
+    }
+
+    // ── Phase 5: Tunnels, Disk Usage, Security Audit & Snippets ──────
+
+    pub fn list_active_tunnels(&self, host_id: Option<&str>) -> Vec<SshActiveTunnel> {
+        self.tunnels.list(host_id)
+    }
+
+    pub async fn start_tunnel(
+        &self,
+        host_id: &str,
+        name: &str,
+        local_port: u16,
+        remote_host: &str,
+        remote_port: u16,
+    ) -> Result<SshActiveTunnel, String> {
+        let handle = self.get_handle(host_id).await?;
+        self.tunnels
+            .start_local_forward(host_id, name, handle, local_port, remote_host, remote_port)
+            .await
+    }
+
+    pub fn stop_tunnel(&self, tunnel_id: &str) -> bool {
+        self.tunnels.stop(tunnel_id)
+    }
+
+    pub async fn analyze_disk_usage(
+        &self,
+        host_id: &str,
+        base_path: &str,
+    ) -> Result<DiskUsageReport, String> {
+        let handle = self.get_handle(host_id).await?;
+        exec::analyze_disk_usage(&handle, base_path).await
+    }
+
+    pub async fn fetch_security_audit(&self, host_id: &str) -> Result<RemoteSecurityAudit, String> {
+        let handle = self.get_handle(host_id).await?;
+        exec::fetch_security_audit(&handle).await
+    }
+
+    pub async fn run_snippet(
+        &self,
+        host_id: &str,
+        command: &str,
+    ) -> Result<SshSnippetResult, String> {
+        let handle = self.get_handle(host_id).await?;
+        exec::run_snippet(&handle, command).await
     }
 }

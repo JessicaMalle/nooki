@@ -10,8 +10,9 @@ use uuid::Uuid;
 
 use crate::host_config::{shell_quote, validate_remote_path};
 use crate::models::{
-    DockerContainerInfo, RemoteDiskMetric, RemoteSearchHit, RemoteSearchMode, RemoteSystemMetrics,
-    SshLogChunkEvent, SshLogClosedEvent, SshLogSourceKind, SystemdUnitInfo,
+    DiskUsageEntry, DiskUsageReport, DockerContainerInfo, ListeningPortInfo, RemoteDiskMetric,
+    RemoteSearchHit, RemoteSearchMode, RemoteSecurityAudit, RemoteSystemMetrics, SshLogChunkEvent,
+    SshLogClosedEvent, SshLogSourceKind, SshSnippetResult, SystemdUnitInfo,
 };
 use crate::session::NookiSshHandler;
 
@@ -678,6 +679,190 @@ impl SshLogStreamManager {
     }
 }
 
+// ── Phase 5: Disk Usage Analyzer, Security Audit & Snippets ──────────
+
+pub fn parse_disk_usage_output(raw: &str, base_path: &str) -> DiskUsageReport {
+    let norm_base = base_path.trim_end_matches('/');
+    let compare_base = if norm_base.is_empty() { "/" } else { norm_base };
+    let mut parsed: Vec<(String, u64)> = Vec::new();
+    let mut root_total: Option<u64> = None;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Some((kb_str, path_str)) = trimmed.split_once('\t') else {
+            continue;
+        };
+        let Ok(kb) = kb_str.trim().parse::<u64>() else {
+            continue;
+        };
+        let bytes = kb * 1024;
+        let path_clean = path_str.trim().trim_end_matches('/');
+        let path_key = if path_clean.is_empty() {
+            "/"
+        } else {
+            path_clean
+        };
+        if path_key == compare_base {
+            root_total = Some(bytes);
+        } else {
+            parsed.push((path_key.to_string(), bytes));
+        }
+    }
+
+    parsed.sort_by_key(|a| std::cmp::Reverse(a.1));
+    parsed.truncate(40);
+    let sum_children: u64 = parsed.iter().map(|(_, b)| *b).sum();
+    let total_bytes = root_total.unwrap_or(sum_children).max(sum_children).max(1);
+
+    let entries = parsed
+        .into_iter()
+        .map(|(path, size_bytes)| {
+            let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+            let percent = ((size_bytes as f64 / total_bytes as f64) * 100.0).min(100.0);
+            DiskUsageEntry {
+                path,
+                name,
+                size_bytes,
+                percent,
+            }
+        })
+        .collect();
+
+    DiskUsageReport {
+        base_path: compare_base.to_string(),
+        total_bytes: if sum_children == 0 && root_total.is_none() {
+            0
+        } else {
+            total_bytes
+        },
+        entries,
+    }
+}
+
+pub async fn analyze_disk_usage(
+    handle: &Arc<AsyncMutex<Handle<NookiSshHandler>>>,
+    raw_base_path: &str,
+) -> Result<DiskUsageReport, String> {
+    let base_path = validate_remote_path(raw_base_path)?;
+    let q_base = shell_quote(&base_path);
+    let cmd =
+        format!("du -x -k --max-depth=1 {q_base} 2>/dev/null || du -k -d 1 {q_base} 2>/dev/null");
+    let (_code, raw) = run_exec_capture(handle, &cmd).await?;
+    Ok(parse_disk_usage_output(&raw, &base_path))
+}
+
+pub const SECURITY_AUDIT_COMMAND: &str = r#"
+echo "===PORTS==="
+if command -v ss >/dev/null 2>&1; then
+  ss -tulpnH 2>/dev/null || ss -tulpn 2>/dev/null || true
+elif command -v netstat >/dev/null 2>&1; then
+  netstat -tuln 2>/dev/null || true
+fi
+echo "===SSHFAIL==="
+if command -v journalctl >/dev/null 2>&1; then
+  journalctl -u ssh -u sshd -n 120 --no-pager 2>/dev/null | grep -iE 'failed|invalid user' | tail -n 12 || true
+elif [ -r /var/log/auth.log ]; then
+  grep -iE 'failed|invalid user' /var/log/auth.log 2>/dev/null | tail -n 12 || true
+fi
+echo "===UPDATES==="
+if command -v apt >/dev/null 2>&1; then
+  echo "pkg=apt"
+  apt list --upgradable 2>/dev/null | tail -n +2 | wc -l | tr -d ' '
+elif command -v dnf >/dev/null 2>&1; then
+  echo "pkg=dnf"
+  dnf check-update -q 2>/dev/null | grep -cE '^[[:alnum:]]' || true
+elif command -v apk >/dev/null 2>&1; then
+  echo "pkg=apk"
+  apk version -l '<' 2>/dev/null | wc -l | tr -d ' '
+fi
+"#;
+
+pub fn parse_security_audit_output(raw: &str) -> RemoteSecurityAudit {
+    let mut section = "";
+    let mut listening_ports = Vec::new();
+    let mut recent_ssh_failures = Vec::new();
+    let mut package_manager = None;
+    let mut pending_updates_count = None;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(tag) = trimmed
+            .strip_prefix("===")
+            .and_then(|s| s.strip_suffix("==="))
+        {
+            section = tag;
+            continue;
+        }
+        if trimmed.is_empty() {
+            continue;
+        }
+        match section {
+            "PORTS" => {
+                if trimmed.starts_with("Netid") || trimmed.starts_with("Proto") {
+                    continue;
+                }
+                let parts: Vec<&str> = trimmed.split_whitespace().collect();
+                if parts.len() >= 5 {
+                    let proto = parts[0].to_string();
+                    let local_addr = parts[4].to_string();
+                    let process = parts.get(6).map(|s| (*s).to_string()).unwrap_or_default();
+                    listening_ports.push(ListeningPortInfo {
+                        proto,
+                        local_addr,
+                        process,
+                    });
+                }
+            }
+            "SSHFAIL" => {
+                recent_ssh_failures.push(trimmed.chars().take(220).collect());
+            }
+            "UPDATES" => {
+                if let Some(pm) = trimmed.strip_prefix("pkg=") {
+                    package_manager = Some(pm.to_string());
+                } else if let Ok(count) = trimmed.parse::<u32>() {
+                    pending_updates_count = Some(count);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    RemoteSecurityAudit {
+        listening_ports,
+        recent_ssh_failures,
+        pending_updates_count,
+        package_manager,
+        collected_at: chrono::Utc::now().timestamp(),
+    }
+}
+
+pub async fn fetch_security_audit(
+    handle: &Arc<AsyncMutex<Handle<NookiSshHandler>>>,
+) -> Result<RemoteSecurityAudit, String> {
+    let (_code, raw) = run_exec_capture(handle, SECURITY_AUDIT_COMMAND).await?;
+    Ok(parse_security_audit_output(&raw))
+}
+
+pub async fn run_snippet(
+    handle: &Arc<AsyncMutex<Handle<NookiSshHandler>>>,
+    command: &str,
+) -> Result<SshSnippetResult, String> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return Err("La commande du snippet est vide.".to_string());
+    }
+    let started = std::time::Instant::now();
+    let (exit_code, output) = run_exec_capture(handle, trimmed).await?;
+    Ok(SshSnippetResult {
+        exit_code,
+        output,
+        duration_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -768,5 +953,31 @@ rg=0
         );
         assert!(build_log_stream_command(SshLogSourceKind::Systemd, "bad;unit", 50).is_err());
         assert!(build_log_stream_command(SshLogSourceKind::Docker, "bad|name", 50).is_err());
+    }
+
+    #[test]
+    fn parses_disk_usage_and_security_audit_outputs() {
+        let du_sample = "100\t/var/log\n900\t/var/www\n1000\t/var\n";
+        let report = parse_disk_usage_output(du_sample, "/var");
+        assert_eq!(report.total_bytes, 1000 * 1024);
+        assert_eq!(report.entries.len(), 2);
+        assert_eq!(report.entries[0].name, "www");
+        assert!((report.entries[0].percent - 90.0).abs() < 0.01);
+
+        let audit_sample = r#"
+===PORTS===
+tcp LISTEN 0 511 0.0.0.0:443 0.0.0.0:* users:(("nginx",pid=123,fd=6))
+===SSHFAIL===
+Failed password for invalid user admin from 203.0.113.10 port 54321 ssh2
+===UPDATES===
+pkg=apt
+7
+"#;
+        let audit = parse_security_audit_output(audit_sample);
+        assert_eq!(audit.listening_ports.len(), 1);
+        assert_eq!(audit.listening_ports[0].local_addr, "0.0.0.0:443");
+        assert_eq!(audit.recent_ssh_failures.len(), 1);
+        assert_eq!(audit.package_manager.as_deref(), Some("apt"));
+        assert_eq!(audit.pending_updates_count, Some(7));
     }
 }

@@ -257,3 +257,43 @@ pub struct SshLogClosedEvent {
     pub host_id: String,
     pub reason: Option<String>,
 }
+
+// ── Phase 5: Disk Usage, Security Audit & Snippet Results ────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiskUsageEntry {
+    pub path: String,
+    pub name: String,
+    pub size_bytes: u64,
+    pub percent: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiskUsageReport {
+    pub base_path: String,
+    pub total_bytes: u64,
+    pub entries: Vec<DiskUsageEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListeningPortInfo {
+    pub proto: String,
+    pub local_addr: String,
+    pub process: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteSecurityAudit {
+    pub listening_ports: Vec<ListeningPortInfo>,
+    pub recent_ssh_failures: Vec<String>,
+    pub pending_updates_count: Option<u32>,
+    pub package_manager: Option<String>,
+    pub collected_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SshSnippetResult {
+    pub exit_code: i32,
+    pub output: String,
+    pub duration_ms: u64,
+}

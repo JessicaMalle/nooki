@@ -8,6 +8,7 @@ pub mod secrets;
 pub mod session;
 pub mod sftp;
 pub mod transfers;
+pub mod tunnels;
 
 pub use host_config::{
     discover_local_ssh_keys, parse_ssh_config, parse_ssh_config_default, shell_quote,
@@ -19,10 +20,12 @@ pub use known_hosts::{
 };
 pub use manager::{SshCallbacks, SshManager};
 pub use models::{
-    DockerContainerInfo, RemoteDirEntry, RemoteDiskMetric, RemoteEntryKind, RemoteFilePreview,
-    RemoteFileStat, RemoteSearchHit, RemoteSearchMode, RemoteSystemMetrics, SshAuthPrompt,
-    SshAuthPromptKind, SshConnectionInfo, SshConnectionState, SshHostKeyChallenge,
-    SshLogChunkEvent, SshLogClosedEvent, SshLogSourceKind, SshPtyAttachPayload, SshPtyOutputEvent,
-    SshPtySessionInfo, SystemdUnitInfo, TransferDirection, TransferItem, TransferState,
+    DiskUsageEntry, DiskUsageReport, DockerContainerInfo, ListeningPortInfo, RemoteDirEntry,
+    RemoteDiskMetric, RemoteEntryKind, RemoteFilePreview, RemoteFileStat, RemoteSearchHit,
+    RemoteSearchMode, RemoteSecurityAudit, RemoteSystemMetrics, SshAuthPrompt, SshAuthPromptKind,
+    SshConnectionInfo, SshConnectionState, SshHostKeyChallenge, SshLogChunkEvent,
+    SshLogClosedEvent, SshLogSourceKind, SshPtyAttachPayload, SshPtyOutputEvent, SshPtySessionInfo,
+    SshSnippetResult, SystemdUnitInfo, TransferDirection, TransferItem, TransferState,
 };
 pub use secrets::{default_secret_store, InMemorySecretStore, SecretStore};
+pub use tunnels::{validate_tunnel_spec, SshActiveTunnel, SshTunnelManager};

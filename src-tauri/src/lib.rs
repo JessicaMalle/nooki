@@ -373,6 +373,16 @@ pub fn run() {
             commands::ssh::ssh_control_docker_container,
             commands::ssh::ssh_start_log_stream,
             commands::ssh::ssh_stop_log_stream,
+            commands::ssh::ssh_list_active_tunnels,
+            commands::ssh::ssh_start_tunnel,
+            commands::ssh::ssh_stop_tunnel,
+            commands::ssh::ssh_save_tunnel_preset,
+            commands::ssh::ssh_delete_tunnel_preset,
+            commands::ssh::ssh_save_snippet,
+            commands::ssh::ssh_delete_snippet,
+            commands::ssh::ssh_run_snippet,
+            commands::ssh::ssh_analyze_disk_usage,
+            commands::ssh::ssh_fetch_security_audit,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nooki application");

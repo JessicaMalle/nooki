@@ -75,6 +75,7 @@ import type {
   VaultGitStatusInfo,
   VaultSyncResult,
   DiscoveredSshHost,
+  DiskUsageReport,
   DockerContainerInfo,
   LocalListDirResponse,
   LocalSshKeyInfo,
@@ -82,7 +83,9 @@ import type {
   RemoteFileStat,
   RemoteSearchHit,
   RemoteSearchMode,
+  RemoteSecurityAudit,
   RemoteSystemMetrics,
+  SshActiveTunnel,
   SshConfig,
   SshConnectionInfo,
   SshHostProfile,
@@ -90,6 +93,9 @@ import type {
   SshLogSourceKind,
   SshPtyAttachPayload,
   SshPtySessionInfo,
+  SshSnippet,
+  SshSnippetResult,
+  SshTunnelPreset,
   SystemdUnitInfo,
   TransferItem,
 } from '@/types';
@@ -948,6 +954,35 @@ export const api = {
     invoke<string>('ssh_start_log_stream', { hostId, sourceKind, target, tailLines }),
   sshStopLogStream: (streamId: string) =>
     invoke<boolean>('ssh_stop_log_stream', { streamId }),
+  sshListActiveTunnels: (hostId?: string) =>
+    invoke<SshActiveTunnel[]>('ssh_list_active_tunnels', { hostId }),
+  sshStartTunnel: (
+    hostId: string,
+    name: string,
+    localPort: number,
+    remoteHost: string,
+    remotePort: number
+  ) =>
+    invoke<SshActiveTunnel>('ssh_start_tunnel', {
+      hostId,
+      name,
+      localPort,
+      remoteHost,
+      remotePort,
+    }),
+  sshStopTunnel: (tunnelId: string) => invoke<boolean>('ssh_stop_tunnel', { tunnelId }),
+  sshSaveTunnelPreset: (preset: SshTunnelPreset) =>
+    invoke<SshTunnelPreset>('ssh_save_tunnel_preset', { preset }),
+  sshDeleteTunnelPreset: (presetId: string) =>
+    invoke<void>('ssh_delete_tunnel_preset', { presetId }),
+  sshSaveSnippet: (snippet: SshSnippet) => invoke<SshSnippet>('ssh_save_snippet', { snippet }),
+  sshDeleteSnippet: (snippetId: string) => invoke<void>('ssh_delete_snippet', { snippetId }),
+  sshRunSnippet: (hostId: string, command: string) =>
+    invoke<SshSnippetResult>('ssh_run_snippet', { hostId, command }),
+  sshAnalyzeDiskUsage: (hostId: string, basePath: string) =>
+    invoke<DiskUsageReport>('ssh_analyze_disk_usage', { hostId, basePath }),
+  sshFetchSecurityAudit: (hostId: string) =>
+    invoke<RemoteSecurityAudit>('ssh_fetch_security_audit', { hostId }),
 };
 
 export async function pickFiles(title = 'Choisir des fichiers'): Promise<string[]> {

@@ -132,6 +132,67 @@ export interface LocalListDirResponse {
   entries: LocalDirEntry[];
 }
 
+export interface SshTunnelPreset {
+  id: string;
+  host_id: string;
+  name: string;
+  local_port: number;
+  remote_host: string;
+  remote_port: number;
+}
+
+export interface SshActiveTunnel {
+  id: string;
+  host_id: string;
+  name: string;
+  local_port: number;
+  remote_host: string;
+  remote_port: number;
+  active_connections: number;
+  started_at: number;
+}
+
+export interface SshSnippet {
+  id: string;
+  host_id: string | null;
+  name: string;
+  command: string;
+  description: string | null;
+}
+
+export interface SshSnippetResult {
+  exit_code: number;
+  output: string;
+  duration_ms: number;
+}
+
+export interface DiskUsageEntry {
+  path: string;
+  name: string;
+  size_bytes: number;
+  percent: number;
+}
+
+export interface DiskUsageReport {
+  base_path: string;
+  total_bytes: number;
+  entries: DiskUsageEntry[];
+}
+
+export interface ListeningPortInfo {
+  proto: string;
+  local_addr: string;
+  process: string;
+}
+
+export interface RemoteSecurityAudit {
+  listening_ports: ListeningPortInfo[];
+  recent_ssh_failures: string[];
+  pending_updates_count: number | null;
+  package_manager: string | null;
+  collected_at: number;
+}
+
 export interface SshConfig {
   default_view: SshViewMode;
   show_hidden_files: boolean;
@@ -139,6 +200,8 @@ export interface SshConfig {
   confirm_delete: boolean;
   hosts: SshHostProfile[];
   project_links?: Record<string, SshProjectLink>;
+  saved_tunnels?: SshTunnelPreset[];
+  snippets?: SshSnippet[];
 }
 
 export interface DiscoveredSshHost {

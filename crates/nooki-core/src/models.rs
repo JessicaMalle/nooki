@@ -350,6 +350,30 @@ pub struct SshProjectLink {
     pub remote_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct SshTunnelPreset {
+    pub id: String,
+    pub host_id: String,
+    pub name: String,
+    pub local_port: u16,
+    pub remote_host: String,
+    pub remote_port: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct SshSnippet {
+    pub id: String,
+    /// `None` makes the snippet available across all servers.
+    #[serde(default)]
+    pub host_id: Option<String>,
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SshConfig {
@@ -365,6 +389,10 @@ pub struct SshConfig {
     pub hosts: Vec<SshHostProfile>,
     #[serde(default)]
     pub project_links: std::collections::BTreeMap<String, SshProjectLink>,
+    #[serde(default)]
+    pub saved_tunnels: Vec<SshTunnelPreset>,
+    #[serde(default)]
+    pub snippets: Vec<SshSnippet>,
 }
 
 impl Default for SshConfig {
@@ -376,6 +404,8 @@ impl Default for SshConfig {
             confirm_delete: true,
             hosts: Vec::new(),
             project_links: std::collections::BTreeMap::new(),
+            saved_tunnels: Vec::new(),
+            snippets: Vec::new(),
         }
     }
 }

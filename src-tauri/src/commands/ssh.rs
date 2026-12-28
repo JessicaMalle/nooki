@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use nooki_core::config::{config_guard, load_nooki_config, save_nooki_config};
-use nooki_core::models::{SshConfig, SshHostProfile};
+use nooki_core::models::{SshConfig, SshHostProfile, SshSnippet, SshTunnelPreset};
 use nooki_ssh::{
-    discover_local_ssh_keys, parse_ssh_config_default, validate_host_profile, DiscoveredSshHost,
-    DockerContainerInfo, LocalSshKeyInfo, RemoteDirEntry, RemoteFilePreview, RemoteFileStat,
-    RemoteSearchHit, RemoteSearchMode, RemoteSystemMetrics, SshConnectionInfo, SshLogSourceKind,
-    SshManager, SshPtyAttachPayload, SshPtySessionInfo, SystemdUnitInfo, TransferItem,
+    discover_local_ssh_keys, parse_ssh_config_default, validate_host_profile, validate_tunnel_spec,
+    DiscoveredSshHost, DiskUsageReport, DockerContainerInfo, LocalSshKeyInfo, RemoteDirEntry,
+    RemoteFilePreview, RemoteFileStat, RemoteSearchHit, RemoteSearchMode, RemoteSecurityAudit,
+    RemoteSystemMetrics, SshActiveTunnel, SshConnectionInfo, SshLogSourceKind, SshManager,
+    SshPtyAttachPayload, SshPtySessionInfo, SshSnippetResult, SystemdUnitInfo, TransferItem,
 };
 use tauri::{AppHandle, State};
 use uuid::Uuid;
@@ -676,4 +677,135 @@ pub async fn ssh_start_log_stream(
 #[tauri::command]
 pub fn ssh_stop_log_stream(manager: State<'_, Arc<SshManager>>, stream_id: String) -> bool {
     manager.stop_log_stream(&stream_id)
+}
+
+// ── Phase 5: Tunnels, Snippets, Disk Usage & Security Audit ──────────
+
+#[tauri::command]
+pub fn ssh_list_active_tunnels(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: Option<String>,
+) -> Vec<SshActiveTunnel> {
+    manager.list_active_tunnels(host_id.as_deref())
+}
+
+#[tauri::command]
+pub async fn ssh_start_tunnel(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    name: String,
+    local_port: u16,
+    remote_host: String,
+    remote_port: u16,
+) -> Result<SshActiveTunnel, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .start_tunnel(&host_id, &name, local_port, &remote_host, remote_port)
+        .await
+}
+
+#[tauri::command]
+pub fn ssh_stop_tunnel(manager: State<'_, Arc<SshManager>>, tunnel_id: String) -> bool {
+    manager.stop_tunnel(&tunnel_id)
+}
+
+#[tauri::command]
+pub fn ssh_save_tunnel_preset(
+    app: AppHandle,
+    mut preset: SshTunnelPreset,
+) -> Result<SshTunnelPreset, String> {
+    let clean_remote =
+        validate_tunnel_spec(preset.local_port, &preset.remote_host, preset.remote_port)?;
+    preset.remote_host = clean_remote;
+    preset.name = preset.name.trim().to_string();
+    if preset.name.is_empty() {
+        preset.name = format!(
+            "{} → {}:{}",
+            preset.local_port, preset.remote_host, preset.remote_port
+        );
+    }
+    if preset.id.trim().is_empty() {
+        preset.id = Uuid::new_v4().to_string();
+    }
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let Some(existing) = cfg.ssh.saved_tunnels.iter_mut().find(|t| t.id == preset.id) {
+        *existing = preset.clone();
+    } else {
+        cfg.ssh.saved_tunnels.push(preset.clone());
+    }
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(preset)
+}
+
+#[tauri::command]
+pub fn ssh_delete_tunnel_preset(app: AppHandle, preset_id: String) -> Result<(), String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.ssh.saved_tunnels.retain(|t| t.id != preset_id);
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ssh_save_snippet(app: AppHandle, mut snippet: SshSnippet) -> Result<SshSnippet, String> {
+    snippet.name = snippet.name.trim().to_string();
+    snippet.command = snippet.command.trim().to_string();
+    if snippet.name.is_empty() || snippet.command.is_empty() {
+        return Err("Le nom et la commande du snippet sont obligatoires.".to_string());
+    }
+    if snippet.id.trim().is_empty() {
+        snippet.id = Uuid::new_v4().to_string();
+    }
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let Some(existing) = cfg.ssh.snippets.iter_mut().find(|s| s.id == snippet.id) {
+        *existing = snippet.clone();
+    } else {
+        cfg.ssh.snippets.push(snippet.clone());
+    }
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(snippet)
+}
+
+#[tauri::command]
+pub fn ssh_delete_snippet(app: AppHandle, snippet_id: String) -> Result<(), String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.ssh.snippets.retain(|s| s.id != snippet_id);
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ssh_run_snippet(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    command: String,
+) -> Result<SshSnippetResult, String> {
+    ensure_ssh_enabled()?;
+    manager.run_snippet(&host_id, &command).await
+}
+
+#[tauri::command]
+pub async fn ssh_analyze_disk_usage(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    base_path: String,
+) -> Result<DiskUsageReport, String> {
+    ensure_ssh_enabled()?;
+    manager.analyze_disk_usage(&host_id, &base_path).await
+}
+
+#[tauri::command]
+pub async fn ssh_fetch_security_audit(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+) -> Result<RemoteSecurityAudit, String> {
+    ensure_ssh_enabled()?;
+    manager.fetch_security_audit(&host_id).await
 }

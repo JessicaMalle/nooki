@@ -882,14 +882,15 @@ export function SshWorkspace({
                   setAdminInitialTab('metrics');
                   setWorkspaceSection((s) => (s === 'admin' ? 'finder' : 'admin'));
                 }}
-                title="Administration serveur (Monitoring, systemd, Docker, Logs)"
-                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                title="Administration serveur (Monitoring, systemd, Docker, Logs, Tunnels, Snippets, Disque, Audit)"
+                className={`h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
                   workspaceSection === 'admin'
                     ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
                 }`}
               >
-                <Activity className="w-4 h-4" />
+                <Activity className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden lg:inline">Admin</span>
               </button>
             </>
           )}
@@ -1179,9 +1180,12 @@ export function SshWorkspace({
               {workspaceSection === 'admin' ? (
                 <SshAdminPanel
                   hostId={activeHost.id}
+                  config={config}
+                  currentPath={currentPath}
                   initialSubTab={adminInitialTab}
                   initialLogTarget={pendingLogTarget}
                   onConsumeInitialLogTarget={() => setPendingLogTarget(null)}
+                  onConfigChanged={onConfigChanged}
                   onToast={onToast}
                 />
               ) : (
