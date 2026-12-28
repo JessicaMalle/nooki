@@ -8,9 +8,9 @@
 
   const I18N = {
     fr: {
-      pageTitle: "Nooki — Git, Docs, Notes & Tâches dans un seul cocon local",
+      pageTitle: "Nooki — Git, Terminal, SSH/SFTP, Docs & Notes dans un seul cocon local",
       pageDescription:
-        "Arrête de jongler entre 5 outils pour tes projets. Nooki réunit Git, documentation, grimoire de notes, tâches et serveur MCP local dans une app native pour macOS, Windows et Linux.",
+        "Arrête de jongler entre 6 outils pour tes projets. Nooki réunit Git, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, grimoire de notes, tâches et serveur MCP local dans une app native pour macOS, Windows et Linux.",
       skip: "Aller au contenu principal",
       navLabel: "Navigation principale",
       navWhy: "Pourquoi Nooki",
@@ -25,10 +25,10 @@
       themeToLight: "Passer en mode clair",
       heroEyebrow: "macOS · Windows · Linux · Open-source",
       heroTitleStart: "Arrête de jongler entre",
-      heroTitleAccent: "5 outils",
+      heroTitleAccent: "6 outils",
       heroTitleEnd: "pour tes projets.",
       heroLead:
-        "<strong>Nooki</strong> réunit ton client Git, ton terminal intégré, ta documentation, ton grimoire de notes et tes tâches dans une seule application native rapide — 100\u00a0% sur ta machine, sans compte ni abonnement.",
+        "<strong>Nooki</strong> réunit ton client Git, ton terminal intégré, ton explorateur SSH/SFTP façon Finder, ta documentation, ton grimoire de notes et tes tâches dans une seule application native rapide — 100\u00a0% sur ta machine, sans compte ni abonnement.",
       ctaDownloadOs: "Télécharger pour {os}",
       ctaDownloadOsVersion: "Télécharger Nooki {version} ({os})",
       ctaTry: "Essayer la démo interactive",
@@ -38,13 +38,15 @@
       mascotAlt: "Mascotte Nooki, un petit raton laveur violet stylisé",
       mascotBoopAria: "Cliquer sur Nooki pour afficher une astuce",
       mascotQuotes: [
-        "Tous tes repos, terminaux, docs et notes au même endroit.",
+        "Tes repos, ton terminal, tes serveurs SSH et tes notes au même endroit.",
         "Zéro compte cloud, zéro abonnement, 100 % sur ta machine.",
-        "Renomme, réordonne, cherry-pick ou bisect — ou ouvre un terminal scindé (⌘4 / ⌘D).",
-        "Appuie sur ⌘K pour chercher partout instantanément.",
-        "Renomme tes dossiers sans stress : rollback inclus."
+        "Navigue en SSH/SFTP façon Finder, gère systemd, Docker et Git distant.",
+        "Ouvre un terminal scindé (⌘4 / ⌘D) isolé de l'IA et de tes secrets.",
+        "Appuie sur ⌘K pour chercher partout instantanément."
       ],
       dockGit: "Git",
+      dockTerminal: "Terminal",
+      dockSsh: "SSH",
       dockDocs: "Docs",
       dockGrimoire: "Grimoire",
       dockMcp: "MCP",
@@ -92,16 +94,22 @@
       pillarsKicker: "Conçu pour durer",
       pillarsTitle: "Tout ce qu'il faut, rien de superflu",
       pillarsIntro:
-        "Quatre briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.",
+        "Six briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.",
       p1Title: "Git avancé sans terminal & multi-remotes",
       p1Desc:
         "Diff lisible, branches, stash, réorganisation visuelle d'historique (renommer, réordonner, fusionner), cherry-pick, bisect guidé, résolution de conflits et push simultané vers GitHub, GitLab et GitNook.",
       p2Title: "Docs & recherche ⌘K",
       p2Desc:
         "Édite tes docs Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.",
-      p3Title: "Terminal intégré, Grimoire & fenêtres",
+      pTerminalTitle: "Terminal PTY intégré & sécurisé (⌘4)",
+      pTerminalDesc:
+        "Un vrai shell natif multi-onglets scindable (⌘D / ⌘⇧D) dans chaque projet, isolé de l'IA et des secrets Nooki, avec blocage OSC 52, liens ⌘+clic http(s) et confirmation anti-pastejacking.",
+      pSshTitle: "Explorateur SSH/SFTP façon Finder & Git distant",
+      pSshDesc:
+        "Connecte tes serveurs avec secrets dans le trousseau macOS, navigue en colonnes Miller, transfère en double panneau avec reprise, ouvre un terminal distant, gère systemd/Docker/logs/tunnels et pilote Git directement sur le serveur — le tout durci (TOFU, @revoked, KEX post-quantique, écritures atomiques).",
+      p3Title: "Grimoire, tâches & fenêtres",
       p3Desc:
-        "Ouvre un vrai terminal multi-onglets scindable (⌘D) isolé de l'IA dans chaque projet, organise tes dépôts façon Discord et détache plusieurs fenêtres synchronisées.",
+        "Capture tes notes et tâches liées à chaque dépôt, organise tes projets façon Discord, détache plusieurs fenêtres synchronisées et personnalise l'icône de Nooki.",
       p4Title: "Serveur MCP local avec garde-fou vie privée",
       p4Desc:
         "Connecte Claude, Cursor ou Antigravity à tes docs et tâches locales. Clique sur l'interrupteur ci-dessous pour voir comment Nooki protège tes carnets privés :",
@@ -141,9 +149,9 @@
       cmdkClose: "Fermer"
     },
     en: {
-      pageTitle: "Nooki — Git, Docs, Notes & Tasks in one local studio",
+      pageTitle: "Nooki — Git, Terminal, SSH/SFTP, Docs & Notes in one local studio",
       pageDescription:
-        "Stop juggling 5 apps for your projects. Nooki brings your Git client, Markdown docs, personal Grimoire notes, tasks, and local MCP server into one fast native app for macOS, Windows & Linux.",
+        "Stop juggling 6 apps for your projects. Nooki brings your Git client, integrated terminal, Finder-style SSH/SFTP explorer, Markdown docs, personal Grimoire notes, tasks, and local MCP server into one fast native app for macOS, Windows & Linux.",
       skip: "Skip to main content",
       navLabel: "Primary navigation",
       navWhy: "Why Nooki",
@@ -158,10 +166,10 @@
       themeToLight: "Switch to light theme",
       heroEyebrow: "macOS · Windows · Linux · Open-source",
       heroTitleStart: "Stop juggling",
-      heroTitleAccent: "5 apps",
+      heroTitleAccent: "6 apps",
       heroTitleEnd: "for your projects.",
       heroLead:
-        "<strong>Nooki</strong> brings your Git client, integrated terminal, documentation, personal Grimoire notes, and tasks into one fast native app — 100% on your machine, no account and no subscription.",
+        "<strong>Nooki</strong> brings your Git client, integrated terminal, Finder-style SSH/SFTP explorer, documentation, personal Grimoire notes, and tasks into one fast native app — 100% on your machine, no account and no subscription.",
       ctaDownloadOs: "Download for {os}",
       ctaDownloadOsVersion: "Download Nooki {version} ({os})",
       ctaTry: "Try the interactive demo",
@@ -171,13 +179,15 @@
       mascotAlt: "Nooki mascot, a stylized purple raccoon",
       mascotBoopAria: "Click Nooki to cycle tips",
       mascotQuotes: [
-        "All your repos, terminals, docs, and notes in one place.",
+        "Your repos, terminal, SSH servers, and notes in one place.",
         "Zero cloud accounts, zero subscriptions, 100% local.",
-        "Reword, reorder, cherry-pick, or open a split terminal right inside your project (⌘4 / ⌘D).",
-        "Press ⌘K to jump anywhere in milliseconds.",
-        "Rename project folders safely with automatic rollback."
+        "Browse SSH/SFTP Finder-style, manage systemd, Docker, and remote Git.",
+        "Open a split terminal (⌘4 / ⌘D) isolated from AI and secrets.",
+        "Press ⌘K to jump anywhere in milliseconds."
       ],
       dockGit: "Git",
+      dockTerminal: "Terminal",
+      dockSsh: "SSH",
       dockDocs: "Docs",
       dockGrimoire: "Grimoire",
       dockMcp: "MCP",
@@ -225,16 +235,22 @@
       pillarsKicker: "Built to last",
       pillarsTitle: "Everything you need, nothing you don't",
       pillarsIntro:
-        "Four focused building blocks designed to work together without vendor lock-in.",
+        "Six focused building blocks designed to work together without vendor lock-in.",
       p1Title: "Terminal-free advanced Git & multi-remotes",
       p1Desc:
         "Readable diffs, branches, stash, visual history organizer (reword, reorder, squash), cherry-pick, guided bisect, conflict resolution, and simultaneous push to GitHub, GitLab, and GitNook.",
       p2Title: "Docs & instant ⌘K search",
       p2Desc:
         "Edit Markdown docs, catch broken internal links, and find any spec in milliseconds.",
-      p3Title: "Integrated terminal, Grimoire & windows",
+      pTerminalTitle: "Safe integrated PTY terminal (⌘4)",
+      pTerminalDesc:
+        "A real native multi-tab split terminal (⌘D / ⌘⇧D) inside each project, isolated from AI and Nooki secrets, with OSC 52 blocking, ⌘+click http(s)-only links, and anti-pastejacking confirmation.",
+      pSshTitle: "Finder-style SSH/SFTP explorer & remote Git",
+      pSshDesc:
+        "Connect servers with Keychain secrets, browse Miller columns, transfer dual-pane with resume, open a remote terminal, manage systemd/Docker/logs/tunnels, and run remote Git — hardened end-to-end (TOFU, @revoked, post-quantum KEX, atomic writes).",
+      p3Title: "Grimoire, tasks & windows",
       p3Desc:
-        "Run a safe multi-tab split terminal (⌘D) isolated from AI inside each project, group repos Discord-style, and detach synced windows.",
+        "Capture notes and tasks linked to every repo, group projects Discord-style, detach synced windows, and customize Nooki's app icon.",
       p4Title: "Local MCP server with privacy guard",
       p4Desc:
         "Connect Claude, Cursor, or Antigravity to your local docs and tasks. Toggle the switch below to see how Nooki shields private notes:",
@@ -520,20 +536,23 @@
   const DOCK_REACTIONS = {
     fr: {
       "tab-git": "Multi-remotes et commits IA en un clic.",
+      terminal: "Terminal PTY natif scindable (⌘4 / ⌘D), isolé de l'IA.",
+      ssh: "Explorateur SSH/SFTP façon Finder, monitoring et Git distant.",
       "tab-docs": "Tous tes Markdown indexés avec ⌘K.",
-      "tab-tasks": "Tes notes et tâches liées au bon projet.",
       mcp: "Tes espaces privés restent bloqués pour l'IA."
     },
     en: {
       "tab-git": "Multi-remotes and AI commits in one click.",
+      terminal: "Native split PTY terminal (⌘4 / ⌘D), isolated from AI.",
+      ssh: "Finder-style SSH/SFTP explorer, monitoring, and remote Git.",
       "tab-docs": "All your Markdown docs indexed with ⌘K.",
-      "tab-tasks": "Notes and tasks linked to the right repo.",
       mcp: "Private spaces stay blocked from AI tools."
     }
   };
 
   document.querySelectorAll(".dock-item").forEach((item) => {
-    const key = item.getAttribute("data-jump-tab") || "mcp";
+    const key =
+      item.getAttribute("data-jump-tab") || item.getAttribute("data-dock-key") || "mcp";
     const react = () => {
       if (DOCK_REACTIONS[currentLang]?.[key]) {
         setSpeech(DOCK_REACTIONS[currentLang][key]);

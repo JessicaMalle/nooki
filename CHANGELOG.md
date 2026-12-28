@@ -2,6 +2,26 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.5.0] - 2026-12-28
+
+### Added
+- **Finder-style SSH/SFTP Explorer & Remote Workspace (`nooki-ssh` + `SshWorkspace`)**:
+  - **Connection & Keychain Secrets**: SSH host profiles with `~/.ssh/config` import, local key discovery, ProxyJump support, and OS Keychain storage for passwords and key passphrases.
+  - **Finder Navigation & Quick Look**: Miller columns, list, and grid views, tabs, project links, remote file Quick Look preview, Markdown rendering, and atomic editing with `mtime` conflict detection and read-only guard for non-UTF-8 files.
+  - **Dual-Pane Transfers**: side-by-side local browser, recursive resumable drag-and-drop SFTP uploads/downloads with auto-refresh, safe local permissions (`0600` temp, `remote & 0o755`), and non-destructive unique filenames on download.
+  - **Remote Terminal & Admin/DevOps**: integrated remote PTY terminal drawer (opt-in cwd sync with dirty-line guard + explicit *cd ici* button), remote search, system metrics, `systemd` & Docker controls, live log streaming, local loopback-only SSH tunnels, reusable command snippets, disk usage analyzer, and server security audit.
+  - **Simplified Remote Git Management (`SshGitView`)**: repo discovery, status, diff viewer, stage/unstage, commit (+ optional push), fetch/pull/push, branch switching/creation, stash, and discard directly over SSH.
+
+### Security
+- **Comprehensive SSH/SFTP & Terminal Hardening**:
+  - All non-interactive remote commands run via `/bin/sh -s` over stdin to eliminate shell-quoting injection on non-POSIX login shells (e.g. `fish`).
+  - Interactive PTY `cd` strictly allowlists safe path characters; automatic `sync_terminal_cwd` defaults to `false` and skips half-typed command lines.
+  - Atomic remote writes and uploads preserve file permissions/ownership/symlinks and use random `CREATE|EXCLUDE` `0600` temp files (mitigating symlink attacks).
+  - Host-key verification checks `/etc/ssh/ssh_known_hosts` and `@revoked` entries (hard-block), warns loudly on algorithm downgrade (`UnknownOtherTypesKnown`), drops legacy `ssh-rsa` (SHA-1), and enables post-quantum hybrid KEX (`mlkem768x25519`).
+  - Hardened xterm OSC 8 hyperlink handling (`⌘/Ctrl+click`, `http://`/`https://`-only, no default `window.open`), disabled local asset resolution for remote Markdown Quick Look, hardened remote Git invocations (`GIT_TERMINAL_PROMPT=0`, `-c core.fsmonitor=false`, `--no-ext-diff --no-textconv`), option-injection guards (`./` prefix on `-` paths), bounded reads/listings/transfers, and strict host/user/key-size validation.
+- **CI & Dependency Auditing**:
+  - Added local `npm run audit` / `npm run audit:rust` (`cargo-audit`) scripts, switched `.github/workflows/security.yml` to prebuilt `cargo-audit`, and gated Dependabot auto-merge on both `CI` and `Security Audit`.
+
 ## [0.4.1] - 2026-12-28
 
 ### Added

@@ -852,13 +852,13 @@ h3 {
   100% { scale: 1; rotate: 0deg; }
 }
 
-/* Clean 4-column studio dock at the bottom of the mascot stage */
+/* Clean 5-column studio dock at the bottom of the mascot stage */
 .stage-dock {
   inline-size: calc(100% + 3rem);
   margin-inline: -1.5rem;
   margin-block-start: 0.5rem;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   border-block-start: 1px solid var(--border);
   background: var(--surface-elevated);
 }
