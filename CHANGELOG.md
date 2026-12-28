@@ -2,6 +2,23 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.6.0] - 2026-12-28
+
+### Added
+- **24 Curated Light & Dark Themes (`themes.ts` + `ThemePicker` + `AppearanceContext`)**:
+  - **Classic & Cozy (7)**: *Nooki Violet*, *Sanctuary Forest*, *Twilight*, *Midnight Ocean*, *Warm Paper*, *Sakura*, and *Graphite*.
+  - **Iconic & Dev (7)**: *Catppuccin*, *Nord*, *Dracula*, *Tokyo Night* & *Tokyo Night Day*, *Everforest*, *Gruvbox*, and *Rosé Pine*.
+  - **Fun & Pop (10)**: *Soda Pop*, *Unicorn*, *Matcha Latte*, *Sunset Synth*, *Bubblegum*, *Cyber Lime*, *Aurora*, *Yuzu Spritz*, *Nebula*, and *Berry Sorbet*.
+  - All palettes include dedicated Light and Dark variants via CSS `light-dark()`, WCAG AA contrast verification, and remain fully independent from both System/Light/Dark mode and App Icon selection.
+- **Dedicated Settings → Appearance Tab**:
+  - Segmented System/Light/Dark mode selector, visual mini-UI theme cards, category filter pills (*All*, *Classic & Cozy*, *Iconic & Dev*, *Fun & Pop*), and a random *Surprise me* theme picker.
+  - Full-app live preview with clean Cancel/Esc rollback, reading typography controls (`Sans` / `Serif` / `Mono` + `13–20 px` text size) across Docs, Grimoires, and Sanctuary, and a `localStorage` boot appearance cache to prevent flash of un-themed content.
+- **End-to-End Theme Synchronization & Accessibility**:
+  - Bespoke light/dark `xterm.js` terminal palettes for all 24 themes (project terminals, SSH terminal drawer, and Settings preview).
+  - Dynamic Mermaid diagram `themeVariables` re-rendering live on theme/mode switches, themed code blocks and lowlight syntax tokens, Forced Colors Mode (`@media (forced-colors: active)`) fallbacks, and live multi-window synchronization across Main, Detached Space, Sanctuary, and Quick Capture windows.
+- **Backward-Compatible Rust Persistence (`nooki-core`)**:
+  - Added `theme_preset`, `reading_font`, and `reading_font_size` fields to `NookiConfig` with strict allowlist validation and range clamping (`13–20 px`) on load and save.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added
