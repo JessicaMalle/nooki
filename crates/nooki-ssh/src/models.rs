@@ -297,3 +297,42 @@ pub struct SshSnippetResult {
     pub output: String,
     pub duration_ms: u64,
 }
+
+// ── Phase 6: Simplified Remote Git Management ────────────────────────
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteGitChangedFile {
+    pub path: String,
+    pub status: String,
+    pub staged: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteGitBranch {
+    pub name: String,
+    pub is_current: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteGitCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub message: String,
+    pub author: String,
+    pub date_relative: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteGitStatus {
+    pub is_git_repo: bool,
+    pub repo_root: String,
+    pub branch: Option<String>,
+    pub upstream: Option<String>,
+    pub ahead: u32,
+    pub behind: u32,
+    pub stash_count: u32,
+    pub changes: Vec<RemoteGitChangedFile>,
+    pub branches: Vec<RemoteGitBranch>,
+    pub remotes: Vec<String>,
+    pub recent_commits: Vec<RemoteGitCommit>,
+}

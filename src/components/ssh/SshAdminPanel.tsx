@@ -7,6 +7,7 @@ import {
   Cog,
   Copy,
   Eraser,
+  GitBranch,
   HardDrive,
   Loader2,
   Pause,
@@ -25,6 +26,7 @@ import {
   SshSnippetsView,
   SshTunnelsView,
 } from '@/components/ssh/SshDevOpsViews';
+import { SshGitView } from '@/components/ssh/SshGitView';
 import { formatBytes } from '@/components/ssh/sshFormat';
 import { api } from '@/lib/tauri';
 import type {
@@ -39,6 +41,7 @@ import type {
 
 export type AdminSubTab =
   | 'metrics'
+  | 'git'
   | 'systemd'
   | 'docker'
   | 'logs'
@@ -60,6 +63,7 @@ interface SshAdminPanelProps {
   initialSubTab?: AdminSubTab;
   initialLogTarget?: LogStreamTarget | null;
   onConsumeInitialLogTarget?: () => void;
+  onNavigateFinder?: (path: string) => void;
   onConfigChanged?: () => void;
   onToast: (msg: string) => void;
 }
@@ -83,10 +87,15 @@ export function SshAdminPanel({
   initialSubTab = 'metrics',
   initialLogTarget = null,
   onConsumeInitialLogTarget,
+  onNavigateFinder,
   onConfigChanged,
   onToast,
 }: SshAdminPanelProps) {
   const [tab, setTab] = useState<AdminSubTab>(initialSubTab);
+
+  useEffect(() => {
+    setTab(initialSubTab);
+  }, [initialSubTab]);
 
   // Metrics
   const [metrics, setMetrics] = useState<RemoteSystemMetrics | null>(null);
@@ -357,6 +366,7 @@ export function SshAdminPanel({
           {(
             [
               ['metrics', 'Monitoring', Activity],
+              ['git', 'Git', GitBranch],
               ['systemd', 'systemd', Cog],
               ['docker', 'Docker', Box],
               ['logs', 'Logs live', ScrollText],
@@ -941,6 +951,15 @@ export function SshAdminPanel({
                 : 'Choisis une source (fichier, service systemd ou conteneur Docker) puis clique sur « Suivre ». ')}
           </pre>
         </div>
+      )}
+
+      {tab === 'git' && (
+        <SshGitView
+          hostId={hostId}
+          initialPath={currentPath}
+          onNavigateFinder={onNavigateFinder}
+          onToast={onToast}
+        />
       )}
 
       {tab === 'tunnels' && config && (

@@ -81,6 +81,7 @@ import type {
   LocalSshKeyInfo,
   RemoteFilePreview,
   RemoteFileStat,
+  RemoteGitStatus,
   RemoteSearchHit,
   RemoteSearchMode,
   RemoteSecurityAudit,
@@ -983,6 +984,39 @@ export const api = {
     invoke<DiskUsageReport>('ssh_analyze_disk_usage', { hostId, basePath }),
   sshFetchSecurityAudit: (hostId: string) =>
     invoke<RemoteSecurityAudit>('ssh_fetch_security_audit', { hostId }),
+  sshGitDiscoverRepos: (hostId: string, searchRoot: string) =>
+    invoke<string[]>('ssh_git_discover_repos', { hostId, searchRoot }),
+  sshGitStatus: (hostId: string, path: string) =>
+    invoke<RemoteGitStatus>('ssh_git_status', { hostId, path }),
+  sshGitDiff: (hostId: string, repoPath: string, filePath?: string, staged = false) =>
+    invoke<string>('ssh_git_diff', { hostId, repoPath, filePath, staged }),
+  sshGitFetch: (hostId: string, repoPath: string) =>
+    invoke<string>('ssh_git_fetch', { hostId, repoPath }),
+  sshGitPull: (hostId: string, repoPath: string) =>
+    invoke<string>('ssh_git_pull', { hostId, repoPath }),
+  sshGitPush: (hostId: string, repoPath: string) =>
+    invoke<string>('ssh_git_push', { hostId, repoPath }),
+  sshGitCheckout: (hostId: string, repoPath: string, branch: string, createNew = false) =>
+    invoke<string>('ssh_git_checkout', { hostId, repoPath, branch, createNew }),
+  sshGitStage: (hostId: string, repoPath: string, filePath?: string, unstage = false) =>
+    invoke<string>('ssh_git_stage', { hostId, repoPath, filePath, unstage }),
+  sshGitCommit: (
+    hostId: string,
+    repoPath: string,
+    message: string,
+    stageAll = true,
+    pushAfter = false
+  ) =>
+    invoke<string>('ssh_git_commit', { hostId, repoPath, message, stageAll, pushAfter }),
+  sshGitStash: (hostId: string, repoPath: string, action: 'push' | 'pop') =>
+    invoke<string>('ssh_git_stash', { hostId, repoPath, action }),
+  sshGitDiscardFile: (
+    hostId: string,
+    repoPath: string,
+    filePath: string,
+    isUntracked: boolean
+  ) =>
+    invoke<string>('ssh_git_discard_file', { hostId, repoPath, filePath, isUntracked }),
 };
 
 export async function pickFiles(title = 'Choisir des fichiers'): Promise<string[]> {

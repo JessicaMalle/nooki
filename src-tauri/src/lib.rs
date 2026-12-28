@@ -383,6 +383,17 @@ pub fn run() {
             commands::ssh::ssh_run_snippet,
             commands::ssh::ssh_analyze_disk_usage,
             commands::ssh::ssh_fetch_security_audit,
+            commands::ssh::ssh_git_discover_repos,
+            commands::ssh::ssh_git_status,
+            commands::ssh::ssh_git_diff,
+            commands::ssh::ssh_git_fetch,
+            commands::ssh::ssh_git_pull,
+            commands::ssh::ssh_git_push,
+            commands::ssh::ssh_git_checkout,
+            commands::ssh::ssh_git_stage,
+            commands::ssh::ssh_git_commit,
+            commands::ssh::ssh_git_stash,
+            commands::ssh::ssh_git_discard_file,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nooki application");

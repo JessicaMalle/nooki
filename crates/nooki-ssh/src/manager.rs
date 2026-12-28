@@ -7,11 +7,12 @@ use russh_sftp::client::SftpSession;
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
 use crate::exec::{self, LogChunkCallback, LogClosedCallback, SshLogStreamManager};
+use crate::git;
 use crate::host_config::validate_host_profile;
 use crate::models::{
     DiskUsageReport, DockerContainerInfo, RemoteDirEntry, RemoteFilePreview, RemoteFileStat,
-    RemoteSearchHit, RemoteSearchMode, RemoteSecurityAudit, RemoteSystemMetrics, SshAuthPrompt,
-    SshConnectionInfo, SshConnectionState, SshHostKeyChallenge, SshLogSourceKind,
+    RemoteGitStatus, RemoteSearchHit, RemoteSearchMode, RemoteSecurityAudit, RemoteSystemMetrics,
+    SshAuthPrompt, SshConnectionInfo, SshConnectionState, SshHostKeyChallenge, SshLogSourceKind,
     SshPtyAttachPayload, SshPtySessionInfo, SshSnippetResult, SystemdUnitInfo, TransferItem,
 };
 use crate::pty::{PtyChangedCallback, PtyOutputCallback, SshPtyManager};
@@ -757,5 +758,102 @@ impl SshManager {
     ) -> Result<SshSnippetResult, String> {
         let handle = self.get_handle(host_id).await?;
         exec::run_snippet(&handle, command).await
+    }
+
+    // ── Phase 6: Simplified Remote Git Management ────────────────────
+
+    pub async fn git_discover_repos(
+        &self,
+        host_id: &str,
+        search_root: &str,
+    ) -> Result<Vec<String>, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::discover_git_repos(&handle, search_root).await
+    }
+
+    pub async fn git_status(&self, host_id: &str, path: &str) -> Result<RemoteGitStatus, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::get_remote_git_status(&handle, path).await
+    }
+
+    pub async fn git_diff(
+        &self,
+        host_id: &str,
+        repo_path: &str,
+        file_path: Option<&str>,
+        staged: bool,
+    ) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::get_remote_git_diff(&handle, repo_path, file_path, staged).await
+    }
+
+    pub async fn git_fetch(&self, host_id: &str, repo_path: &str) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::remote_git_fetch(&handle, repo_path).await
+    }
+
+    pub async fn git_pull(&self, host_id: &str, repo_path: &str) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::remote_git_pull(&handle, repo_path).await
+    }
+
+    pub async fn git_push(&self, host_id: &str, repo_path: &str) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::remote_git_push(&handle, repo_path).await
+    }
+
+    pub async fn git_checkout(
+        &self,
+        host_id: &str,
+        repo_path: &str,
+        branch: &str,
+        create_new: bool,
+    ) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::remote_git_checkout(&handle, repo_path, branch, create_new).await
+    }
+
+    pub async fn git_stage(
+        &self,
+        host_id: &str,
+        repo_path: &str,
+        file_path: Option<&str>,
+        unstage: bool,
+    ) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::remote_git_stage(&handle, repo_path, file_path, unstage).await
+    }
+
+    pub async fn git_commit(
+        &self,
+        host_id: &str,
+        repo_path: &str,
+        message: &str,
+        stage_all: bool,
+        push_after: bool,
+    ) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::remote_git_commit(&handle, repo_path, message, stage_all, push_after).await
+    }
+
+    pub async fn git_stash(
+        &self,
+        host_id: &str,
+        repo_path: &str,
+        action: &str,
+    ) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::remote_git_stash(&handle, repo_path, action).await
+    }
+
+    pub async fn git_discard_file(
+        &self,
+        host_id: &str,
+        repo_path: &str,
+        file_path: &str,
+        is_untracked: bool,
+    ) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        git::remote_git_discard_file(&handle, repo_path, file_path, is_untracked).await
     }
 }

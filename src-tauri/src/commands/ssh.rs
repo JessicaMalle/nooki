@@ -5,9 +5,10 @@ use nooki_core::models::{SshConfig, SshHostProfile, SshSnippet, SshTunnelPreset}
 use nooki_ssh::{
     discover_local_ssh_keys, parse_ssh_config_default, validate_host_profile, validate_tunnel_spec,
     DiscoveredSshHost, DiskUsageReport, DockerContainerInfo, LocalSshKeyInfo, RemoteDirEntry,
-    RemoteFilePreview, RemoteFileStat, RemoteSearchHit, RemoteSearchMode, RemoteSecurityAudit,
-    RemoteSystemMetrics, SshActiveTunnel, SshConnectionInfo, SshLogSourceKind, SshManager,
-    SshPtyAttachPayload, SshPtySessionInfo, SshSnippetResult, SystemdUnitInfo, TransferItem,
+    RemoteFilePreview, RemoteFileStat, RemoteGitStatus, RemoteSearchHit, RemoteSearchMode,
+    RemoteSecurityAudit, RemoteSystemMetrics, SshActiveTunnel, SshConnectionInfo, SshLogSourceKind,
+    SshManager, SshPtyAttachPayload, SshPtySessionInfo, SshSnippetResult, SystemdUnitInfo,
+    TransferItem,
 };
 use tauri::{AppHandle, State};
 use uuid::Uuid;
@@ -808,4 +809,143 @@ pub async fn ssh_fetch_security_audit(
 ) -> Result<RemoteSecurityAudit, String> {
     ensure_ssh_enabled()?;
     manager.fetch_security_audit(&host_id).await
+}
+
+// ── Phase 6: Simplified Remote Git Management ────────────────────────
+
+#[tauri::command]
+pub async fn ssh_git_discover_repos(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    search_root: String,
+) -> Result<Vec<String>, String> {
+    ensure_ssh_enabled()?;
+    manager.git_discover_repos(&host_id, &search_root).await
+}
+
+#[tauri::command]
+pub async fn ssh_git_status(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    path: String,
+) -> Result<RemoteGitStatus, String> {
+    ensure_ssh_enabled()?;
+    manager.git_status(&host_id, &path).await
+}
+
+#[tauri::command]
+pub async fn ssh_git_diff(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    repo_path: String,
+    file_path: Option<String>,
+    staged: Option<bool>,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .git_diff(
+            &host_id,
+            &repo_path,
+            file_path.as_deref(),
+            staged.unwrap_or(false),
+        )
+        .await
+}
+
+#[tauri::command]
+pub async fn ssh_git_fetch(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    repo_path: String,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager.git_fetch(&host_id, &repo_path).await
+}
+
+#[tauri::command]
+pub async fn ssh_git_pull(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    repo_path: String,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager.git_pull(&host_id, &repo_path).await
+}
+
+#[tauri::command]
+pub async fn ssh_git_push(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    repo_path: String,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager.git_push(&host_id, &repo_path).await
+}
+
+#[tauri::command]
+pub async fn ssh_git_checkout(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    repo_path: String,
+    branch: String,
+    create_new: bool,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .git_checkout(&host_id, &repo_path, &branch, create_new)
+        .await
+}
+
+#[tauri::command]
+pub async fn ssh_git_stage(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    repo_path: String,
+    file_path: Option<String>,
+    unstage: bool,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .git_stage(&host_id, &repo_path, file_path.as_deref(), unstage)
+        .await
+}
+
+#[tauri::command]
+pub async fn ssh_git_commit(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    repo_path: String,
+    message: String,
+    stage_all: bool,
+    push_after: bool,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .git_commit(&host_id, &repo_path, &message, stage_all, push_after)
+        .await
+}
+
+#[tauri::command]
+pub async fn ssh_git_stash(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    repo_path: String,
+    action: String,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager.git_stash(&host_id, &repo_path, &action).await
+}
+
+#[tauri::command]
+pub async fn ssh_git_discard_file(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    repo_path: String,
+    file_path: String,
+    is_untracked: bool,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .git_discard_file(&host_id, &repo_path, &file_path, is_untracked)
+        .await
 }

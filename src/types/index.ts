@@ -193,6 +193,39 @@ export interface RemoteSecurityAudit {
   collected_at: number;
 }
 
+export interface RemoteGitChangedFile {
+  path: string;
+  status: string;
+  staged: boolean;
+}
+
+export interface RemoteGitBranch {
+  name: string;
+  is_current: boolean;
+}
+
+export interface RemoteGitCommit {
+  hash: string;
+  short_hash: string;
+  message: string;
+  author: string;
+  date_relative: string;
+}
+
+export interface RemoteGitStatus {
+  is_git_repo: boolean;
+  repo_root: string;
+  branch: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  stash_count: number;
+  changes: RemoteGitChangedFile[];
+  branches: RemoteGitBranch[];
+  remotes: string[];
+  recent_commits: RemoteGitCommit[];
+}
+
 export interface SshConfig {
   default_view: SshViewMode;
   show_hidden_files: boolean;

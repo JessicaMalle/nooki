@@ -16,6 +16,7 @@ import {
   FilePlus,
   Folder,
   FolderPlus,
+  GitBranch,
   KeyRound,
   LayoutGrid,
   List,
@@ -879,6 +880,22 @@ export function SshWorkspace({
               <button
                 type="button"
                 onClick={() => {
+                  setAdminInitialTab('git');
+                  setWorkspaceSection('admin');
+                }}
+                title="Gestion Git distante du dossier courant"
+                className={`h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                  workspaceSection === 'admin' && adminInitialTab === 'git'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+                }`}
+              >
+                <GitBranch className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden lg:inline">Git</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   setAdminInitialTab('metrics');
                   setWorkspaceSection((s) => (s === 'admin' ? 'finder' : 'admin'));
                 }}
@@ -1185,6 +1202,10 @@ export function SshWorkspace({
                   initialSubTab={adminInitialTab}
                   initialLogTarget={pendingLogTarget}
                   onConsumeInitialLogTarget={() => setPendingLogTarget(null)}
+                  onNavigateFinder={(dirPath) => {
+                    setWorkspaceSection('finder');
+                    void loadDirectory(activeHost.id, dirPath, true);
+                  }}
                   onConfigChanged={onConfigChanged}
                   onToast={onToast}
                 />
