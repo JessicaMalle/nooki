@@ -27,6 +27,7 @@
 ## Key Features
 
 - **Clear Git & advanced workflows without the terminal** — Readable diffs, AI-assisted commit messages, simultaneous multi-remote push (GitHub, GitLab, **[GitNook](https://github.com/JessicaMalle/gitnook)**), branch & stash management, visual history organizer (reorder, reword, squash, drop), cross-branch cherry-pick, guided Git bisect, side-by-side conflict resolution, and safe `--force-with-lease` push.
+- **Integrated safe PTY terminal (`⌘4`)** — Native multi-tab shell per project (`portable-pty` + `xterm.js`) with resizable split panes (`⌘D` / `⌘⇧D`), persistent background sessions shared with detached windows, 1-click return to project root, anti-pastejacking multiline paste confirmation, OSC 52 blocking, and strict isolation from AI/MCP and Nooki secrets.
 - **Living documentation (DocNook)** — Notion-style Markdown editor (`/` slash menu, GitHub callouts, tables, live table of contents), internal link verification, and universal search (`⌘K` / `Ctrl+K`).
 - **Grimoire notes & project tasks** — Global Markdown notebook, per-repository tasks, and quick capture directly from the menu bar / system tray.
 - **Frictionless organization** — Resizable left rail (`⌘\`), Discord-style collapsible groups, quick project switcher (`⌘P`), detachable windows, and transactional project/folder renaming on disk with automatic rollback.
@@ -52,6 +53,7 @@ Grab the latest build from the **[Releases](https://github.com/JessicaMalle/nook
 │   ├── nooki-core/         # Config, universal search, migration, safe renaming
 │   ├── nooki-git/          # Multi-remote Git engine & authentication
 │   ├── nooki-notes/        # Markdown notebook, tasks & quick capture
+│   ├── nooki-terminal/     # Safe cross-platform PTY session manager
 │   ├── nooki-forge/        # Self-hosted GitNook connector
 │   ├── docnook-core/       # Documentation engine, link checker & local MCP server
 │   └── docnook-cli/        # `nooki` and `docnook` CLI binaries
@@ -100,7 +102,7 @@ git tag v0.3.0 && git push origin main --tags
 
 ## Security
 
-See [SECURITY.md](SECURITY.md) for the security architecture (path sandboxing, Git protocol hardening, DOMPurify sanitization) and vulnerability reporting. Dependencies are continuously audited with Dependabot, daily `npm audit` / `cargo audit` (RustSec) checks, and CodeQL.
+See [SECURITY.md](SECURITY.md) for the security architecture (path sandboxing, Git protocol hardening, isolated PTY terminal, DOMPurify sanitization) and vulnerability reporting. Dependencies are continuously audited with Dependabot, daily `npm audit` / `cargo audit` (RustSec) checks, and CodeQL.
 
 ## License
 

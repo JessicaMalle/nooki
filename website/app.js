@@ -28,7 +28,7 @@
       heroTitleAccent: "5 outils",
       heroTitleEnd: "pour tes projets.",
       heroLead:
-        "<strong>Nooki</strong> réunit ton client Git, ta documentation, ton grimoire de notes et tes tâches dans une seule application native rapide — 100\u00a0% sur ta machine, sans compte ni abonnement.",
+        "<strong>Nooki</strong> réunit ton client Git, ton terminal intégré, ta documentation, ton grimoire de notes et tes tâches dans une seule application native rapide — 100\u00a0% sur ta machine, sans compte ni abonnement.",
       ctaDownloadOs: "Télécharger pour {os}",
       ctaDownloadOsVersion: "Télécharger Nooki {version} ({os})",
       ctaTry: "Essayer la démo interactive",
@@ -38,9 +38,9 @@
       mascotAlt: "Mascotte Nooki, un petit raton laveur violet stylisé",
       mascotBoopAria: "Cliquer sur Nooki pour afficher une astuce",
       mascotQuotes: [
-        "Tous tes repos, docs et notes au même endroit.",
+        "Tous tes repos, terminaux, docs et notes au même endroit.",
         "Zéro compte cloud, zéro abonnement, 100 % sur ta machine.",
-        "Renomme, réordonne, cherry-pick ou bisect sans ouvrir le terminal.",
+        "Renomme, réordonne, cherry-pick ou bisect — ou ouvre un terminal scindé (⌘4 / ⌘D).",
         "Appuie sur ⌘K pour chercher partout instantanément.",
         "Renomme tes dossiers sans stress : rollback inclus."
       ],
@@ -99,9 +99,9 @@
       p2Title: "Docs & recherche ⌘K",
       p2Desc:
         "Édite tes docs Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.",
-      p3Title: "Grimoire, groupes & fenêtres",
+      p3Title: "Terminal intégré, Grimoire & fenêtres",
       p3Desc:
-        "Regroupe tes dépôts façon Discord, ouvre plusieurs fenêtres détachables et renomme tes dossiers sans risque grâce au rollback auto.",
+        "Ouvre un vrai terminal multi-onglets scindable (⌘D) isolé de l'IA dans chaque projet, organise tes dépôts façon Discord et détache plusieurs fenêtres synchronisées.",
       p4Title: "Serveur MCP local avec garde-fou vie privée",
       p4Desc:
         "Connecte Claude, Cursor ou Antigravity à tes docs et tâches locales. Clique sur l'interrupteur ci-dessous pour voir comment Nooki protège tes carnets privés :",
@@ -161,7 +161,7 @@
       heroTitleAccent: "5 apps",
       heroTitleEnd: "for your projects.",
       heroLead:
-        "<strong>Nooki</strong> brings your Git client, documentation, personal Grimoire notes, and tasks into one fast native app — 100% on your machine, no account and no subscription.",
+        "<strong>Nooki</strong> brings your Git client, integrated terminal, documentation, personal Grimoire notes, and tasks into one fast native app — 100% on your machine, no account and no subscription.",
       ctaDownloadOs: "Download for {os}",
       ctaDownloadOsVersion: "Download Nooki {version} ({os})",
       ctaTry: "Try the interactive demo",
@@ -171,9 +171,9 @@
       mascotAlt: "Nooki mascot, a stylized purple raccoon",
       mascotBoopAria: "Click Nooki to cycle tips",
       mascotQuotes: [
-        "All your repos, docs, and notes in one place.",
+        "All your repos, terminals, docs, and notes in one place.",
         "Zero cloud accounts, zero subscriptions, 100% local.",
-        "Reword, reorder, cherry-pick, or bisect without touching a terminal.",
+        "Reword, reorder, cherry-pick, or open a split terminal right inside your project (⌘4 / ⌘D).",
         "Press ⌘K to jump anywhere in milliseconds.",
         "Rename project folders safely with automatic rollback."
       ],
@@ -232,9 +232,9 @@
       p2Title: "Docs & instant ⌘K search",
       p2Desc:
         "Edit Markdown docs, catch broken internal links, and find any spec in milliseconds.",
-      p3Title: "Grimoire, groups & windows",
+      p3Title: "Integrated terminal, Grimoire & windows",
       p3Desc:
-        "Group repos into Discord-style folders, detach windows, and rename folders safely with automatic rollback.",
+        "Run a safe multi-tab split terminal (⌘D) isolated from AI inside each project, group repos Discord-style, and detach synced windows.",
       p4Title: "Local MCP server with privacy guard",
       p4Desc:
         "Connect Claude, Cursor, or Antigravity to your local docs and tasks. Toggle the switch below to see how Nooki shields private notes:",

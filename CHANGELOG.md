@@ -2,6 +2,15 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.4.0] - 2026-12-28
+
+### Added
+- **Integrated Safe PTY Terminal (`nooki-terminal` + `TerminalWorkspace`)**:
+  - **Multi-tab & Resizable Split Panes**: dedicated full-page **Terminal** tab (`⌘4`) per project with multi-tab support (`⌘T` / `⌘W`, inline rename, live activity indicators), side-by-side (`⌘D`) and top/bottom (`⌘⇧D`) splits up to 6 visible panes, ability to pull existing tabs into a split (`⌥+click` or tab split action), draggable 50/50 splitters, and pane cycling (`⌘[` / `⌘]`).
+  - **Persistent Background & Shared Detached Sessions**: PTY processes stay alive across Git/Docs/Tasks switches, project switches, and `close_to_tray`, and detached project windows synchronize live with the same PTY sessions via a bounded scrollback ring buffer.
+  - **Safe Return to Project Root**: 1-click **Racine** button (main toolbar and per-pane header) using shell-specific injection-safe quoting (`zsh`/`bash`/`fish`/PowerShell/`cmd`), automatically blocked while a foreground child process is running.
+  - **Security & Ergonomics**: strict isolation from AI harness, MCP server, and Markdown renderer; stripped internal Nooki env vars (no leaked GitNook/GitHub/AI tokens); OSC 52 silent clipboard blocking; `⌘+click` `http://`/`https://`-only link opening; anti-pastejacking multiline paste confirmation modal (with *Paste without executing*); active-child confirmation on tab close; disk folder rename guard when terminals are open; clean process-group teardown on close/quit; and dedicated **Settings → Terminal** tab (shell selector, theme Auto/Dark/Light, font size, multiline paste guard toggle) plus modular `modules.terminal` toggle.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
