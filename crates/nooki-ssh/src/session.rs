@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use nooki_core::models::{SshAuthMethod, SshHostProfile};
 use russh::client::{self, Handle};
-use russh::keys::agent::client::AgentClient;
+use russh::keys::agent::client::{AgentClient, AgentStream};
 use russh::keys::{load_secret_key, Algorithm, PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh_sftp::client::SftpSession;
 use tokio::sync::oneshot;
@@ -433,8 +433,37 @@ fn is_encrypted_key_error(err: &russh::keys::Error) -> bool {
         || msg.contains("decrypt")
 }
 
+#[cfg(unix)]
+async fn connect_ssh_agent() -> Option<AgentClient<Box<dyn AgentStream + Send + Unpin>>> {
+    AgentClient::connect_env()
+        .await
+        .ok()
+        .map(AgentClient::dynamic)
+}
+
+#[cfg(windows)]
+async fn connect_ssh_agent() -> Option<AgentClient<Box<dyn AgentStream + Send + Unpin>>> {
+    if let Ok(pipe) = std::env::var("SSH_AUTH_SOCK") {
+        if let Ok(agent) = AgentClient::connect_named_pipe(pipe).await {
+            return Some(agent.dynamic());
+        }
+    }
+    if let Ok(agent) = AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent").await {
+        return Some(agent.dynamic());
+    }
+    AgentClient::connect_pageant()
+        .await
+        .ok()
+        .map(AgentClient::dynamic)
+}
+
+#[cfg(not(any(unix, windows)))]
+async fn connect_ssh_agent() -> Option<AgentClient<Box<dyn AgentStream + Send + Unpin>>> {
+    None
+}
+
 async fn try_agent_auth(handle: &mut Handle<NookiSshHandler>, user: &str) -> (bool, String) {
-    let Ok(mut agent) = AgentClient::connect_env().await else {
+    let Some(mut agent) = connect_ssh_agent().await else {
         return (false, "ssh-agent indisponible".to_string());
     };
     let Ok(identities) = agent.request_identities().await else {
