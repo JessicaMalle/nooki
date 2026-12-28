@@ -1,4 +1,5 @@
 import { FolderPlus, FolderSearch, Settings } from 'lucide-react';
+import { NookiIcon } from '@/context/AppIconContext';
 import { useI18n } from '@/i18n';
 
 interface HomeScreenProps {
@@ -36,10 +37,9 @@ export function HomeScreen({
           <div className="text-sm text-[var(--text-muted)]">{t.common.loading}</div>
         ) : (
           <div className="max-w-md w-full text-center">
-            <img
-              src="/nooki.png"
-              alt="DocNook"
-              className="w-20 h-20 mx-auto mb-5 object-contain opacity-95"
+            <NookiIcon
+              alt="Nooki"
+              className="w-20 h-20 mx-auto mb-5 rounded-3xl object-cover shadow-md opacity-95"
             />
             <h1 className="text-2xl font-bold tracking-tight">{t.appName}</h1>
             <p className="text-sm text-[var(--text-secondary)] mt-2 leading-relaxed">

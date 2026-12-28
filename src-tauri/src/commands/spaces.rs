@@ -26,6 +26,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State, WebviewWindow};
 use uuid::Uuid;
 
+use crate::app_icon::apply_dock_icon;
 use crate::commands::{allow_space_assets, build_project_summary, rebuild_universal_search_index};
 use crate::tray::refresh_tray_menu;
 use crate::watcher::MultiSpaceWatcher;
@@ -37,6 +38,12 @@ use crate::windows::{
 #[tauri::command]
 pub fn get_nooki_config() -> Result<NookiConfig, String> {
     load_nooki_config()
+}
+
+#[tauri::command]
+pub fn set_app_icon_preview(app: AppHandle, icon_id: String, is_dark: bool) -> Result<(), String> {
+    apply_dock_icon(&app, &icon_id, is_dark);
+    Ok(())
 }
 
 #[tauri::command]

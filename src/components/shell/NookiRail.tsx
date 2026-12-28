@@ -37,6 +37,7 @@ import {
 import type { MoveProjectDropInput } from '@/components/projects/ProjectsHubView';
 import { RailTooltip, type RailTooltipData } from '@/components/shell/RailTooltip';
 import { useActiveDrag, useDraggable, useDropTarget } from '@/context/DragDropContext';
+import { NookiIcon } from '@/context/AppIconContext';
 import { useModules } from '@/context/ModulesContext';
 import type { DragPayload, DropPosition } from '@/lib/dragDrop';
 import { computeProjectInitials } from '@/lib/initials';
@@ -1397,8 +1398,7 @@ export function NookiRail({
             aria-label="Recherche universelle (⌘K)"
             className="flex-1 min-w-0 flex items-center gap-2.5 p-1 -ml-1 rounded-xl hover:bg-[var(--bg-hover)] transition-colors cursor-pointer text-left"
           >
-            <img
-              src="/nooki.png"
+            <NookiIcon
               alt="Nooki"
               className="w-8 h-8 rounded-lg block object-cover shrink-0 shadow-xs ring-1 ring-black/10 dark:ring-white/15"
             />
@@ -1439,7 +1439,7 @@ export function NookiRail({
             aria-label="Recherche universelle (⌘K)"
             className="w-10 h-10 rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15 transition-opacity hover:opacity-90 cursor-pointer"
           >
-            <img src="/nooki.png" alt="Nooki" className="w-full h-full block object-cover" />
+            <NookiIcon alt="Nooki" className="w-full h-full block object-cover" />
           </button>
 
           <button

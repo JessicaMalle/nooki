@@ -1,4 +1,5 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type AppIconId = 'dynamic' | 'bright' | 'twilight' | 'leaf' | 'glass' | 'spookie';
 export type Locale = 'fr' | 'en';
 export type PageStatus = 'draft' | 'review' | 'done';
 export type AiRole = 'fast' | 'reasoning';
@@ -162,6 +163,7 @@ export interface NookiConfig {
   rail_width: number;
   modules: ModulesConfig;
   theme: ThemeMode;
+  app_icon?: AppIconId;
   locale: Locale;
   initials_mode: InitialsMode;
   close_to_tray: boolean;

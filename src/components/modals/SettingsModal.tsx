@@ -14,12 +14,16 @@ import {
   Sparkles,
   Terminal as TerminalIcon,
 } from 'lucide-react';
+import { AppIconPicker } from '@/components/modals/AppIconPicker';
 import { Modal } from '@/components/ui/Modal';
+import { useAppIcon } from '@/context/AppIconContext';
 import type { AppUpdaterState } from '@/hooks/useAppUpdater';
 import { useI18n } from '@/i18n';
+import { normalizeAppIconId } from '@/lib/appIcons';
 import { api, pickDirectory } from '@/lib/tauri';
 import type {
   AiProvider,
+  AppIconId,
   CliAvailability,
   InitialsMode,
   Locale,
@@ -85,6 +89,7 @@ export function SettingsModal({
   onToast,
 }: SettingsModalProps) {
   const { t } = useI18n();
+  const { setPreviewIconId } = useAppIcon();
   const baseId = useId();
   const [tab, setTab] = useState<SettingsTab>('general');
   const [draft, setDraft] = useState<NookiConfig>(config);
@@ -107,9 +112,11 @@ export function SettingsModal({
       const current = configRef.current;
       setDraft({
         ...current,
+        app_icon: normalizeAppIconId(current.app_icon),
         ai: { ...DEFAULT_AI, ...(current.ai ?? {}) },
         terminal: { ...DEFAULT_TERMINAL, ...(current.terminal ?? {}) },
       });
+      setPreviewIconId(null);
       setError(null);
       setGnStatus(null);
       setGhStatus(null);
@@ -121,8 +128,16 @@ export function SettingsModal({
         .terminalListShells()
         .then(setShells)
         .catch(() => setShells([]));
+    } else {
+      setPreviewIconId(null);
     }
-  }, [open]);
+  }, [open, setPreviewIconId]);
+
+  useEffect(() => {
+    return () => {
+      setPreviewIconId(null);
+    };
+  }, [setPreviewIconId]);
 
   const handleRefreshModels = async () => {
     setRefreshingCli(true);
@@ -266,6 +281,11 @@ export function SettingsModal({
 
   const selectedProvider = providers.find((p) => p.id === draft.ai.provider) ?? providers[0];
 
+  const handleClose = () => {
+    setPreviewIconId(null);
+    onClose();
+  };
+
   const handleSave = async () => {
     if (savingRef.current) return;
     savingRef.current = true;
@@ -273,6 +293,7 @@ export function SettingsModal({
     setError(null);
     try {
       await onSaveConfig(draft);
+      setPreviewIconId(null);
       onClose();
     } catch (e) {
       setError(String(e));
@@ -283,7 +304,7 @@ export function SettingsModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Paramètres Nooki" maxWidthClass="w-[700px]">
+    <Modal open={open} onClose={handleClose} title="Paramètres Nooki" maxWidthClass="w-[700px]">
       <div className="flex flex-col max-h-[78vh] overflow-hidden">
         {/* Tabs Navigation */}
         <div
@@ -360,6 +381,14 @@ export function SettingsModal({
                   </select>
                 </div>
               </div>
+
+              <AppIconPicker
+                value={normalizeAppIconId(draft.app_icon)}
+                onChange={(next: AppIconId) => {
+                  setDraft((d) => ({ ...d, app_icon: next }));
+                  setPreviewIconId(next);
+                }}
+              />
 
               <div>
                 <label
@@ -1329,7 +1358,7 @@ export function SettingsModal({
         >
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="px-4 py-2 rounded-xl text-sm bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
             {t.common.cancel}

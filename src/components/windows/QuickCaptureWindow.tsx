@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Check, CheckSquare, Send, Sparkles } from 'lucide-react';
+import { AppIconProvider, NookiIcon } from '@/context/AppIconContext';
 import { useTheme } from '@/hooks/useTheme';
 import { api } from '@/lib/tauri';
 import type { NookiConfig } from '@/types';
@@ -60,13 +61,14 @@ export function QuickCaptureWindow() {
   const taskableSpaces = (config?.spaces ?? []).filter((s) => s.kind !== 'sanctuary');
 
   return (
+    <AppIconProvider iconId={config?.app_icon} theme={config?.theme ?? 'system'} syncDock={false}>
     <div
       className="h-screen w-screen flex flex-col p-4 gap-3"
       style={{ backgroundColor: 'var(--bg-zen)', color: 'var(--text-primary)' }}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <img src="/nooki.png" alt="Nooki" className="w-6 h-6 rounded-lg object-cover" />
+          <NookiIcon alt="Nooki" className="w-6 h-6 rounded-lg object-cover" />
           <span className="text-xs font-semibold">Capture rapide Nooki</span>
         </div>
 
@@ -162,5 +164,6 @@ export function QuickCaptureWindow() {
         </button>
       </div>
     </div>
+    </AppIconProvider>
   );
 }

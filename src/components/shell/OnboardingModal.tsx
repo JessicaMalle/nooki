@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BookOpen, Check, Code2, Moon, Sparkles } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import { NookiIcon } from '@/context/AppIconContext';
 import type { MigrationSummary, ModulesConfig } from '@/types';
 
 interface OnboardingModalProps {
@@ -38,8 +39,7 @@ export function OnboardingModal({ open, migration, onSelectProfile }: Onboarding
     <Modal open={open} onClose={() => {}} title="Bienvenue dans Nooki ✨" maxWidth="max-w-xl">
       <div className="p-6 flex flex-col gap-5 text-sm">
         <div className="flex items-center gap-4">
-          <img
-            src="/nooki.png"
+          <NookiIcon
             alt="Nooki"
             className="w-16 h-16 rounded-2xl object-cover shadow-md ring-1 ring-white/15"
           />

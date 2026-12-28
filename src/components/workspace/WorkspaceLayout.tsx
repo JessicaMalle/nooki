@@ -10,6 +10,7 @@ import { RunDrawer, type DrawerTab } from '@/components/harness/RunDrawer';
 import { InitDocNookModal } from '@/components/modals/InitDocNookModal';
 import { NewPageModal } from '@/components/modals/NewPageModal';
 import { Sidebar } from '@/components/workspace/Sidebar';
+import { NookiIcon } from '@/context/AppIconContext';
 import { useI18n } from '@/i18n';
 import { api } from '@/lib/tauri';
 import type {
@@ -749,10 +750,9 @@ export function WorkspaceLayout({
         <main className="flex-1 overflow-y-auto scroller px-8 md:px-16 py-10">
           {!workspace || !page || !activeRelPath || page.rel_path !== activeRelPath ? (
             <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
-              <img
-                src="/nooki.png"
-                alt="DocNook"
-                className="w-16 h-16 opacity-85 mb-4 object-contain"
+              <NookiIcon
+                alt="Nooki"
+                className="w-16 h-16 rounded-2xl opacity-90 mb-4 object-cover shadow-sm"
               />
               <h2 className="text-base font-semibold">{t.workspace.noPageSelected}</h2>
               <p className="text-xs text-[var(--text-muted)] mt-1.5 leading-relaxed">

@@ -5,6 +5,7 @@ import type {
   AiCommitResult,
   AiDocResult,
   AiRole,
+  AppIconId,
   ApplyProposalItem,
   ApplyProposalsResult,
   BacklinkItem,
@@ -78,6 +79,8 @@ import type {
 export const api = {
   // ── Unified Nooki Config, Spaces, Modules, Search & Multi-Window ──
   getNookiConfig: () => invoke<NookiConfig>('get_nooki_config'),
+  setAppIconPreview: (iconId: AppIconId, isDark: boolean) =>
+    invoke<void>('set_app_icon_preview', { iconId, isDark }),
   saveNookiConfig: (config: NookiConfig) =>
     invoke<NookiConfig>('save_nooki_config_cmd', { config }),
   applyModuleProfile: (profile: string) =>

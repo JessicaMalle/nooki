@@ -1,3 +1,4 @@
+mod app_icon;
 mod commands;
 mod tray;
 mod watcher;
@@ -60,6 +61,9 @@ pub fn run() {
                 let _ = allow_space_assets(app.handle(), space);
             }
 
+            let initial_is_dark = cfg.theme != "light";
+            app_icon::apply_dock_icon(app.handle(), &cfg.app_icon, initial_is_dark);
+
             setup_tray(app.handle(), &cfg.modules)?;
             Ok(())
         })
@@ -88,6 +92,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // Unified Nooki Spaces, Config, Modules, Search & Multi-Window
             commands::spaces::get_nooki_config,
+            commands::spaces::set_app_icon_preview,
             commands::spaces::save_nooki_config_cmd,
             commands::spaces::apply_module_profile,
             commands::spaces::update_modules,

@@ -11,7 +11,7 @@
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml/badge.svg?branch=main" alt="Security Audit" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
-    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.4.0/blue" alt="Latest Release" /></a>
+    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.4.1/blue" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://badgen.net/badge/license/MIT/purple" alt="MIT License" /></a>
   </p>
 </div>
@@ -30,7 +30,7 @@
 - **Integrated safe PTY terminal (`⌘4`)** — Native multi-tab shell per project (`portable-pty` + `xterm.js`) with resizable split panes (`⌘D` / `⌘⇧D`), persistent background sessions shared with detached windows, 1-click return to project root, anti-pastejacking multiline paste confirmation, OSC 52 blocking, and strict isolation from AI/MCP and Nooki secrets.
 - **Living documentation (DocNook)** — Notion-style Markdown editor (`/` slash menu, GitHub callouts, tables, live table of contents), internal link verification, and universal search (`⌘K` / `Ctrl+K`).
 - **Grimoire notes & project tasks** — Global Markdown notebook, per-repository tasks, and quick capture directly from the menu bar / system tray.
-- **Frictionless organization** — Resizable left rail (`⌘\`), Discord-style collapsible groups, quick project switcher (`⌘P`), detachable windows, and transactional project/folder renaming on disk with automatic rollback.
+- **Frictionless organization & custom app icons** — Resizable left rail (`⌘\`), Discord-style collapsible groups, quick project switcher (`⌘P`), detachable windows, transactional project/folder renaming on disk with automatic rollback, and a live macOS-style app icon picker (**Dynamic** auto Light/Dark + **Bright**, **Twilight**, **Leaf**, **Glass**, **Spookie**).
 - **Local MCP server & privacy** — `nooki` / `docnook` CLI with a built-in local MCP server to connect your AI agents (Claude, Cursor, Antigravity…) while strictly blocking access to spaces marked private.
 - **Signed automatic updates** — Built-in update detection, Ed25519 signature verification, and seamless in-app installation.
 

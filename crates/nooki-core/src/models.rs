@@ -18,6 +18,10 @@ fn default_theme() -> String {
     "system".to_string()
 }
 
+fn default_app_icon() -> String {
+    "dynamic".to_string()
+}
+
 fn default_locale() -> String {
     "fr".to_string()
 }
@@ -349,6 +353,8 @@ pub struct NookiConfig {
     pub modules: ModulesConfig,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_app_icon")]
+    pub app_icon: String,
     #[serde(default = "default_locale")]
     pub locale: String,
     #[serde(default = "default_initials_mode")]
@@ -388,6 +394,7 @@ impl Default for NookiConfig {
             rail_width: default_rail_width(),
             modules: ModulesConfig::default(),
             theme: default_theme(),
+            app_icon: default_app_icon(),
             locale: default_locale(),
             initials_mode: default_initials_mode(),
             close_to_tray: true,

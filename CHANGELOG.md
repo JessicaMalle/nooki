@@ -2,6 +2,13 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.4.1] - 2026-12-28
+
+### Added
+- **Refreshed Soft-3D Brand Identity & App Icon Picker (`AppIconPicker` + `app_icon.rs`)**:
+  - Redesigned Nooki app icon, full-body website mascot (`nooki-full.png`), and OpenGraph social card (`og-card.png`) in a modernized outline-free soft-3D macOS aesthetic.
+  - Added a live **App Icon** selector in **Settings → General** with **Dynamic** (auto-switching Light/Dark with system or app theme) plus 5 alternate icons (**Bright**, **Twilight**, **Leaf**, **Glass**, **Spookie**), updating both the macOS Dock icon at runtime (`NSApplication.setApplicationIconImage`) and all internal Nooki UI surfaces with instant preview and cancel rollback.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

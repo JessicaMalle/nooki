@@ -17,6 +17,7 @@ import { OnboardingModal } from '@/components/shell/OnboardingModal';
 import { RenameSpaceModal } from '@/components/shell/RenameSpaceModal';
 import { UniversalCommandPalette } from '@/components/shell/UniversalCommandPalette';
 import { UpdateBanner } from '@/components/shell/UpdateBanner';
+import { AppIconProvider, NookiIcon } from '@/context/AppIconContext';
 import { DragDropProvider } from '@/context/DragDropContext';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { useAppUpdater } from '@/hooks/useAppUpdater';
@@ -69,6 +70,7 @@ const DEFAULT_CONFIG: NookiConfig = {
     active_profile: 'full',
   },
   theme: 'system',
+  app_icon: 'dynamic',
   locale: 'fr',
   initials_mode: 'smart',
   close_to_tray: true,
@@ -554,7 +556,8 @@ export function App() {
 
   return (
     <I18nProvider locale={config.locale}>
-      <ModulesProvider modules={config.modules}>
+      <AppIconProvider iconId={config.app_icon} theme={config.theme}>
+        <ModulesProvider modules={config.modules}>
         <DragDropProvider>
           <div className="h-screen w-screen flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
             {/* Concept A: Unified 3-Zone Left Rail */}
@@ -772,8 +775,7 @@ export function App() {
 
                 {activeTarget.kind === 'space' && !activeSpace && (
                   <div className="flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center">
-                    <img
-                      src="/nooki.png"
+                    <NookiIcon
                       alt="Nooki"
                       className="w-20 h-20 rounded-3xl object-cover shadow-lg ring-1 ring-white/15"
                     />
@@ -955,6 +957,7 @@ export function App() {
           </div>
         </DragDropProvider>
       </ModulesProvider>
+      </AppIconProvider>
     </I18nProvider>
   );
 }
