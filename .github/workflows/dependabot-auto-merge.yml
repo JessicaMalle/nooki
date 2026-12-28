@@ -2,12 +2,17 @@ name: Dependabot Auto-Merge
 
 on:
   workflow_run:
-    workflows: ["CI"]
+    workflows: ["CI", "Security Audit"]
     types: [completed]
 
 permissions:
+  actions: read
   contents: write
   pull-requests: write
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
 
 jobs:
   auto-merge:
@@ -22,8 +27,38 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
+          RUNS_JSON=$(gh api "repos/${GH_REPO}/actions/runs?head_sha=${HEAD_SHA}&event=pull_request&per_page=50")
+          GATES_STATUS=$(printf '%s' "$RUNS_JSON" | python3 -c '
+          import json, sys
+
+          required = ("CI", "Security Audit")
+          runs = json.load(sys.stdin).get("workflow_runs", [])
+          latest = {}
+          for r in sorted(runs, key=lambda x: x.get("id", 0), reverse=True):
+              name = r.get("name")
+              if name in required and name not in latest:
+                  latest[name] = (r.get("status"), r.get("conclusion"))
+
+          if any(name not in latest or latest[name][0] != "completed" for name in required):
+              print("pending")
+          elif all(latest[name][1] == "success" for name in required):
+              print("success")
+          else:
+              print("failed")
+          ')
+
+          if [ "$GATES_STATUS" = "pending" ]; then
+            echo "Waiting for both CI and Security Audit to complete on ${HEAD_SHA}."
+            exit 0
+          fi
+          if [ "$GATES_STATUS" != "success" ]; then
+            echo "Required checks (CI + Security Audit) did not all succeed on ${HEAD_SHA}; skipping auto-merge."
+            exit 0
+          fi
+
           if [ -z "$PR_NUMBER" ]; then
             PR_NUMBER=$(gh pr list --state open --head "$HEAD_BRANCH" --json number -q '.[0].number')
           fi
