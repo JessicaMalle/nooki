@@ -75,6 +75,7 @@ pub fn load_nooki_config() -> Result<NookiConfig, String> {
             space.auto_sync_enabled = false;
         }
     }
+    cfg.terminal.font_size = cfg.terminal.font_size.clamp(10, 24);
     Ok(cfg)
 }
 
@@ -86,6 +87,8 @@ pub fn save_nooki_config(cfg: &NookiConfig) -> Result<(), String> {
             space.auto_sync_enabled = false;
         }
     }
+    sanitized.terminal.font_size = sanitized.terminal.font_size.clamp(10, 24);
+    sanitized.terminal.shell = sanitized.terminal.shell.trim().to_string();
     let path = config_file_path()?;
     let json = serde_json::to_string_pretty(&sanitized)
         .map_err(|e| format!("Sérialisation config Nooki impossible: {e}"))?;

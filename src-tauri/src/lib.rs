@@ -8,16 +8,42 @@ use std::sync::Arc;
 use docnook_core::harness::HarnessManager;
 use nooki_core::config::{config_guard, load_nooki_config, save_nooki_config};
 use nooki_notes::ensure_default_sanctuary;
-use tauri::{Manager, WindowEvent};
+use nooki_terminal::{TerminalCallbacks, TerminalManager};
+use serde::Serialize;
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 use crate::commands::allow_space_assets;
 use crate::tray::setup_tray;
 use crate::watcher::MultiSpaceWatcher;
 
+#[derive(Debug, Clone, Serialize)]
+struct TerminalSessionsChangedPayload {
+    space_id: String,
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .setup(|app| {
+    let terminal_manager = Arc::new(TerminalManager::default());
+    let terminal_for_setup = Arc::clone(&terminal_manager);
+
+    let app = tauri::Builder::default()
+        .setup(move |app| {
+            let output_handle = app.handle().clone();
+            let sessions_handle = app.handle().clone();
+            terminal_for_setup.set_callbacks(TerminalCallbacks {
+                on_output: Some(Arc::new(move |ev| {
+                    let _ = output_handle.emit("nooki:terminal-output", ev);
+                })),
+                on_sessions_changed: Some(Arc::new(move |space_id| {
+                    let _ = sessions_handle.emit(
+                        "nooki:terminal-sessions-changed",
+                        TerminalSessionsChangedPayload {
+                            space_id: space_id.to_string(),
+                        },
+                    );
+                })),
+            });
+
             let cfg = {
                 let _guard =
                     config_guard().map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
@@ -54,6 +80,7 @@ pub fn run() {
         })
         .manage(MultiSpaceWatcher::default())
         .manage(Arc::new(HarnessManager::default()))
+        .manage(terminal_manager)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
@@ -230,7 +257,31 @@ pub fn run() {
             commands::forge::link_github_repo_cmd,
             commands::forge::list_github_repos,
             commands::forge::search_github_repos_cmd,
+            // Integrated Safe PTY Terminal
+            commands::terminal::terminal_list_shells,
+            commands::terminal::terminal_list_sessions,
+            commands::terminal::terminal_create_session,
+            commands::terminal::terminal_attach_session,
+            commands::terminal::terminal_write,
+            commands::terminal::terminal_resize,
+            commands::terminal::terminal_rename_session,
+            commands::terminal::terminal_clear_scrollback,
+            commands::terminal::terminal_return_to_root,
+            commands::terminal::terminal_close_session,
+            commands::terminal::terminal_close_space_sessions,
+            commands::terminal::terminal_open_external_url,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Nooki application");
+        .build(tauri::generate_context!())
+        .expect("error while building Nooki application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            if let Some(t) = app_handle.try_state::<Arc<TerminalManager>>() {
+                t.close_all();
+            }
+            if let Some(w) = app_handle.try_state::<MultiSpaceWatcher>() {
+                w.stop_all();
+            }
+        }
+    });
 }

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   BookOpen,
   CheckSquare,
@@ -9,6 +10,7 @@ import {
   Palette,
   Pencil,
   Search,
+  Terminal as TerminalIcon,
 } from 'lucide-react';
 import { useModules } from '@/context/ModulesContext';
 import { computeProjectInitials } from '@/lib/initials';
@@ -20,6 +22,7 @@ import type {
   ProjectTabMode,
   RepoSummary,
   SpaceEntry,
+  TerminalSessionsChangedEvent,
 } from '@/types';
 
 const GitWorkspace = lazy(() =>
@@ -30,6 +33,9 @@ const WorkspaceLayout = lazy(() =>
 );
 const TasksWorkspace = lazy(() =>
   import('@/components/tasks/TasksWorkspace').then((m) => ({ default: m.TasksWorkspace }))
+);
+const TerminalWorkspace = lazy(() =>
+  import('@/components/terminal/TerminalWorkspace').then((m) => ({ default: m.TerminalWorkspace }))
 );
 const GrimoireWorkspace = lazy(() =>
   import('@/components/notes/GrimoireWorkspace').then((m) => ({ default: m.GrimoireWorkspace }))
@@ -90,10 +96,19 @@ export function ProjectWorkspace({
   onToast,
 }: ProjectWorkspaceProps) {
   const modules = useModules();
-  const defaultTab: ProjectTabMode = initialMode ?? (modules.git ? 'git' : modules.docs ? 'docs' : 'tasks');
-  const [mode, setMode] = useState<ProjectTabMode>(defaultTab);
+  const fallbackTab: ProjectTabMode = modules.git
+    ? 'git'
+    : modules.docs
+      ? 'docs'
+      : modules.tasks
+        ? 'tasks'
+        : modules.terminal
+          ? 'terminal'
+          : 'git';
+  const [mode, setMode] = useState<ProjectTabMode>(initialMode ?? fallbackTab);
   const [jumpRelPath, setJumpRelPath] = useState<string | null>(initialDocRelPath ?? null);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
+  const [activeTerminalCount, setActiveTerminalCount] = useState(0);
   const linkMenuRef = useRef<HTMLDivElement>(null);
 
   const grimoires = useMemo(
@@ -128,16 +143,54 @@ export function ProjectWorkspace({
     }
   }, [initialDocRelPath, modules.docs]);
 
+  // Track active background terminal sessions for this project (badge on Terminal tab)
   useEffect(() => {
-    if (mode === 'git' && !modules.git) setMode(modules.docs ? 'docs' : 'tasks');
-    else if (mode === 'docs' && !modules.docs) setMode(modules.git ? 'git' : 'tasks');
-    else if (mode === 'tasks' && !modules.tasks) setMode(modules.git ? 'git' : 'docs');
-    else if (mode === 'linked_notes' && (!modules.grimoires || !linkedGrimoire)) {
-      setMode(modules.git ? 'git' : 'docs');
+    if (!modules.terminal) {
+      setActiveTerminalCount(0);
+      return;
     }
-  }, [mode, modules, linkedGrimoire]);
+    let active = true;
+    const refreshCount = () => {
+      void api
+        .terminalListSessions(space.id)
+        .then((list) => {
+          if (active) {
+            setActiveTerminalCount(list.filter((s) => s.alive).length);
+          }
+        })
+        .catch(() => {});
+    };
+    refreshCount();
 
-  // Cmd+1 / Cmd+2 / Cmd+3 / Cmd+4 contextual project mode switching
+    let unlisten: (() => void) | null = null;
+    void listen<TerminalSessionsChangedEvent>('nooki:terminal-sessions-changed', (ev) => {
+      if (active && ev.payload.space_id === space.id) {
+        refreshCount();
+      }
+    })
+      .then((fn) => {
+        if (!active) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [space.id, modules.terminal]);
+
+  useEffect(() => {
+    if (mode === 'git' && !modules.git) setMode(fallbackTab);
+    else if (mode === 'docs' && !modules.docs) setMode(fallbackTab);
+    else if (mode === 'tasks' && !modules.tasks) setMode(fallbackTab);
+    else if (mode === 'terminal' && !modules.terminal) setMode(fallbackTab);
+    else if (mode === 'linked_notes' && (!modules.grimoires || !linkedGrimoire)) {
+      setMode(fallbackTab);
+    }
+  }, [mode, modules, linkedGrimoire, fallbackTab]);
+
+  // Cmd+1 / Cmd+2 / Cmd+3 / Cmd+4 / Cmd+5 contextual project mode switching
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
@@ -150,7 +203,13 @@ export function ProjectWorkspace({
       } else if (e.key === '3' && modules.tasks) {
         e.preventDefault();
         setMode('tasks');
-      } else if (e.key === '4' && modules.grimoires && linkedGrimoire) {
+      } else if (e.key === '4' && modules.terminal) {
+        e.preventDefault();
+        setMode('terminal');
+      } else if (e.key === '4' && !modules.terminal && modules.grimoires && linkedGrimoire) {
+        e.preventDefault();
+        setMode('linked_notes');
+      } else if (e.key === '5' && modules.grimoires && linkedGrimoire) {
         e.preventDefault();
         setMode('linked_notes');
       }
@@ -279,12 +338,38 @@ export function ProjectWorkspace({
               <span>Tâches</span>
             </button>
           )}
+          {modules.terminal && (
+            <button
+              type="button"
+              aria-pressed={mode === 'terminal'}
+              onClick={() => setMode('terminal')}
+              title={
+                activeTerminalCount > 0
+                  ? `Terminal (⌘4) — ${activeTerminalCount} session(s) active(s)`
+                  : 'Terminal (⌘4)'
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                mode === 'terminal'
+                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <TerminalIcon className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Terminal</span>
+              {activeTerminalCount > 0 && (
+                <span
+                  aria-label={`${activeTerminalCount} session(s) active(s)`}
+                  className="w-1.5 h-1.5 rounded-full bg-[var(--status-success)] shrink-0"
+                />
+              )}
+            </button>
+          )}
           {modules.grimoires && linkedGrimoire && (
             <button
               type="button"
               aria-pressed={mode === 'linked_notes'}
               onClick={() => setMode('linked_notes')}
-              title={`Grimoire privé lié : ${linkedGrimoire.name} (⌘4)`}
+              title={`Grimoire privé lié : ${linkedGrimoire.name} (${modules.terminal ? '⌘5' : '⌘4'})`}
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 mode === 'linked_notes'
                   ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
@@ -453,6 +538,10 @@ export function ProjectWorkspace({
               }}
               onToast={onToast}
             />
+          )}
+
+          {mode === 'terminal' && modules.terminal && (
+            <TerminalWorkspace space={space} config={config} onToast={onToast} />
           )}
 
           {mode === 'linked_notes' && modules.grimoires && linkedGrimoire && (

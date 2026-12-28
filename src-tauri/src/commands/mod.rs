@@ -3,6 +3,7 @@ pub mod forge;
 pub mod git;
 pub mod notes;
 pub mod spaces;
+pub mod terminal;
 
 use std::fs;
 use std::path::Path;

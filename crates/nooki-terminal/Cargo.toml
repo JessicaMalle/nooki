@@ -1,0 +1,17 @@
+[package]
+name = "nooki-terminal"
+version = "0.3.0"
+edition = "2021"
+description = "Safe cross-platform PTY session manager for Nooki"
+
+[dependencies]
+chrono = "0.4"
+portable-pty = "0.9"
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

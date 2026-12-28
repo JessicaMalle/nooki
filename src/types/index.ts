@@ -5,7 +5,8 @@ export type AiRole = 'fast' | 'reasoning';
 export type InitialsMode = 'smart' | 'first_two' | 'first_last';
 export type SpaceKind = 'project' | 'grimoire' | 'sanctuary';
 export type EditorViewMode = 'reading' | 'wysiwyg' | 'live' | 'source';
-export type ProjectTabMode = 'git' | 'docs' | 'tasks' | 'linked_notes';
+export type ProjectTabMode = 'git' | 'docs' | 'tasks' | 'terminal' | 'linked_notes';
+export type TerminalThemeMode = 'auto' | 'dark' | 'light';
 export type ProjectSortMode = 'manual' | 'recent' | 'activity' | 'alpha';
 
 export interface ProjectGroup {
@@ -75,8 +76,53 @@ export interface ModulesConfig {
   sanctuary: boolean;
   tasks: boolean;
   forge: boolean;
+  terminal: boolean;
   onboarding_completed: boolean;
   active_profile: string;
+}
+
+export interface TerminalConfig {
+  shell: string;
+  font_size: number;
+  theme_mode: TerminalThemeMode;
+  confirm_multiline_paste: boolean;
+}
+
+export interface TerminalShellOption {
+  path: string;
+  name: string;
+  is_default: boolean;
+}
+
+export interface TerminalSessionInfo {
+  id: string;
+  space_id: string;
+  title: string;
+  cwd: string;
+  shell: string;
+  created_at: number;
+  alive: boolean;
+  exit_code: number | null;
+  has_running_child: boolean;
+  cols: number;
+  rows: number;
+}
+
+export interface TerminalAttachPayload {
+  session: TerminalSessionInfo;
+  snapshot: string;
+  seq: number;
+}
+
+export interface TerminalOutputEvent {
+  session_id: string;
+  space_id: string;
+  seq: number;
+  data: string;
+}
+
+export interface TerminalSessionsChangedEvent {
+  space_id: string;
 }
 
 export interface GitNookConfig {
@@ -124,6 +170,7 @@ export interface NookiConfig {
   github: GitHubConfig;
   ai: UnifiedAiConfig;
   mcp: McpConfig;
+  terminal: TerminalConfig;
   migration: MigrationSummary | null;
 }
 

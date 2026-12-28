@@ -1,0 +1,1259 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import {
+  AlertTriangle,
+  Columns2,
+  Eraser,
+  FolderRoot,
+  Maximize2,
+  Minimize2,
+  Plus,
+  RotateCw,
+  Rows2,
+  Search,
+  ShieldCheck,
+  Terminal as TerminalIcon,
+  X,
+} from 'lucide-react';
+import {
+  TerminalViewport,
+  type TerminalViewportHandle,
+} from '@/components/terminal/TerminalViewport';
+import {
+  MAX_VISIBLE_PANES,
+  countLeaves,
+  createLeaf,
+  findPaneById,
+  findPaneBySession,
+  getAdjacentPaneId,
+  getCachedSpaceSplitLayout,
+  listLeaves,
+  pruneMissingSessions,
+  removePane,
+  replacePaneSession,
+  setCachedSpaceSplitLayout,
+  splitPane,
+  updateSplitRatio,
+  type SplitBranch,
+  type SplitDirection,
+  type SplitLeaf,
+  type SplitNode,
+} from '@/components/terminal/splitLayout';
+import {
+  countPasteLines,
+  resolveTerminalIsDark,
+  stripTrailingNewlines,
+} from '@/components/terminal/terminalTheme';
+import { Modal } from '@/components/ui/Modal';
+import { api } from '@/lib/tauri';
+import type {
+  NookiConfig,
+  SpaceEntry,
+  TerminalConfig,
+  TerminalSessionInfo,
+  TerminalSessionsChangedEvent,
+} from '@/types';
+
+const DEFAULT_TERMINAL_CONFIG: TerminalConfig = {
+  shell: '',
+  font_size: 13,
+  theme_mode: 'auto',
+  confirm_multiline_paste: true,
+};
+
+interface TerminalWorkspaceProps {
+  space: SpaceEntry;
+  config: NookiConfig;
+  onToast: (msg: string) => void;
+}
+
+interface PendingPasteState {
+  paneId: string;
+  text: string;
+}
+
+interface SplitBranchViewProps {
+  node: SplitBranch;
+  renderNode: (child: SplitNode) => React.ReactNode;
+  onResizeSplit: (splitId: string, ratio: number) => void;
+}
+
+function SplitBranchView({ node, renderNode, onResizeSplit }: SplitBranchViewProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const isHorizontal = node.direction === 'horizontal';
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    setDragging(true);
+    document.documentElement.setAttribute('data-dragging', 'true');
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    if (isHorizontal && rect.width > 0) {
+      onResizeSplit(node.id, (e.clientX - rect.left) / rect.width);
+    } else if (!isHorizontal && rect.height > 0) {
+      onResizeSplit(node.id, (e.clientY - rect.top) / rect.height);
+    }
+  };
+
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setDragging(false);
+    document.documentElement.removeAttribute('data-dragging');
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className={`flex-1 flex min-w-0 min-h-0 overflow-hidden ${isHorizontal ? 'flex-row' : 'flex-col'}`}
+    >
+      <div
+        className="flex min-w-0 min-h-0 overflow-hidden"
+        style={{ flexGrow: node.ratio, flexShrink: 1, flexBasis: 0 }}
+      >
+        {renderNode(node.first)}
+      </div>
+
+      {/* Draggable resize splitter (double-click resets to 50/50) */}
+      <div
+        role="separator"
+        aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
+        aria-label={
+          isHorizontal
+            ? 'Redimensionner les volets gauche et droite'
+            : 'Redimensionner les volets haut et bas'
+        }
+        title="Glisser pour redimensionner · Double-cliquer pour 50/50"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onDoubleClick={() => onResizeSplit(node.id, 0.5)}
+        className={`nooki-terminal-splitter shrink-0 flex items-center justify-center select-none touch-none ${
+          isHorizontal ? 'w-1.5 cursor-col-resize' : 'h-1.5 cursor-row-resize'
+        } ${dragging ? 'is-dragging' : ''}`}
+      >
+        <span
+          className={`rounded-full transition-colors ${
+            isHorizontal ? 'w-[1.5px] h-full' : 'h-[1.5px] w-full'
+          }`}
+          style={{
+            backgroundColor: dragging ? 'var(--accent)' : 'var(--border-subtle)',
+          }}
+        />
+      </div>
+
+      <div
+        className="flex min-w-0 min-h-0 overflow-hidden"
+        style={{ flexGrow: 1 - node.ratio, flexShrink: 1, flexBasis: 0 }}
+      >
+        {renderNode(node.second)}
+      </div>
+    </div>
+  );
+}
+
+export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceProps) {
+  const terminalCfg = config.terminal ?? DEFAULT_TERMINAL_CONFIG;
+  const viewportRefs = useRef<Map<string, TerminalViewportHandle>>(new Map());
+  const autoSpawnedSpaceRef = useRef<string | null>(null);
+  const tabButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+
+  const [sessions, setSessions] = useState<TerminalSessionInfo[]>([]);
+  const [layoutRoot, setLayoutRoot] = useState<SplitNode | null>(() => {
+    return getCachedSpaceSplitLayout(space.id)?.root ?? null;
+  });
+  const [focusedPaneId, setFocusedPaneId] = useState<string | null>(() => {
+    return getCachedSpaceSplitLayout(space.id)?.focusedPaneId ?? null;
+  });
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+
+  // Inline tab rename state
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  // Safety modals: anti-pastejacking & active child confirmation on close
+  const [pendingPaste, setPendingPaste] = useState<PendingPasteState | null>(null);
+  const [pendingCloseSession, setPendingCloseSession] = useState<TerminalSessionInfo | null>(null);
+
+  // System dark mode media query watcher for theme_mode === 'auto' && config.theme === 'system'
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Restore cached layout when switching between projects
+  useEffect(() => {
+    const cached = getCachedSpaceSplitLayout(space.id);
+    setLayoutRoot(cached?.root ?? null);
+    setFocusedPaneId(cached?.focusedPaneId ?? null);
+  }, [space.id]);
+
+  // Persist current split layout in memory so returning from Git/Docs/Tasks preserves splits
+  useEffect(() => {
+    if (layoutRoot && focusedPaneId) {
+      setCachedSpaceSplitLayout(space.id, { root: layoutRoot, focusedPaneId });
+    } else if (!layoutRoot) {
+      setCachedSpaceSplitLayout(space.id, null);
+    }
+  }, [space.id, layoutRoot, focusedPaneId]);
+
+  const isDark = useMemo(
+    () => resolveTerminalIsDark(config.theme, terminalCfg.theme_mode, systemPrefersDark),
+    [config.theme, terminalCfg.theme_mode, systemPrefersDark]
+  );
+
+  const reconcileLayout = useCallback((list: TerminalSessionInfo[]) => {
+    const validIds = new Set(list.map((s) => s.id));
+    setLayoutRoot((prevRoot) => {
+      const pruned = pruneMissingSessions(prevRoot, validIds);
+      if (pruned) {
+        setFocusedPaneId((prevFocus) => {
+          if (prevFocus && findPaneById(pruned, prevFocus)) return prevFocus;
+          return listLeaves(pruned)[0]?.paneId ?? null;
+        });
+        return pruned;
+      }
+      if (list.length > 0) {
+        const leaf = createLeaf(list[0].id);
+        setFocusedPaneId(leaf.paneId);
+        return leaf;
+      }
+      setFocusedPaneId(null);
+      return null;
+    });
+  }, []);
+
+  const loadSessions = useCallback(
+    async (autoCreateIfEmpty: boolean) => {
+      try {
+        const list = await api.terminalListSessions(space.id);
+        if (
+          list.length === 0 &&
+          autoCreateIfEmpty &&
+          autoSpawnedSpaceRef.current !== space.id
+        ) {
+          autoSpawnedSpaceRef.current = space.id;
+          const created = await api.terminalCreateSession({ spaceId: space.id });
+          const nextList = [created];
+          setSessions(nextList);
+          reconcileLayout(nextList);
+          return;
+        }
+        setSessions(list);
+        reconcileLayout(list);
+      } catch (err) {
+        onToast(String(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [space.id, onToast, reconcileLayout]
+  );
+
+  // Initial load & project switch
+  useEffect(() => {
+    setLoading(true);
+    void loadSessions(true);
+  }, [loadSessions]);
+
+  // Cross-window synchronization (shared sessions between main and detached windows)
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    const bind = async () => {
+      try {
+        unlisten = await listen<TerminalSessionsChangedEvent>(
+          'nooki:terminal-sessions-changed',
+          (ev) => {
+            if (!active || ev.payload.space_id !== space.id) return;
+            void loadSessions(false);
+          }
+        );
+      } catch {
+        // Ignore in non-Tauri test environments
+      }
+    };
+    void bind();
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [space.id, loadSessions]);
+
+  // Periodically refresh running-child status indicators while terminal tab is open
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      void api
+        .terminalListSessions(space.id)
+        .then((list) => setSessions(list))
+        .catch(() => {});
+    }, 2500);
+    return () => window.clearInterval(id);
+  }, [space.id]);
+
+  const sessionMap = useMemo(() => {
+    const map = new Map<string, TerminalSessionInfo>();
+    for (const s of sessions) map.set(s.id, s);
+    return map;
+  }, [sessions]);
+
+  const visibleLeaves = useMemo(() => listLeaves(layoutRoot), [layoutRoot]);
+  const visiblePaneCount = visibleLeaves.length;
+  const visibleSessionIds = useMemo(
+    () => new Set(visibleLeaves.map((l) => l.sessionId)),
+    [visibleLeaves]
+  );
+
+  const focusedLeaf = useMemo(
+    () => findPaneById(layoutRoot, focusedPaneId ?? '') ?? visibleLeaves[0] ?? null,
+    [layoutRoot, focusedPaneId, visibleLeaves]
+  );
+
+  const activeSession = useMemo(
+    () => (focusedLeaf ? (sessionMap.get(focusedLeaf.sessionId) ?? null) : null),
+    [focusedLeaf, sessionMap]
+  );
+
+  // Keep selected tab scrolled into view inside the single-row tablist
+  useEffect(() => {
+    if (!activeSession) return;
+    const el = tabButtonRefs.current.get(activeSession.id);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [activeSession]);
+
+  const focusPane = useCallback((paneId: string) => {
+    setFocusedPaneId(paneId);
+    window.setTimeout(() => {
+      viewportRefs.current.get(paneId)?.focus();
+    }, 15);
+  }, []);
+
+  const handleSelectTab = useCallback(
+    (sessionId: string) => {
+      if (!layoutRoot) {
+        const leaf = createLeaf(sessionId);
+        setLayoutRoot(leaf);
+        setFocusedPaneId(leaf.paneId);
+        return;
+      }
+      // If this tab is already displayed in a split pane, simply focus that pane
+      const existingPane = findPaneBySession(layoutRoot, sessionId);
+      if (existingPane) {
+        focusPane(existingPane.paneId);
+        return;
+      }
+      // Otherwise display it in the currently focused pane
+      const targetPaneId = focusedLeaf?.paneId ?? visibleLeaves[0]?.paneId;
+      if (!targetPaneId) return;
+      setLayoutRoot((prev) => (prev ? replacePaneSession(prev, targetPaneId, sessionId) : prev));
+      focusPane(targetPaneId);
+    },
+    [layoutRoot, focusedLeaf, visibleLeaves, focusPane]
+  );
+
+  const handleSplitWithExistingSession = useCallback(
+    (sessionId: string, direction: SplitDirection = 'horizontal', targetPaneId?: string) => {
+      if (!layoutRoot) {
+        const leaf = createLeaf(sessionId);
+        setLayoutRoot(leaf);
+        setFocusedPaneId(leaf.paneId);
+        return;
+      }
+      const existing = findPaneBySession(layoutRoot, sessionId);
+      if (existing) {
+        focusPane(existing.paneId);
+        return;
+      }
+      if (countLeaves(layoutRoot) >= MAX_VISIBLE_PANES) {
+        onToast(`Maximum ${MAX_VISIBLE_PANES} volets scindés simultanés.`);
+        return;
+      }
+      const anchor = targetPaneId ?? focusedLeaf?.paneId ?? visibleLeaves[0]?.paneId;
+      if (!anchor) return;
+      const { root, newPaneId } = splitPane(layoutRoot, anchor, direction, sessionId);
+      setLayoutRoot(root);
+      if (newPaneId) {
+        focusPane(newPaneId);
+      }
+    },
+    [layoutRoot, focusedLeaf, visibleLeaves, focusPane, onToast]
+  );
+
+  const handleCreateTab = useCallback(async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      const created = await api.terminalCreateSession({ spaceId: space.id });
+      setSessions((prev) => (prev.some((s) => s.id === created.id) ? prev : [...prev, created]));
+      setLayoutRoot((prev) => {
+        if (!prev) {
+          const leaf = createLeaf(created.id);
+          setFocusedPaneId(leaf.paneId);
+          return leaf;
+        }
+        const target = focusedLeaf?.paneId ?? listLeaves(prev)[0]?.paneId;
+        if (!target) {
+          const leaf = createLeaf(created.id);
+          setFocusedPaneId(leaf.paneId);
+          return leaf;
+        }
+        setFocusedPaneId(target);
+        return replacePaneSession(prev, target, created.id);
+      });
+    } catch (err) {
+      onToast(String(err));
+    } finally {
+      setCreating(false);
+    }
+  }, [creating, space.id, focusedLeaf, onToast]);
+
+  const handleSplitNewSession = useCallback(
+    async (direction: SplitDirection, targetPaneId?: string) => {
+      if (creating) return;
+      if (layoutRoot && countLeaves(layoutRoot) >= MAX_VISIBLE_PANES) {
+        onToast(`Maximum ${MAX_VISIBLE_PANES} volets scindés simultanés.`);
+        return;
+      }
+      setCreating(true);
+      try {
+        const created = await api.terminalCreateSession({ spaceId: space.id });
+        setSessions((prev) => (prev.some((s) => s.id === created.id) ? prev : [...prev, created]));
+        setLayoutRoot((prev) => {
+          if (!prev) {
+            const leaf = createLeaf(created.id);
+            setFocusedPaneId(leaf.paneId);
+            return leaf;
+          }
+          const anchor = targetPaneId ?? focusedLeaf?.paneId ?? listLeaves(prev)[0]?.paneId;
+          if (!anchor) {
+            const leaf = createLeaf(created.id);
+            setFocusedPaneId(leaf.paneId);
+            return leaf;
+          }
+          const { root, newPaneId } = splitPane(prev, anchor, direction, created.id);
+          if (newPaneId) {
+            setFocusedPaneId(newPaneId);
+          }
+          return root;
+        });
+      } catch (err) {
+        onToast(String(err));
+      } finally {
+        setCreating(false);
+      }
+    },
+    [creating, layoutRoot, space.id, focusedLeaf, onToast]
+  );
+
+  const handleUnpinPaneFromSplit = useCallback(
+    (paneId: string) => {
+      setLayoutRoot((prev) => {
+        if (!prev || countLeaves(prev) <= 1) return prev;
+        const next = removePane(prev, paneId);
+        if (next) {
+          const nextFocus = listLeaves(next)[0]?.paneId ?? null;
+          setFocusedPaneId((curr) => (curr === paneId ? nextFocus : curr));
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleCollapseToSinglePane = useCallback(
+    (paneId?: string) => {
+      const target = findPaneById(layoutRoot, paneId ?? focusedLeaf?.paneId ?? '');
+      if (!target) return;
+      const single = createLeaf(target.sessionId);
+      setLayoutRoot(single);
+      focusPane(single.paneId);
+    },
+    [layoutRoot, focusedLeaf, focusPane]
+  );
+
+  const handleCyclePane = useCallback(
+    (delta: 1 | -1) => {
+      const nextId = getAdjacentPaneId(layoutRoot, focusedLeaf?.paneId ?? null, delta);
+      if (nextId) focusPane(nextId);
+    },
+    [layoutRoot, focusedLeaf, focusPane]
+  );
+
+  const handleResizeSplit = useCallback((splitId: string, ratio: number) => {
+    setLayoutRoot((prev) => (prev ? updateSplitRatio(prev, splitId, ratio) : prev));
+  }, []);
+
+  const handleReturnToProjectRoot = useCallback(
+    async (session: TerminalSessionInfo, paneId: string) => {
+      try {
+        await api.terminalReturnToRoot(session.id);
+        viewportRefs.current.get(paneId)?.focus();
+      } catch (err) {
+        onToast(String(err));
+      }
+    },
+    [onToast]
+  );
+
+  const performCloseSession = useCallback(
+    async (sessionId: string) => {
+      try {
+        await api.terminalCloseSession(sessionId);
+        setSessions((prev) => {
+          const next = prev.filter((s) => s.id !== sessionId);
+          reconcileLayout(next);
+          return next;
+        });
+      } catch (err) {
+        onToast(String(err));
+      }
+    },
+    [onToast, reconcileLayout]
+  );
+
+  const requestCloseSession = useCallback(
+    async (session: TerminalSessionInfo) => {
+      // Refresh live child status before deciding whether to ask confirmation
+      let latest = session;
+      try {
+        const currentList = await api.terminalListSessions(space.id);
+        setSessions(currentList);
+        latest = currentList.find((s) => s.id === session.id) ?? session;
+      } catch {
+        // Fallback to cached info
+      }
+      if (latest.alive && latest.has_running_child) {
+        setPendingCloseSession(latest);
+        return;
+      }
+      void performCloseSession(latest.id);
+    },
+    [space.id, performCloseSession]
+  );
+
+  const handleRestartSession = useCallback(
+    async (session: TerminalSessionInfo, paneId: string) => {
+      try {
+        await api.terminalCloseSession(session.id);
+        const created = await api.terminalCreateSession({
+          spaceId: space.id,
+          title: session.title,
+        });
+        setSessions((prev) => [...prev.filter((s) => s.id !== session.id), created]);
+        setLayoutRoot((prev) => {
+          if (!prev) {
+            const leaf = createLeaf(created.id);
+            setFocusedPaneId(leaf.paneId);
+            return leaf;
+          }
+          return replacePaneSession(prev, paneId, created.id);
+        });
+        focusPane(paneId);
+      } catch (err) {
+        onToast(String(err));
+      }
+    },
+    [space.id, focusPane, onToast]
+  );
+
+  const commitRename = useCallback(
+    async (sessionId: string) => {
+      const trimmed = renameDraft.trim();
+      setRenamingId(null);
+      if (!trimmed) return;
+      try {
+        const updated = await api.terminalRenameSession(sessionId, trimmed);
+        setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      } catch (err) {
+        onToast(String(err));
+      }
+    },
+    [renameDraft, onToast]
+  );
+
+  const shellLabel = useMemo(() => {
+    if (!activeSession?.shell) return 'shell';
+    const parts = activeSession.shell.split(/[\\/]/);
+    return parts[parts.length - 1] || 'shell';
+  }, [activeSession?.shell]);
+
+  const renderLeafPane = (leaf: SplitLeaf) => {
+    const sess = sessionMap.get(leaf.sessionId);
+    if (!sess) return null;
+    const isFocused = focusedLeaf?.paneId === leaf.paneId;
+    const isSplit = visiblePaneCount > 1;
+
+    return (
+      <div
+        key={leaf.paneId}
+        className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden relative"
+        style={{
+          boxShadow:
+            isSplit && isFocused ? 'inset 0 2px 0 0 var(--accent)' : undefined,
+        }}
+      >
+        {/* Compact pane header shown only when the view is split into 2+ panes */}
+        {isSplit && (
+          <div
+            onMouseDown={() => focusPane(leaf.paneId)}
+            className={`h-7 px-2 border-b flex items-center justify-between gap-1.5 shrink-0 select-none text-[11px] transition-colors ${
+              isFocused
+                ? 'text-[var(--text-primary)] font-medium'
+                : 'text-[var(--text-muted)]'
+            }`}
+            style={{
+              backgroundColor: isFocused ? 'var(--bg-elevated)' : 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  !sess.alive
+                    ? 'bg-[var(--text-muted)]/50'
+                    : sess.has_running_child
+                      ? 'bg-[var(--status-success)] animate-pulse'
+                      : isFocused
+                        ? 'bg-[var(--accent)]'
+                        : 'bg-[var(--accent)]/50'
+                }`}
+              />
+              <span className="truncate">{sess.title}</span>
+            </div>
+
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                disabled={!sess.alive || sess.has_running_child}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleReturnToProjectRoot(sess, leaf.paneId);
+                }}
+                title={
+                  sess.has_running_child
+                    ? "Arrête la commande en cours avant de revenir à la racine du projet"
+                    : `Retourner à la racine du projet (${space.name})`
+                }
+                aria-label={`Retourner à la racine du projet dans ${sess.title}`}
+                className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-40"
+              >
+                <FolderRoot className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={creating || visiblePaneCount >= MAX_VISIBLE_PANES}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleSplitNewSession('horizontal', leaf.paneId);
+                }}
+                title="Scinder ce volet à droite (⌘D)"
+                aria-label={`Scinder ${sess.title} à droite`}
+                className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-40"
+              >
+                <Columns2 className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={creating || visiblePaneCount >= MAX_VISIBLE_PANES}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleSplitNewSession('vertical', leaf.paneId);
+                }}
+                title="Scinder ce volet en bas (⌘⇧D)"
+                aria-label={`Scinder ${sess.title} en bas`}
+                className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-40"
+              >
+                <Rows2 className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleCollapseToSinglePane(leaf.paneId);
+                }}
+                title="Afficher ce volet en plein écran (conserve les autres onglets)"
+                aria-label={`Maximiser ${sess.title}`}
+                className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Maximize2 className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleUnpinPaneFromSplit(leaf.paneId);
+                }}
+                title="Retirer ce volet de la vue scindée (l'onglet reste ouvert)"
+                aria-label={`Retirer ${sess.title} de la vue scindée`}
+                className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Minimize2 className="w-3 h-3" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void requestCloseSession(sess);
+                }}
+                title="Fermer cette session terminal (⌘W)"
+                aria-label={`Fermer ${sess.title}`}
+                className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--status-danger)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <TerminalViewport
+          key={`${leaf.paneId}:${sess.id}`}
+          ref={(handle) => {
+            if (handle) viewportRefs.current.set(leaf.paneId, handle);
+            else viewportRefs.current.delete(leaf.paneId);
+          }}
+          sessionId={sess.id}
+          isDark={isDark}
+          fontSize={terminalCfg.font_size}
+          confirmMultilinePaste={terminalCfg.confirm_multiline_paste}
+          autoFocus={isFocused}
+          onFocus={() => setFocusedPaneId(leaf.paneId)}
+          onRequestNewTab={() => void handleCreateTab()}
+          onRequestCloseTab={() => void requestCloseSession(sess)}
+          onRequestSplit={(dir) => void handleSplitNewSession(dir, leaf.paneId)}
+          onRequestCyclePane={handleCyclePane}
+          onRequestMultilinePaste={(text) => setPendingPaste({ paneId: leaf.paneId, text })}
+          onToast={onToast}
+        />
+
+        {/* Exited session banner */}
+        {!sess.alive && (
+          <div
+            className="px-3 py-1.5 border-t flex items-center justify-between gap-2 text-xs shrink-0"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <span className="text-[var(--text-secondary)] truncate">
+              Session terminée
+              {sess.exit_code !== null ? ` (code ${sess.exit_code})` : ''}.
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleRestartSession(sess, leaf.paneId)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--accent-strong)' }}
+              >
+                <RotateCw className="w-3 h-3" aria-hidden="true" />
+                Relancer
+              </button>
+              <button
+                type="button"
+                onClick={() => void performCloseSession(sess.id)}
+                className="px-2.5 py-1 rounded-lg border hover:bg-[var(--bg-elevated)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderSplitNode = (node: SplitNode): React.ReactNode => {
+    if (node.type === 'leaf') {
+      return renderLeafPane(node);
+    }
+    return (
+      <SplitBranchView
+        key={node.id}
+        node={node}
+        renderNode={renderSplitNode}
+        onResizeSplit={handleResizeSplit}
+      />
+    );
+  };
+
+  const pasteLineCount = pendingPaste ? countPasteLines(pendingPaste.text) : 0;
+  const pasteHasTrailingNewline = pendingPaste ? /[\r\n]$/.test(pendingPaste.text) : false;
+
+  return (
+    <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+      {/* Terminal Tab Strip & Utility Bar */}
+      <div
+        className="h-10 px-2.5 border-b flex items-center justify-between gap-2 shrink-0 select-none"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        {/* Left: Single-row scrollable accessible tablist */}
+        <div className="flex items-center gap-1 min-w-0 flex-1">
+          <div
+            role="tablist"
+            aria-label={`Sessions de terminal pour ${space.name}`}
+            className="flex items-center gap-0.5 overflow-x-auto rail-scroll min-w-0"
+          >
+            {sessions.map((sess) => {
+              const selected = activeSession?.id === sess.id;
+              const isVisibleInSplit = visiblePaneCount > 1 && visibleSessionIds.has(sess.id);
+              const canPullIntoSplit =
+                !visibleSessionIds.has(sess.id) && visiblePaneCount < MAX_VISIBLE_PANES;
+              const isRenaming = renamingId === sess.id;
+
+              return (
+                <div
+                  key={sess.id}
+                  className={`nooki-tab group inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs shrink-0 transition-colors ${
+                    selected
+                      ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
+                      : isVisibleInSplit
+                        ? 'bg-[var(--accent-soft)]/60 text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]/60 hover:text-[var(--text-primary)]'
+                  }`}
+                  aria-selected={selected}
+                >
+                  {isRenaming ? (
+                    <input
+                      type="text"
+                      value={renameDraft}
+                      autoFocus
+                      maxLength={48}
+                      aria-label="Renommer l'onglet terminal"
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onBlur={() => void commitRename(sess.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void commitRename(sess.id);
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setRenamingId(null);
+                        }
+                      }}
+                      className="w-28 px-1 py-0.5 rounded bg-[var(--bg-canvas)] border text-xs outline-none"
+                      style={{ borderColor: 'var(--accent)' }}
+                    />
+                  ) : (
+                    <button
+                      ref={(el) => {
+                        if (el) tabButtonRefs.current.set(sess.id, el);
+                        else tabButtonRefs.current.delete(sess.id);
+                      }}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={(e) => {
+                        if (e.altKey && canPullIntoSplit) {
+                          handleSplitWithExistingSession(sess.id, 'horizontal');
+                        } else {
+                          handleSelectTab(sess.id);
+                        }
+                      }}
+                      onDoubleClick={() => {
+                        setRenamingId(sess.id);
+                        setRenameDraft(sess.title);
+                      }}
+                      onKeyDown={(e) => {
+                        const idx = sessions.findIndex((s) => s.id === sess.id);
+                        if (e.key === 'ArrowRight' && sessions.length > 1) {
+                          e.preventDefault();
+                          const next = sessions[(idx + 1) % sessions.length];
+                          handleSelectTab(next.id);
+                          tabButtonRefs.current.get(next.id)?.focus();
+                        } else if (e.key === 'ArrowLeft' && sessions.length > 1) {
+                          e.preventDefault();
+                          const prev = sessions[(idx - 1 + sessions.length) % sessions.length];
+                          handleSelectTab(prev.id);
+                          tabButtonRefs.current.get(prev.id)?.focus();
+                        }
+                      }}
+                      title={
+                        canPullIntoSplit
+                          ? `${sess.title} — Double-clic : renommer · ⌥+clic : ouvrir en vue scindée`
+                          : `${sess.title} — Double-cliquer pour renommer`
+                      }
+                      className="inline-flex items-center gap-1.5 cursor-pointer max-w-[160px]"
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          !sess.alive
+                            ? 'bg-[var(--text-muted)]/50'
+                            : sess.has_running_child
+                              ? 'bg-[var(--status-success)] animate-pulse'
+                              : 'bg-[var(--accent)]/75'
+                        }`}
+                        title={
+                          !sess.alive
+                            ? 'Session terminée'
+                            : sess.has_running_child
+                              ? 'Commande en cours d’exécution'
+                              : 'Shell prêt'
+                        }
+                      />
+                      <span className="truncate">{sess.title}</span>
+                    </button>
+                  )}
+
+                  {canPullIntoSplit && !isRenaming && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSplitWithExistingSession(sess.id, 'horizontal');
+                      }}
+                      title="Ouvrir cet onglet côte à côte en vue scindée"
+                      aria-label={`Ouvrir ${sess.title} en vue scindée`}
+                      className="w-4 h-4 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+                    >
+                      <Columns2 className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void requestCloseSession(sess);
+                    }}
+                    title="Fermer l'onglet (⌘W)"
+                    aria-label={`Fermer ${sess.title}`}
+                    className="w-4 h-4 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--status-danger)] hover:bg-[var(--bg-hover)] opacity-70 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            disabled={creating}
+            onClick={() => void handleCreateTab()}
+            title="Nouvel onglet terminal (⌘T)"
+            aria-label="Nouvel onglet terminal"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Right: Split controls, quick actions & security status badge */}
+        <div className="flex items-center gap-1 shrink-0 text-[11px] text-[var(--text-muted)]">
+          {activeSession && (
+            <>
+              <button
+                type="button"
+                disabled={creating || visiblePaneCount >= MAX_VISIBLE_PANES}
+                onClick={() => void handleSplitNewSession('horizontal')}
+                title="Scinder à droite — nouveau terminal côte à côte (⌘D)"
+                aria-label="Scinder à droite"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer disabled:opacity-40"
+              >
+                <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                disabled={creating || visiblePaneCount >= MAX_VISIBLE_PANES}
+                onClick={() => void handleSplitNewSession('vertical')}
+                title="Scinder en bas — nouveau terminal empilé (⌘⇧D)"
+                aria-label="Scinder en bas"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer disabled:opacity-40"
+              >
+                <Rows2 className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              {visiblePaneCount > 1 && (
+                <button
+                  type="button"
+                  onClick={() => handleCollapseToSinglePane()}
+                  title="Revenir en vue simple sur le volet actif (conserve les onglets)"
+                  aria-label="Revenir en vue simple"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-medium bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                  <span className="hidden md:inline">{visiblePaneCount} volets</span>
+                </button>
+              )}
+
+              <div
+                className="w-px h-4 mx-0.5"
+                style={{ backgroundColor: 'var(--border-subtle)' }}
+                aria-hidden="true"
+              />
+
+              <button
+                type="button"
+                disabled={!activeSession.alive || activeSession.has_running_child}
+                onClick={() => {
+                  if (focusedLeaf) {
+                    void handleReturnToProjectRoot(activeSession, focusedLeaf.paneId);
+                  }
+                }}
+                title={
+                  activeSession.has_running_child
+                    ? "Arrête la commande en cours avant de revenir à la racine du projet"
+                    : `Retourner au dossier racine du projet (${space.name})`
+                }
+                aria-label="Retourner au dossier racine du projet"
+                className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer disabled:opacity-40"
+              >
+                <FolderRoot className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden xl:inline">Racine</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (focusedLeaf) viewportRefs.current.get(focusedLeaf.paneId)?.openSearch();
+                }}
+                title="Rechercher dans le volet actif (⌘F)"
+                aria-label="Rechercher dans le terminal"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (focusedLeaf) viewportRefs.current.get(focusedLeaf.paneId)?.clear();
+                }}
+                title="Effacer l'affichage du volet actif (⌘K)"
+                aria-label="Effacer le terminal"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+              >
+                <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+
+              <span
+                title="Terminal isolé : ni l'IA, ni MCP, ni le Markdown ne peuvent piloter ce shell. Aucun secret Nooki n'est injecté dans l'environnement."
+                className="hidden lg:inline-flex items-center gap-1 px-2 py-1 ml-0.5 rounded-md border font-mono text-[10.5px]"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <ShieldCheck className="w-3 h-3 text-[var(--status-success)]" aria-hidden="true" />
+                <span>{shellLabel}</span>
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Main Split-Capable Terminal Canvas or Empty State */}
+      {loading && sessions.length === 0 ? (
+        <div className="flex-1 flex items-center justify-center text-xs text-[var(--text-muted)]">
+          Ouverture du terminal dans {space.name}…
+        </div>
+      ) : layoutRoot && visiblePaneCount > 0 ? (
+        <div className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
+          {renderSplitNode(layoutRoot)}
+        </div>
+      ) : (
+        <div className="flex-1 flex flex-col items-center justify-center gap-3 p-8 text-center">
+          <div
+            className="w-12 h-12 rounded-2xl flex items-center justify-center border"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--accent)',
+            }}
+          >
+            <TerminalIcon className="w-6 h-6" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold">Aucun terminal ouvert pour {space.name}</h2>
+            <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm">
+              Ouvre un shell natif directement dans le dossier du projet. Tu peux ensuite scinder
+              la vue (⌘D / ⌘⇧D) et naviguer vers Git ou Docs sans interrompre tes processus.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={creating}
+            onClick={() => void handleCreateTab()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+            style={{ backgroundColor: 'var(--accent-strong)' }}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            Ouvrir un terminal
+          </button>
+        </div>
+      )}
+
+      {/* Security Modal 1: Multi-line paste confirmation (anti-pastejacking) */}
+      <Modal
+        open={pendingPaste !== null}
+        onClose={() => {
+          const targetPane = pendingPaste?.paneId;
+          setPendingPaste(null);
+          if (targetPane) viewportRefs.current.get(targetPane)?.focus();
+        }}
+        title="Confirmer le collage multi-lignes"
+        maxWidthClass="w-[560px]"
+      >
+        <div className="p-5 space-y-4 text-xs">
+          <div
+            className="flex items-start gap-2.5 p-3 rounded-xl border"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-strong)',
+            }}
+          >
+            <AlertTriangle
+              className="w-4 h-4 text-[var(--status-warning)] shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <div className="text-[var(--text-secondary)] leading-relaxed">
+              Le texte copié contient{' '}
+              <strong className="text-[var(--text-primary)]">
+                {pasteLineCount} ligne{pasteLineCount > 1 ? 's' : ''}
+              </strong>{' '}
+              avec un ou plusieurs retours à la ligne, ce qui peut exécuter immédiatement des
+              commandes dans le shell. Vérifie le contenu avant de coller.
+            </div>
+          </div>
+
+          <pre
+            className="max-h-56 overflow-auto scroller p-3 rounded-xl border font-mono text-[11.5px] whitespace-pre-wrap break-all"
+            style={{
+              backgroundColor: 'var(--bg-canvas)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            {pendingPaste?.text ?? ''}
+          </pre>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => {
+                const targetPane = pendingPaste?.paneId;
+                setPendingPaste(null);
+                if (targetPane) viewportRefs.current.get(targetPane)?.focus();
+              }}
+              className="px-3.5 py-2 rounded-xl border hover:bg-[var(--bg-elevated)] font-medium cursor-pointer"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              Annuler
+            </button>
+            {pasteHasTrailingNewline && pendingPaste && (
+              <button
+                type="button"
+                onClick={() => {
+                  const targetPane = pendingPaste.paneId;
+                  const safeText = stripTrailingNewlines(pendingPaste.text);
+                  setPendingPaste(null);
+                  viewportRefs.current.get(targetPane)?.pasteText(safeText);
+                }}
+                className="px-3.5 py-2 rounded-xl border font-medium hover:bg-[var(--bg-elevated)] cursor-pointer"
+                style={{
+                  borderColor: 'var(--accent)',
+                  color: 'var(--accent)',
+                }}
+              >
+                Coller sans exécuter
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const targetPane = pendingPaste?.paneId;
+                const raw = pendingPaste?.text ?? '';
+                setPendingPaste(null);
+                if (targetPane) viewportRefs.current.get(targetPane)?.pasteText(raw);
+              }}
+              className="px-3.5 py-2 rounded-xl font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: 'var(--accent-strong)' }}
+            >
+              Coller tel quel
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Security Modal 2: Confirm closing a tab with a running foreground process */}
+      <Modal
+        open={pendingCloseSession !== null}
+        onClose={() => setPendingCloseSession(null)}
+        title="Processus actif dans ce terminal"
+        maxWidthClass="w-[460px]"
+      >
+        <div className="p-5 space-y-4 text-xs">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle
+              className="w-4 h-4 text-[var(--status-warning)] shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <p className="text-[var(--text-secondary)] leading-relaxed">
+              Une commande est encore en cours d&apos;exécution dans l&apos;onglet{' '}
+              <strong className="text-[var(--text-primary)]">
+                « {pendingCloseSession?.title} »
+              </strong>
+              . Fermer cet onglet enverra un signal d&apos;arrêt propre à son groupe de processus.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setPendingCloseSession(null)}
+              className="px-3.5 py-2 rounded-xl border hover:bg-[var(--bg-elevated)] font-medium cursor-pointer"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              Annuler
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = pendingCloseSession;
+                setPendingCloseSession(null);
+                if (target) {
+                  void performCloseSession(target.id);
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: 'var(--status-danger)' }}
+            >
+              Arrêter et fermer
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

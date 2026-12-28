@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use docnook_core::docs::{load_manifest, scan_parent_folder};
 use docnook_core::models::{RepoSummary, ScannedRepoCandidate};
@@ -20,6 +21,7 @@ use nooki_core::rename::{
     validate_display_name, DirectoryRenamePlan,
 };
 use nooki_core::search::UniversalSearchIndex;
+use nooki_terminal::{validate_shell_path, TerminalManager};
 use serde::Serialize;
 use tauri::{AppHandle, State, WebviewWindow};
 use uuid::Uuid;
@@ -38,9 +40,19 @@ pub fn get_nooki_config() -> Result<NookiConfig, String> {
 }
 
 #[tauri::command]
-pub fn save_nooki_config_cmd(app: AppHandle, config: NookiConfig) -> Result<NookiConfig, String> {
+pub fn save_nooki_config_cmd(
+    app: AppHandle,
+    terminal: State<'_, Arc<TerminalManager>>,
+    config: NookiConfig,
+) -> Result<NookiConfig, String> {
+    if !config.terminal.shell.trim().is_empty() {
+        validate_shell_path(&config.terminal.shell)?;
+    }
     let _guard = config_guard()?;
     save_nooki_config(&config)?;
+    if !config.modules.terminal {
+        terminal.close_all();
+    }
     for s in &config.spaces {
         let _ = allow_space_assets(&app, s);
     }
@@ -50,22 +62,36 @@ pub fn save_nooki_config_cmd(app: AppHandle, config: NookiConfig) -> Result<Nook
 }
 
 #[tauri::command]
-pub fn apply_module_profile(app: AppHandle, profile: String) -> Result<NookiConfig, String> {
+pub fn apply_module_profile(
+    app: AppHandle,
+    terminal: State<'_, Arc<TerminalManager>>,
+    profile: String,
+) -> Result<NookiConfig, String> {
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
     cfg.modules = ModulesConfig::from_profile(&profile);
     save_nooki_config(&cfg)?;
+    if !cfg.modules.terminal {
+        terminal.close_all();
+    }
     refresh_tray_menu(&app, &cfg.modules);
     broadcast_sync(&app, "nooki:config-updated", &cfg);
     Ok(cfg)
 }
 
 #[tauri::command]
-pub fn update_modules(app: AppHandle, modules: ModulesConfig) -> Result<NookiConfig, String> {
+pub fn update_modules(
+    app: AppHandle,
+    terminal: State<'_, Arc<TerminalManager>>,
+    modules: ModulesConfig,
+) -> Result<NookiConfig, String> {
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
     cfg.modules = modules;
     save_nooki_config(&cfg)?;
+    if !cfg.modules.terminal {
+        terminal.close_all();
+    }
     refresh_tray_menu(&app, &cfg.modules);
     broadcast_sync(&app, "nooki:config-updated", &cfg);
     Ok(cfg)
@@ -163,7 +189,12 @@ pub fn add_multiple_repos(app: AppHandle, paths: Vec<String>) -> Result<Vec<Repo
 }
 
 #[tauri::command]
-pub fn remove_repo(app: AppHandle, repo_id: String) -> Result<NookiConfig, String> {
+pub fn remove_repo(
+    app: AppHandle,
+    terminal: State<'_, Arc<TerminalManager>>,
+    repo_id: String,
+) -> Result<NookiConfig, String> {
+    terminal.close_space_sessions(&repo_id);
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
     if let Some(icon) = cfg
@@ -754,12 +785,21 @@ pub struct RenameSpaceResult {
 pub fn rename_space(
     app: AppHandle,
     watcher: State<'_, MultiSpaceWatcher>,
+    terminal: State<'_, Arc<TerminalManager>>,
     space_id: String,
     new_name: String,
     rename_folder: bool,
     new_folder_name: Option<String>,
 ) -> Result<RenameSpaceResult, String> {
     let valid_display = validate_display_name(&new_name)?;
+    if rename_folder {
+        let active_terms = terminal.count_active_sessions_for_space(&space_id);
+        if active_terms > 0 {
+            return Err(format!(
+                "Impossible de renommer le dossier sur le disque : {active_terms} session(s) de terminal sont encore actives dans ce projet. Ferme-les d'abord."
+            ));
+        }
+    }
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
 

@@ -62,6 +62,10 @@ fn default_concurrency() -> usize {
     3
 }
 
+fn default_terminal_font_size() -> u16 {
+    13
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum SpaceKind {
@@ -147,6 +151,8 @@ pub struct ModulesConfig {
     pub sanctuary: bool,
     pub tasks: bool,
     pub forge: bool,
+    #[serde(default = "default_true")]
+    pub terminal: bool,
     pub onboarding_completed: bool,
     pub active_profile: String,
 }
@@ -161,6 +167,7 @@ impl Default for ModulesConfig {
             sanctuary: true,
             tasks: true,
             forge: true,
+            terminal: true,
             onboarding_completed: false,
             active_profile: default_profile(),
         }
@@ -178,6 +185,7 @@ impl ModulesConfig {
                 sanctuary: false,
                 tasks: true,
                 forge: true,
+                terminal: true,
                 onboarding_completed: true,
                 active_profile: "dev_duo".to_string(),
             },
@@ -189,6 +197,7 @@ impl ModulesConfig {
                 sanctuary: true,
                 tasks: true,
                 forge: false,
+                terminal: false,
                 onboarding_completed: true,
                 active_profile: "sanctuary".to_string(),
             },
@@ -197,6 +206,39 @@ impl ModulesConfig {
                 active_profile: "full".to_string(),
                 ..Self::default()
             },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalThemeMode {
+    #[default]
+    Auto,
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TerminalConfig {
+    /// Optional explicit path to shell binary. Empty string uses the OS default login shell.
+    pub shell: String,
+    #[serde(default = "default_terminal_font_size")]
+    pub font_size: u16,
+    #[serde(default)]
+    pub theme_mode: TerminalThemeMode,
+    #[serde(default = "default_true")]
+    pub confirm_multiline_paste: bool,
+}
+
+impl Default for TerminalConfig {
+    fn default() -> Self {
+        Self {
+            shell: String::new(),
+            font_size: default_terminal_font_size(),
+            theme_mode: TerminalThemeMode::Auto,
+            confirm_multiline_paste: true,
         }
     }
 }
@@ -318,6 +360,8 @@ pub struct NookiConfig {
     pub github: GitHubConfig,
     pub ai: UnifiedAiConfig,
     pub mcp: McpConfig,
+    #[serde(default)]
+    pub terminal: TerminalConfig,
     pub migration: Option<MigrationSummary>,
 }
 
@@ -352,6 +396,7 @@ impl Default for NookiConfig {
             github: GitHubConfig::default(),
             ai: UnifiedAiConfig::default(),
             mcp: McpConfig::default(),
+            terminal: TerminalConfig::default(),
             migration: None,
         }
     }

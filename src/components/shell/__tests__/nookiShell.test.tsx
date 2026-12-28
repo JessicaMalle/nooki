@@ -19,11 +19,15 @@ import type { ModulesConfig, ProjectGroup, RepoSummary, SpaceEntry } from '@/typ
 
 const renameSpaceMock = vi.hoisted(() => vi.fn());
 const listDumpEntriesMock = vi.hoisted(() => vi.fn());
+const terminalListSessionsMock = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const terminalCloseSpaceSessionsMock = vi.hoisted(() => vi.fn().mockResolvedValue(0));
 
 vi.mock('@/lib/tauri', () => ({
   api: {
     renameSpace: renameSpaceMock,
     listDumpEntries: listDumpEntriesMock,
+    terminalListSessions: terminalListSessionsMock,
+    terminalCloseSpaceSessions: terminalCloseSpaceSessionsMock,
   },
 }));
 
@@ -138,6 +142,7 @@ const FULL_MODULES: ModulesConfig = {
   sanctuary: true,
   tasks: true,
   forge: true,
+  terminal: true,
   onboarding_completed: true,
   active_profile: 'full',
 };

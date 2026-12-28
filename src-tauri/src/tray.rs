@@ -1,4 +1,7 @@
+use std::sync::Arc;
+
 use nooki_core::models::ModulesConfig;
+use nooki_terminal::TerminalManager;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -103,6 +106,9 @@ pub fn setup_tray(
                 let _ = app.emit("tray-check-updates", ());
             }
             "quit" => {
+                if let Some(t) = app.try_state::<Arc<TerminalManager>>() {
+                    t.close_all();
+                }
                 if let Some(w) = app.try_state::<crate::watcher::MultiSpaceWatcher>() {
                     w.stop_all();
                 }

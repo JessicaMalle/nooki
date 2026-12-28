@@ -65,6 +65,9 @@ import type {
   StartHarnessJobResponse,
   StashEntry,
   SyncResult,
+  TerminalAttachPayload,
+  TerminalSessionInfo,
+  TerminalShellOption,
   TodoItem,
   UniversalSearchHit,
   VaultConflictResolution,
@@ -790,6 +793,41 @@ export const api = {
   listGitHubRepos: () => invoke<RemoteRepoItem[]>('list_github_repos'),
   searchGitHubRepos: (query: string) =>
     invoke<RemoteRepoItem[]>('search_github_repos_cmd', { query }),
+
+  // ── Integrated Safe PTY Terminal ──────────────────────────────────
+  terminalListShells: () => invoke<TerminalShellOption[]>('terminal_list_shells'),
+  terminalListSessions: (spaceId?: string | null) =>
+    invoke<TerminalSessionInfo[]>('terminal_list_sessions', { spaceId: spaceId ?? null }),
+  terminalCreateSession: (params: {
+    spaceId: string;
+    title?: string | null;
+    cols?: number;
+    rows?: number;
+  }) =>
+    invoke<TerminalSessionInfo>('terminal_create_session', {
+      spaceId: params.spaceId,
+      title: params.title ?? null,
+      cols: params.cols ?? 100,
+      rows: params.rows ?? 30,
+    }),
+  terminalAttachSession: (sessionId: string) =>
+    invoke<TerminalAttachPayload>('terminal_attach_session', { sessionId }),
+  terminalWrite: (sessionId: string, data: string) =>
+    invoke<void>('terminal_write', { sessionId, data }),
+  terminalResize: (sessionId: string, cols: number, rows: number) =>
+    invoke<void>('terminal_resize', { sessionId, cols, rows }),
+  terminalRenameSession: (sessionId: string, title: string) =>
+    invoke<TerminalSessionInfo>('terminal_rename_session', { sessionId, title }),
+  terminalClearScrollback: (sessionId: string) =>
+    invoke<void>('terminal_clear_scrollback', { sessionId }),
+  terminalReturnToRoot: (sessionId: string) =>
+    invoke<void>('terminal_return_to_root', { sessionId }),
+  terminalCloseSession: (sessionId: string) =>
+    invoke<void>('terminal_close_session', { sessionId }),
+  terminalCloseSpaceSessions: (spaceId: string) =>
+    invoke<number>('terminal_close_space_sessions', { spaceId }),
+  terminalOpenExternalUrl: (url: string) =>
+    invoke<void>('terminal_open_external_url', { url }),
 };
 
 export async function pickDirectory(title = 'Sélectionner un dossier'): Promise<string | null> {

@@ -64,6 +64,7 @@ const DEFAULT_CONFIG: NookiConfig = {
     sanctuary: true,
     tasks: true,
     forge: true,
+    terminal: true,
     onboarding_completed: true,
     active_profile: 'full',
   },
@@ -100,6 +101,12 @@ const DEFAULT_CONFIG: NookiConfig = {
   mcp: {
     expose_notes: false,
   },
+  terminal: {
+    shell: '',
+    font_size: 13,
+    theme_mode: 'auto',
+    confirm_multiline_paste: true,
+  },
   migration: null,
 };
 
@@ -118,13 +125,13 @@ function pickInitialTarget(cfg: NookiConfig): ActiveNavTarget {
       if (found.kind === 'grimoire' && cfg.modules.grimoires) {
         return { kind: 'space', spaceId: found.id };
       }
-      if (found.kind === 'project' && (cfg.modules.git || cfg.modules.docs)) {
+      if (found.kind === 'project' && (cfg.modules.git || cfg.modules.docs || cfg.modules.terminal)) {
         return { kind: 'space', spaceId: found.id };
       }
     }
   }
   const firstProject = cfg.spaces.find((s) => s.kind === 'project');
-  if (firstProject && (cfg.modules.git || cfg.modules.docs)) {
+  if (firstProject && (cfg.modules.git || cfg.modules.docs || cfg.modules.terminal)) {
     return { kind: 'space', spaceId: firstProject.id };
   }
   const firstGrimoire = cfg.spaces.find((s) => s.kind === 'grimoire');
@@ -354,9 +361,11 @@ export function App() {
   // Global Cmd+K universal palette, Cmd+P Mes Projets hub & Cmd+\ sidebar width toggle
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey)) return;
       const key = e.key.toLowerCase();
       if (key === 'k') {
+        // When focus is inside the integrated terminal, Cmd+K clears the terminal instead
+        if (document.activeElement?.closest('.nooki-xterm-host')) return;
         e.preventDefault();
         setPaletteOpen((prev) => !prev);
       } else if (key === 'p' && !e.shiftKey) {
@@ -630,7 +639,8 @@ export function App() {
                     </div>
                   }
                 >
-                  {activeTarget.kind === 'projects' && (config.modules.git || config.modules.docs) && (
+                  {activeTarget.kind === 'projects' &&
+                    (config.modules.git || config.modules.docs || config.modules.terminal) && (
                     <ProjectsHubView
                       projects={projectSpaces}
                       groups={config.project_groups ?? []}

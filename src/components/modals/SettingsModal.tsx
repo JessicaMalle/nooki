@@ -12,6 +12,7 @@ import {
   Shield,
   Sliders,
   Sparkles,
+  Terminal as TerminalIcon,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import type { AppUpdaterState } from '@/hooks/useAppUpdater';
@@ -24,9 +25,19 @@ import type {
   Locale,
   ModulesConfig,
   NookiConfig,
+  TerminalConfig,
+  TerminalShellOption,
+  TerminalThemeMode,
   ThemeMode,
   UnifiedAiConfig,
 } from '@/types';
+
+const DEFAULT_TERMINAL: TerminalConfig = {
+  shell: '',
+  font_size: 13,
+  theme_mode: 'auto',
+  confirm_multiline_paste: true,
+};
 
 const DEFAULT_AI: UnifiedAiConfig = {
   provider: 'agy',
@@ -43,7 +54,7 @@ const DEFAULT_AI: UnifiedAiConfig = {
   preview_before_commit: false,
 };
 
-type SettingsTab = 'general' | 'modules' | 'servers' | 'ai' | 'mcp';
+type SettingsTab = 'general' | 'modules' | 'terminal' | 'servers' | 'ai' | 'mcp';
 
 interface SettingsModalProps {
   open: boolean;
@@ -58,6 +69,7 @@ const MODULE_ITEMS: Array<{ key: keyof Omit<ModulesConfig, 'onboarding_completed
   { key: 'git', label: 'Client Git & AI Commits', desc: 'Diff visuel, historique, multi-remotes et commits intelligents' },
   { key: 'docs', label: 'Studio Documentation', desc: 'Éditeur Notion, schémas Mermaid, AST RepoMap et santé doc' },
   { key: 'ai_harness', label: 'Harness IA (Drift & Bootstrap)', desc: 'Synchronisation IA de la documentation et planificateur' },
+  { key: 'terminal', label: 'Terminal intégré (PTY natif)', desc: 'Shell interactif multi-onglets par projet, persistant et isolé de l’IA/MCP' },
   { key: 'grimoires', label: 'Grimoires (Notes Markdown)', desc: 'Coffre local-first avec wikilinks, backlinks et 4 modes d’édition' },
   { key: 'sanctuary', label: 'Sas de décharge mentale (Zen)', desc: 'Espace apaisant + fenêtre Zen détachable et triage IA' },
   { key: 'tasks', label: 'Tâches Cross-Espaces', desc: 'Vue unifiée de toutes les cases - [ ] (Grimoires + Projets)' },
@@ -77,6 +89,7 @@ export function SettingsModal({
   const [tab, setTab] = useState<SettingsTab>('general');
   const [draft, setDraft] = useState<NookiConfig>(config);
   const [cli, setCli] = useState<CliAvailability | null>(null);
+  const [shells, setShells] = useState<TerminalShellOption[]>([]);
   const [refreshingCli, setRefreshingCli] = useState(false);
   const [testingGn, setTestingGn] = useState(false);
   const [gnStatus, setGnStatus] = useState<string | null>(null);
@@ -95,6 +108,7 @@ export function SettingsModal({
       setDraft({
         ...current,
         ai: { ...DEFAULT_AI, ...(current.ai ?? {}) },
+        terminal: { ...DEFAULT_TERMINAL, ...(current.terminal ?? {}) },
       });
       setError(null);
       setGnStatus(null);
@@ -103,6 +117,10 @@ export function SettingsModal({
         .checkAiAvailability()
         .then(setCli)
         .catch(() => setCli(null));
+      api
+        .terminalListShells()
+        .then(setShells)
+        .catch(() => setShells([]));
     }
   }, [open]);
 
@@ -131,6 +149,7 @@ export function SettingsModal({
           sanctuary: true,
           tasks: true,
           forge: true,
+          terminal: true,
           active_profile: 'full',
         },
       }));
@@ -146,6 +165,7 @@ export function SettingsModal({
           sanctuary: false,
           tasks: true,
           forge: true,
+          terminal: true,
           active_profile: 'dev_duo',
         },
       }));
@@ -161,6 +181,7 @@ export function SettingsModal({
           sanctuary: true,
           tasks: true,
           forge: false,
+          terminal: false,
           active_profile: 'sanctuary',
         },
       }));
@@ -273,6 +294,7 @@ export function SettingsModal({
             [
               ['general', 'Général', Sliders],
               ['modules', 'Modules', Layers],
+              ['terminal', 'Terminal', TerminalIcon],
               ['servers', 'Serveurs', Server],
               ['ai', 'IA Nooki', Cpu],
               ['mcp', 'MCP & Index', Database],
@@ -568,6 +590,170 @@ export function SettingsModal({
                     />
                   </label>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'terminal' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor={`${baseId}-term-shell`}
+                    className="block font-medium mb-1.5 text-[var(--text-secondary)]"
+                  >
+                    Shell utilisé pour les nouvelles sessions
+                  </label>
+                  <select
+                    id={`${baseId}-term-shell`}
+                    value={draft.terminal.shell}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        terminal: { ...draft.terminal, shell: e.target.value },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border bg-[var(--bg-canvas)] font-mono text-xs"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <option value="">Shell système par défaut</option>
+                    {shells.map((sh) => (
+                      <option key={sh.path} value={sh.path}>
+                        {sh.name} ({sh.path}){sh.is_default ? ' — défaut' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor={`${baseId}-term-theme`}
+                    className="block font-medium mb-1.5 text-[var(--text-secondary)]"
+                  >
+                    Thème du terminal
+                  </label>
+                  <select
+                    id={`${baseId}-term-theme`}
+                    value={draft.terminal.theme_mode}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        terminal: {
+                          ...draft.terminal,
+                          theme_mode: e.target.value as TerminalThemeMode,
+                        },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border bg-[var(--bg-canvas)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <option value="auto">Auto (synchronisé avec Nooki)</option>
+                    <option value="dark">Toujours sombre cosy</option>
+                    <option value="light">Toujours clair</option>
+                  </select>
+                </div>
+              </div>
+
+              <div
+                className="p-3.5 rounded-xl border bg-[var(--bg-canvas)] space-y-2"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor={`${baseId}-term-fontsize`}
+                    className="font-medium text-[var(--text-primary)]"
+                  >
+                    Taille de police (JetBrains Mono)
+                  </label>
+                  <span className="font-mono font-semibold text-[var(--accent)]">
+                    {draft.terminal.font_size} px
+                  </span>
+                </div>
+                <input
+                  id={`${baseId}-term-fontsize`}
+                  type="range"
+                  min={10}
+                  max={22}
+                  step={1}
+                  value={draft.terminal.font_size}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      terminal: { ...draft.terminal, font_size: Number(e.target.value) },
+                    })
+                  }
+                  className="w-full cursor-pointer"
+                />
+                <div
+                  className="px-3 py-2 rounded-lg font-mono border truncate"
+                  style={{
+                    fontSize: `${draft.terminal.font_size}px`,
+                    backgroundColor:
+                      draft.terminal.theme_mode === 'light' ? '#faf9fc' : '#110d18',
+                    color: draft.terminal.theme_mode === 'light' ? '#1f172e' : '#f4f0fa',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <span style={{ color: '#a78bfa' }}>➜</span>{' '}
+                  <span style={{ color: '#4ade80' }}>nooki</span> git status && cargo test
+                </div>
+              </div>
+
+              <label
+                className="flex items-start gap-2.5 p-3 rounded-xl border bg-[var(--bg-canvas)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <input
+                  type="checkbox"
+                  checked={draft.terminal.confirm_multiline_paste}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      terminal: {
+                        ...draft.terminal,
+                        confirm_multiline_paste: e.target.checked,
+                      },
+                    })
+                  }
+                  className="mt-0.5 w-4 h-4"
+                />
+                <span>
+                  <strong className="block text-[var(--text-primary)]">
+                    Confirmer avant de coller du texte multi-lignes (anti-pastejacking)
+                  </strong>
+                  <span className="text-[var(--text-muted)]">
+                    Affiche un aperçu du contenu et permet de coller sans exécuter dès qu&apos;un
+                    retour à la ligne est détecté dans le presse-papiers.
+                  </span>
+                </span>
+              </label>
+
+              <div
+                className="p-4 rounded-2xl border bg-[var(--bg-canvas)] space-y-1.5"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-[var(--status-success)]" aria-hidden="true" />
+                  Garanties de sécurité actives par défaut
+                </div>
+                <ul className="list-disc pl-5 text-[var(--text-secondary)] space-y-1">
+                  <li>
+                    Isolation stricte : ni l&apos;IA Nooki, ni le serveur MCP, ni le rendu Markdown
+                    ne peuvent créer ou piloter un terminal.
+                  </li>
+                  <li>
+                    Hygiène des secrets : aucun token GitNook, GitHub ou clé API Nooki n&apos;est
+                    injecté dans l&apos;environnement du shell.
+                  </li>
+                  <li>
+                    Séquences OSC 52 bloquées, liens cliquables restreints à <code>⌘+clic</code> sur{' '}
+                    <code>http://</code> et <code>https://</code> uniquement.
+                  </li>
+                  <li>
+                    Arrêt propre des groupes de processus à la fermeture d&apos;onglet ou de
+                    l&apos;application.
+                  </li>
+                </ul>
               </div>
             </div>
           )}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, FolderPen, Info, Loader2, Sparkles } from 'lucide-react';
+import { AlertCircle, ArrowRight, FolderPen, Info, Loader2, Sparkles, Terminal } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { formatShortDiskPath } from '@/lib/projectOrganization';
 import { api } from '@/lib/tauri';
@@ -87,6 +87,8 @@ export function RenameSpaceModal({ open, space, onClose, onRenamed }: RenameSpac
   const [folderName, setFolderName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [activeTerminalCount, setActiveTerminalCount] = useState(0);
+  const [closingTerminals, setClosingTerminals] = useState(false);
 
   const { parent: parentDir, leaf: currentLeaf } = useMemo(
     () => splitParentAndLeaf(space?.path ?? ''),
@@ -103,7 +105,15 @@ export function RenameSpaceModal({ open, space, onClose, onRenamed }: RenameSpac
       setRenameFolder(false);
       setServerError(null);
       setSubmitting(false);
+      setActiveTerminalCount(0);
+      setClosingTerminals(false);
       submittingRef.current = false;
+      if (space.kind === 'project' && typeof api.terminalListSessions === 'function') {
+        void api
+          .terminalListSessions(space.id)
+          .then((list) => setActiveTerminalCount(list.filter((s) => s.alive).length))
+          .catch(() => {});
+      }
       window.setTimeout(() => {
         inputRef.current?.focus();
         inputRef.current?.select();
@@ -122,8 +132,9 @@ export function RenameSpaceModal({ open, space, onClose, onRenamed }: RenameSpac
   const trimmedDisplay = displayName.trim();
   const trimmedFolder = folderName.trim();
   const willRenameFolder = renameFolder && trimmedFolder !== currentLeaf;
+  const blockedByTerminals = willRenameFolder && activeTerminalCount > 0;
   const hasChanges = trimmedDisplay !== space.name || willRenameFolder;
-  const canSubmit = !submitting && !displayError && !folderError && hasChanges;
+  const canSubmit = !submitting && !displayError && !folderError && !blockedByTerminals && hasChanges;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -287,6 +298,49 @@ export function RenameSpaceModal({ open, space, onClose, onRenamed }: RenameSpac
                     <span className="truncate">{formatShortDiskPath(previewAfterPath)}</span>
                   </div>
                 </div>
+
+                {blockedByTerminals && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]"
+                    style={{
+                      backgroundColor: 'rgba(180, 83, 9, 0.08)',
+                      borderColor: 'rgba(180, 83, 9, 0.35)',
+                      color: 'var(--status-warning)',
+                    }}
+                  >
+                    <div className="flex items-start gap-2 min-w-0">
+                      <Terminal className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>
+                        {activeTerminalCount} session(s) de terminal Nooki tourne(nt) dans ce
+                        dossier. Ferme-les avant de renommer sur le disque.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={closingTerminals}
+                      onClick={async () => {
+                        setClosingTerminals(true);
+                        try {
+                          await api.terminalCloseSpaceSessions(space.id);
+                          setActiveTerminalCount(0);
+                          setServerError(null);
+                        } catch (err) {
+                          setServerError(String(err));
+                        } finally {
+                          setClosingTerminals(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg font-semibold border shrink-0 hover:bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-50"
+                      style={{
+                        borderColor: 'var(--status-warning)',
+                        color: 'var(--status-warning)',
+                      }}
+                    >
+                      {closingTerminals ? 'Fermeture…' : 'Fermer les terminaux'}
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex items-start gap-2 text-[11px] text-[var(--text-muted)] leading-relaxed">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--accent)]" />

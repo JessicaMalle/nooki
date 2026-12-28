@@ -753,3 +753,32 @@ dialog.dn-dialog::backdrop {
   border-radius: 10px;
   margin-top: 0.5rem;
 }
+
+/* Integrated Safe PTY Terminal (xterm.js) */
+.nooki-xterm-host .xterm {
+  height: 100%;
+  padding: 2px 0;
+}
+
+.nooki-xterm-host .xterm-viewport {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  overscroll-behavior: contain;
+}
+
+.nooki-xterm-host .xterm-viewport::-webkit-scrollbar {
+  width: 8px;
+}
+
+.nooki-xterm-host .xterm-viewport::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+.nooki-xterm-host .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.nooki-terminal-splitter:hover > span,
+.nooki-terminal-splitter.is-dragging > span {
+  background-color: var(--accent) !important;
+}

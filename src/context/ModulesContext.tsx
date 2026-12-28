@@ -9,6 +9,7 @@ export const DEFAULT_MODULES: ModulesConfig = {
   sanctuary: true,
   tasks: true,
   forge: true,
+  terminal: true,
   onboarding_completed: true,
   active_profile: 'full',
 };
