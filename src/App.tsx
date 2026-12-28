@@ -168,6 +168,7 @@ export function App() {
 
   const [activeTarget, setActiveTarget] = useState<ActiveNavTarget>({ kind: 'sanctuary' });
   const [jumpRelPath, setJumpRelPath] = useState<string | null>(null);
+  const [sshJumpTarget, setSshJumpTarget] = useState<{ hostId: string; remotePath: string | null } | null>(null);
   const [opsBySpace, setOpsBySpace] = useState<Record<string, ProjectOpState>>({});
   const [refreshSignal, setRefreshSignal] = useState(0);
 
@@ -746,6 +747,9 @@ export function App() {
                 {activeTarget.kind === 'ssh' && config.modules.ssh && (
                   <SshWorkspace
                     config={config}
+                    initialHostId={sshJumpTarget?.hostId ?? null}
+                    initialRemotePath={sshJumpTarget?.remotePath ?? null}
+                    onConsumeInitialJump={() => setSshJumpTarget(null)}
                     onConfigChanged={() => void refreshAll()}
                     onToast={showToast}
                   />
@@ -766,6 +770,10 @@ export function App() {
                     onRemoveRepo={(id) => void handleRemoveSpace(id)}
                     onOpenSearch={() => setPaletteOpen(true)}
                     onOpenSettings={() => setSettingsOpen(true)}
+                    onOpenLinkedSsh={(hostId, remotePath) => {
+                      setSshJumpTarget({ hostId, remotePath: remotePath ?? null });
+                      setActiveTarget({ kind: 'ssh' });
+                    }}
                     onRenameSpace={() => setRenameSpaceId(activeSpace.id)}
                     onCustomizeSpace={() => setAppearanceSpaceId(activeSpace.id)}
                     onReposChanged={() => void refreshAll()}

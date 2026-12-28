@@ -497,16 +497,28 @@ impl SshManager {
         host_id: &str,
         local_path: String,
         remote_dir: &str,
-    ) -> Result<TransferItem, String> {
+    ) -> Result<Vec<TransferItem>, String> {
         let sftp = self.get_sftp(host_id).await?;
-        let fname = std::path::Path::new(&local_path)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| "Nom de fichier local invalide.".to_string())?;
-        let remote_path = sftp::join_posix(remote_dir, fname);
-        Ok(self
-            .transfers
-            .enqueue_upload(host_id.to_string(), sftp, local_path, remote_path))
+        let mut pairs = Vec::new();
+        crate::transfers::collect_recursive_upload(
+            &sftp,
+            std::path::Path::new(&local_path),
+            remote_dir,
+            0,
+            &mut pairs,
+        )
+        .await?;
+        let mut queued = Vec::with_capacity(pairs.len());
+        for (lp, rp) in pairs {
+            queued.push(self.transfers.enqueue_upload(
+                host_id.to_string(),
+                Arc::clone(&sftp),
+                lp,
+                rp,
+                false,
+            ));
+        }
+        Ok(queued)
     }
 
     pub async fn enqueue_download(
@@ -514,24 +526,54 @@ impl SshManager {
         host_id: &str,
         remote_path: String,
         local_dir: &str,
-    ) -> Result<TransferItem, String> {
+    ) -> Result<Vec<TransferItem>, String> {
         let sftp = self.get_sftp(host_id).await?;
-        let stat = sftp::stat_path(&sftp, &remote_path).await?;
-        let fname = std::path::Path::new(&remote_path)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| "Nom de fichier distant invalide.".to_string())?;
-        let local_path = std::path::Path::new(local_dir)
-            .join(fname)
-            .to_string_lossy()
-            .to_string();
-        Ok(self.transfers.enqueue_download(
-            host_id.to_string(),
-            sftp,
-            remote_path,
-            local_path,
-            stat.size,
-        ))
+        let mut entries = Vec::new();
+        crate::transfers::collect_recursive_download(
+            &sftp,
+            &remote_path,
+            std::path::Path::new(local_dir),
+            0,
+            &mut entries,
+        )
+        .await?;
+        let mut queued = Vec::with_capacity(entries.len());
+        for (rp, lp, size) in entries {
+            queued.push(self.transfers.enqueue_download(
+                host_id.to_string(),
+                Arc::clone(&sftp),
+                rp,
+                lp,
+                size,
+                false,
+            ));
+        }
+        Ok(queued)
+    }
+
+    pub async fn resume_transfer(&self, transfer_id: &str) -> Result<TransferItem, String> {
+        let prev = self
+            .transfers
+            .get(transfer_id)
+            .ok_or_else(|| "Transfert introuvable.".to_string())?;
+        let sftp = self.get_sftp(&prev.host_id).await?;
+        match prev.direction {
+            crate::models::TransferDirection::Upload => Ok(self.transfers.enqueue_upload(
+                prev.host_id,
+                sftp,
+                prev.local_path,
+                prev.remote_path,
+                true,
+            )),
+            crate::models::TransferDirection::Download => Ok(self.transfers.enqueue_download(
+                prev.host_id,
+                sftp,
+                prev.remote_path,
+                prev.local_path,
+                prev.bytes_total,
+                true,
+            )),
+        }
     }
 
     pub fn list_transfers(&self) -> Vec<TransferItem> {

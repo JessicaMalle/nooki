@@ -231,6 +231,7 @@ pub fn remove_repo(
             s.linked_grimoire_id = None;
         }
     }
+    cfg.ssh.project_links.remove(repo_id.as_str());
     if cfg.active_space_id.as_deref() == Some(repo_id.as_str()) {
         cfg.active_space_id = cfg
             .spaces

@@ -113,12 +113,32 @@ export interface SshHostProfile {
   last_connected_at: number | null;
 }
 
+export interface SshProjectLink {
+  host_id: string;
+  remote_path: string | null;
+}
+
+export interface LocalDirEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  modified_at: number | null;
+  is_hidden: boolean;
+}
+
+export interface LocalListDirResponse {
+  path: string;
+  entries: LocalDirEntry[];
+}
+
 export interface SshConfig {
   default_view: SshViewMode;
   show_hidden_files: boolean;
   sync_terminal_cwd: boolean;
   confirm_delete: boolean;
   hosts: SshHostProfile[];
+  project_links?: Record<string, SshProjectLink>;
 }
 
 export interface DiscoveredSshHost {

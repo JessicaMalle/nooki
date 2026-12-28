@@ -76,6 +76,7 @@ import type {
   VaultSyncResult,
   DiscoveredSshHost,
   DockerContainerInfo,
+  LocalListDirResponse,
   LocalSshKeyInfo,
   RemoteFilePreview,
   RemoteFileStat,
@@ -893,6 +894,12 @@ export const api = {
     invoke<TransferItem[]>('ssh_upload_files', { hostId, localPaths, remoteDir }),
   sshDownloadFiles: (hostId: string, remotePaths: string[], localDir: string) =>
     invoke<TransferItem[]>('ssh_download_files', { hostId, remotePaths, localDir }),
+  sshResumeTransfer: (transferId: string) =>
+    invoke<TransferItem>('ssh_resume_transfer', { transferId }),
+  sshListLocalDir: (path?: string, showHidden = false) =>
+    invoke<LocalListDirResponse>('ssh_list_local_dir', { path, showHidden }),
+  sshSetProjectLink: (projectId: string, hostId: string | null, remotePath: string | null) =>
+    invoke<NookiConfig>('ssh_set_project_link', { projectId, hostId, remotePath }),
   sshListTransfers: () => invoke<TransferItem[]>('ssh_list_transfers'),
   sshCancelTransfer: (transferId: string) =>
     invoke<boolean>('ssh_cancel_transfer', { transferId }),

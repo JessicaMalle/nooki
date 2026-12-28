@@ -107,7 +107,8 @@ export function SshTerminalDrawer({
         void refreshSessions();
       }
     }).then((fn) => {
-      unlisten = fn;
+      if (cancelled) fn();
+      else unlisten = fn;
     });
     return () => {
       cancelled = true;

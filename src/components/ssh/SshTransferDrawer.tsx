@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, CheckCircle2, Trash2, X, XCircle } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, RotateCw, Trash2, X, XCircle } from 'lucide-react';
 import { formatBytes, formatSpeed } from '@/components/ssh/sshFormat';
 import type { TransferItem } from '@/types';
 
@@ -7,6 +7,7 @@ interface SshTransferDrawerProps {
   items: TransferItem[];
   onClose: () => void;
   onCancel: (id: string) => void;
+  onResume: (id: string) => void;
   onClearFinished: () => void;
 }
 
@@ -15,6 +16,7 @@ export function SshTransferDrawer({
   items,
   onClose,
   onCancel,
+  onResume,
   onClearFinished,
 }: SshTransferDrawerProps) {
   if (!open) return null;
@@ -97,7 +99,17 @@ export function SshTransferDrawer({
                       <CheckCircle2 className="w-3.5 h-3.5 text-[var(--status-success)]" />
                     )}
                     {(item.state === 'failed' || item.state === 'cancelled') && (
-                      <XCircle className="w-3.5 h-3.5 text-[var(--status-danger)]" />
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onResume(item.id)}
+                          title="Reprendre / réessayer le transfert"
+                          className="p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--accent)] cursor-pointer"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                        </button>
+                        <XCircle className="w-3.5 h-3.5 text-[var(--status-danger)]" />
+                      </>
                     )}
                     {active && (
                       <button

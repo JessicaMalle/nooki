@@ -10,6 +10,7 @@ import {
   Palette,
   Pencil,
   Search,
+  Server,
   Terminal as TerminalIcon,
 } from 'lucide-react';
 import { useModules } from '@/context/ModulesContext';
@@ -57,6 +58,7 @@ interface ProjectWorkspaceProps {
   onRemoveRepo: (repoId: string) => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
+  onOpenLinkedSsh?: (hostId: string, remotePath?: string | null) => void;
   onRenameSpace?: () => void;
   onCustomizeSpace: () => void;
   onReposChanged: () => void;
@@ -88,6 +90,7 @@ export function ProjectWorkspace({
   onRemoveRepo,
   onOpenSearch,
   onOpenSettings,
+  onOpenLinkedSsh,
   onRenameSpace,
   onCustomizeSpace,
   onReposChanged,
@@ -108,6 +111,8 @@ export function ProjectWorkspace({
   const [mode, setMode] = useState<ProjectTabMode>(initialMode ?? fallbackTab);
   const [jumpRelPath, setJumpRelPath] = useState<string | null>(initialDocRelPath ?? null);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
+  const [sshMenuOpen, setSshMenuOpen] = useState(false);
+  const [sshPathDraft, setSshPathDraft] = useState('');
   const [activeTerminalCount, setActiveTerminalCount] = useState(0);
   const linkMenuRef = useRef<HTMLDivElement>(null);
 
@@ -119,14 +124,30 @@ export function ProjectWorkspace({
     () => grimoires.find((g) => g.id === space.linked_grimoire_id) ?? null,
     [grimoires, space.linked_grimoire_id]
   );
+  const sshHosts = useMemo(() => config.ssh?.hosts ?? [], [config.ssh?.hosts]);
+  const linkedSsh = config.ssh?.project_links?.[space.id] ?? null;
+  const linkedSshHost = useMemo(
+    () => (linkedSsh ? sshHosts.find((h) => h.id === linkedSsh.host_id) ?? null : null),
+    [linkedSsh, sshHosts]
+  );
 
   useEffect(() => {
-    if (!linkMenuOpen) return;
+    setSshPathDraft(linkedSsh?.remote_path ?? '');
+  }, [linkedSsh?.remote_path, space.id]);
+
+  useEffect(() => {
+    if (!linkMenuOpen && !sshMenuOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (!linkMenuRef.current?.contains(e.target as Node)) setLinkMenuOpen(false);
+      if (!linkMenuRef.current?.contains(e.target as Node)) {
+        setLinkMenuOpen(false);
+        setSshMenuOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLinkMenuOpen(false);
+      if (e.key === 'Escape') {
+        setLinkMenuOpen(false);
+        setSshMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -134,7 +155,7 @@ export function ProjectWorkspace({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [linkMenuOpen]);
+  }, [linkMenuOpen, sshMenuOpen]);
 
   useEffect(() => {
     if (initialDocRelPath) {
@@ -399,6 +420,91 @@ export function ProjectWorkspace({
               <span>Rechercher…</span>
               <kbd className="font-mono text-[10px] opacity-75">⌘K</kbd>
             </button>
+          )}
+
+          {modules.ssh && sshHosts.length > 0 && !isDetached && (
+            <button
+              type="button"
+              onClick={() => {
+                if (linkedSshHost && onOpenLinkedSsh) {
+                  onOpenLinkedSsh(linkedSshHost.id, linkedSsh?.remote_path ?? null);
+                } else {
+                  setLinkMenuOpen(false);
+                  setSshMenuOpen((v) => !v);
+                }
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setLinkMenuOpen(false);
+                setSshMenuOpen((v) => !v);
+              }}
+              title={
+                linkedSshHost
+                  ? `Ouvrir ${linkedSshHost.name}${linkedSsh?.remote_path ? ` (${linkedSsh.remote_path})` : ''} — clic droit pour modifier`
+                  : 'Lier un serveur SSH à ce projet'
+              }
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                linkedSshHost
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+              }`}
+            >
+              <Server className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden xl:inline max-w-[100px] truncate">
+                {linkedSshHost ? linkedSshHost.name : 'SSH'}
+              </span>
+            </button>
+          )}
+
+          {sshMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-10 z-40 w-64 rounded-xl border p-2 shadow-xl text-xs flex flex-col gap-1.5"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-strong)',
+              }}
+            >
+              <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Serveur SSH lié
+              </div>
+              <input
+                type="text"
+                value={sshPathDraft}
+                onChange={(e) => setSshPathDraft(e.target.value)}
+                placeholder="Dossier distant (ex: /var/www/app)"
+                className="px-2.5 py-1.5 rounded-lg border font-mono text-[11px] bg-[var(--bg-elevated)] outline-none"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={async () => {
+                  await api.sshSetProjectLink(space.id, null, null);
+                  setSshMenuOpen(false);
+                  onConfigChanged();
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer"
+              >
+                Aucun
+              </button>
+              {sshHosts.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={async () => {
+                    await api.sshSetProjectLink(space.id, h.id, sshPathDraft.trim() || null);
+                    setSshMenuOpen(false);
+                    onConfigChanged();
+                    onToast(`Serveur « ${h.name} » lié à ${space.name}`);
+                  }}
+                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer truncate"
+                >
+                  {h.name}
+                </button>
+              ))}
+            </div>
           )}
 
           {modules.grimoires && grimoires.length > 0 && (

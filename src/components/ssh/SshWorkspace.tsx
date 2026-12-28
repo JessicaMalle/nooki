@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import {
   Activity,
@@ -19,6 +20,7 @@ import {
   LayoutGrid,
   List,
   Loader2,
+  PanelLeft,
   Pencil,
   PlugZap,
   Plus,
@@ -31,6 +33,7 @@ import {
   Terminal as TerminalIcon,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   SshAdminPanel,
@@ -42,6 +45,7 @@ import { SshGridView } from '@/components/ssh/SshGridView';
 import { SshHostKeyModal } from '@/components/ssh/SshHostKeyModal';
 import { SshHostModal } from '@/components/ssh/SshHostModal';
 import { SshListView } from '@/components/ssh/SshListView';
+import { SshLocalPane } from '@/components/ssh/SshLocalPane';
 import {
   SshMillerColumns,
   type MillerColumnData,
@@ -51,6 +55,7 @@ import { SshSearchModal } from '@/components/ssh/SshSearchModal';
 import { SshTerminalDrawer } from '@/components/ssh/SshTerminalDrawer';
 import { SshTransferDrawer } from '@/components/ssh/SshTransferDrawer';
 import {
+  basenamePosix,
   buildBreadcrumbs,
   dirnamePosix,
   isDirLike,
@@ -74,8 +79,18 @@ import type {
   TransferItem,
 } from '@/types';
 
+interface ExplorerTab {
+  id: string;
+  path: string;
+  history: string[];
+  historyIdx: number;
+}
+
 interface SshWorkspaceProps {
   config: NookiConfig;
+  initialHostId?: string | null;
+  initialRemotePath?: string | null;
+  onConsumeInitialJump?: () => void;
   onConfigChanged: () => void;
   onToast: (msg: string) => void;
 }
@@ -91,7 +106,14 @@ type NamePromptState =
   | { kind: 'touch'; parentPath: string }
   | { kind: 'rename'; entry: RemoteDirEntry };
 
-export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceProps) {
+export function SshWorkspace({
+  config,
+  initialHostId,
+  initialRemotePath,
+  onConsumeInitialJump,
+  onConfigChanged,
+  onToast,
+}: SshWorkspaceProps) {
   const sshCfg = config.ssh ?? {
     default_view: 'columns' as SshViewMode,
     show_hidden_files: false,
@@ -156,12 +178,21 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
   const [pendingLogTarget, setPendingLogTarget] = useState<LogStreamTarget | null>(null);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
 
+  // Phase 4: Dual-Pane Local Browser, Multiple Explorer Tabs & Finder Drag-Drop
+  const [dualPaneOpen, setDualPaneOpen] = useState(false);
+  const [localPanePath, setLocalPanePath] = useState('');
+  const [explorerTabs, setExplorerTabs] = useState<ExplorerTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [isOsDragging, setIsOsDragging] = useState(false);
+  const dropContextRef = useRef({ activeHostId: null as string | null, isConnected: false, currentPath: '/' });
+
   const activeHost = useMemo(
     () => hosts.find((h) => h.id === activeHostId) ?? null,
     [hosts, activeHostId]
   );
   const activeConn = activeHostId ? connections[activeHostId] : undefined;
   const isConnected = activeConn?.state === 'connected';
+  dropContextRef.current = { activeHostId, isConnected, currentPath };
 
   const sortedEntries = useMemo(
     () => sortEntries(entries, sortColumn, sortDirection),
@@ -184,43 +215,97 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
     }
   }, [hosts, activeHostId]);
 
-  // Initial sync of connections & transfers + live Tauri event listeners
+  const loadDirectoryRef = useRef<(hostId: string, path: string, pushHistory?: boolean) => Promise<void>>(
+    async () => {}
+  );
+  const uploadRefreshTimerRef = useRef<number | null>(null);
+
+  // Initial sync of connections & transfers + live Tauri event listeners (StrictMode-safe)
   useEffect(() => {
+    let cancelled = false;
     void api
       .sshListConnections()
       .then((list) => {
+        if (cancelled) return;
         const map: Record<string, SshConnectionInfo> = {};
         for (const info of list) map[info.host_id] = info;
         setConnections(map);
       })
       .catch(() => {});
-    void api.sshListTransfers().then(setTransfers).catch(() => {});
+    void api
+      .sshListTransfers()
+      .then((list) => {
+        if (!cancelled) setTransfers(list);
+      })
+      .catch(() => {});
 
     const unlisteners: Array<() => void> = [];
-    void listen<SshConnectionInfo>('nooki:ssh-connection-changed', (ev) => {
-      setConnections((prev) => ({ ...prev, [ev.payload.host_id]: ev.payload }));
-    }).then((fn) => unlisteners.push(fn));
-
-    void listen<SshHostKeyChallenge>('nooki:ssh-host-key-challenge', (ev) => {
-      setHostKeyChallenge(ev.payload);
-    }).then((fn) => unlisteners.push(fn));
-
-    void listen<SshAuthPrompt>('nooki:ssh-auth-prompt', (ev) => {
-      setAuthSecretInput('');
-      setAuthPrompt(ev.payload);
-    }).then((fn) => unlisteners.push(fn));
-
-    void listen<TransferItem>('nooki:ssh-transfer-update', (ev) => {
-      setTransfers((prev) => {
-        const idx = prev.findIndex((t) => t.id === ev.payload.id);
-        if (idx === -1) return [ev.payload, ...prev];
-        const next = [...prev];
-        next[idx] = ev.payload;
-        return next;
+    const register = (promise: Promise<() => void>) => {
+      void promise.then((fn) => {
+        if (cancelled) fn();
+        else unlisteners.push(fn);
       });
-    }).then((fn) => unlisteners.push(fn));
+    };
+
+    register(
+      listen<SshConnectionInfo>('nooki:ssh-connection-changed', (ev) => {
+        setConnections((prev) => ({ ...prev, [ev.payload.host_id]: ev.payload }));
+      })
+    );
+
+    register(
+      listen<SshHostKeyChallenge>('nooki:ssh-host-key-challenge', (ev) => {
+        setHostKeyChallenge(ev.payload);
+      })
+    );
+
+    register(
+      listen<SshAuthPrompt>('nooki:ssh-auth-prompt', (ev) => {
+        setAuthSecretInput('');
+        setAuthPrompt(ev.payload);
+      })
+    );
+
+    register(
+      listen<TransferItem>('nooki:ssh-transfer-update', (ev) => {
+        const item = ev.payload;
+        setTransfers((prev) => {
+          const idx = prev.findIndex((t) => t.id === item.id);
+          if (idx === -1) return [item, ...prev];
+          const next = [...prev];
+          next[idx] = item;
+          return next;
+        });
+
+        // Auto-refresh active remote folder when an upload completes
+        if (item.state === 'completed' && item.direction === 'upload') {
+          const { activeHostId: hid, isConnected: online, currentPath: dest } =
+            dropContextRef.current;
+          const normalizedDest = dest === '/' ? '/' : dest.replace(/\/+$/, '');
+          const belongsHere =
+            item.host_id === hid &&
+            online &&
+            (normalizedDest === '/' ||
+              item.remote_path.startsWith(`${normalizedDest}/`));
+          if (belongsHere) {
+            if (uploadRefreshTimerRef.current) {
+              window.clearTimeout(uploadRefreshTimerRef.current);
+            }
+            uploadRefreshTimerRef.current = window.setTimeout(() => {
+              uploadRefreshTimerRef.current = null;
+              void loadDirectoryRef.current(hid!, dest, false);
+            }, 180);
+          }
+        }
+      })
+    );
 
     return () => {
+      cancelled = true;
+      if (uploadRefreshTimerRef.current) {
+        window.clearTimeout(uploadRefreshTimerRef.current);
+        uploadRefreshTimerRef.current = null;
+      }
       for (const fn of unlisteners) fn();
     };
   }, []);
@@ -294,6 +379,8 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
     },
     [showHidden, historyIdx]
   );
+
+  loadDirectoryRef.current = loadDirectory;
 
   // Reload active directory when switching to a connected host or toggling hidden files
   useEffect(() => {
@@ -450,31 +537,134 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
     }
   };
 
+  const handleUploadPaths = useCallback(
+    async (localPaths: string[]) => {
+      if (!activeHostId || !isConnected || localPaths.length === 0) return;
+      try {
+        const queued = await api.sshUploadFiles(activeHostId, localPaths, currentPath);
+        setTransferDrawerOpen(true);
+        onToast(`${queued.length} fichier(s) ajouté(s) à la file d'upload.`);
+      } catch (e) {
+        onToast(String(e));
+      }
+    },
+    [activeHostId, isConnected, currentPath, onToast]
+  );
+
   const handleUpload = async () => {
     if (!activeHostId || !isConnected) return;
     const files = await pickFiles('Sélectionner des fichiers à envoyer');
     if (files.length === 0) return;
+    await handleUploadPaths(files);
+  };
+
+  const handleDownload = async (paths: string[]) => {
+    if (!activeHostId || !isConnected || paths.length === 0) return;
+    const localDir =
+      dualPaneOpen && localPanePath
+        ? localPanePath
+        : await pickDirectory('Choisir le dossier de destination');
+    if (!localDir) return;
     try {
-      await api.sshUploadFiles(activeHostId, files, currentPath);
+      const queued = await api.sshDownloadFiles(activeHostId, paths, localDir);
       setTransferDrawerOpen(true);
-      onToast(`${files.length} upload(s) ajouté(s) à la file.`);
+      onToast(`${queued.length} fichier(s) ajouté(s) à la file de téléchargement.`);
     } catch (e) {
       onToast(String(e));
     }
   };
 
-  const handleDownload = async (paths: string[]) => {
-    if (!activeHostId || !isConnected || paths.length === 0) return;
-    const localDir = await pickDirectory('Choisir le dossier de destination');
-    if (!localDir) return;
+  // Native macOS Finder drag-and-drop upload straight into the active remote directory (StrictMode-safe)
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | null = null;
     try {
-      await api.sshDownloadFiles(activeHostId, paths, localDir);
-      setTransferDrawerOpen(true);
-      onToast(`${paths.length} téléchargement(s) ajouté(s) à la file.`);
-    } catch (e) {
-      onToast(String(e));
+      const webview = getCurrentWebviewWindow();
+      void webview
+        .onDragDropEvent((event) => {
+          const { activeHostId: hid, isConnected: online, currentPath: dest } =
+            dropContextRef.current;
+          if (!hid || !online) {
+            setIsOsDragging(false);
+            return;
+          }
+          if (event.payload.type === 'enter' || event.payload.type === 'over') {
+            setIsOsDragging(true);
+          } else if (event.payload.type === 'leave') {
+            setIsOsDragging(false);
+          } else if (event.payload.type === 'drop') {
+            setIsOsDragging(false);
+            const dropped = event.payload.paths;
+            if (dropped && dropped.length > 0) {
+              void api
+                .sshUploadFiles(hid, dropped, dest)
+                .then((queued) => {
+                  setTransferDrawerOpen(true);
+                  onToast(`${queued.length} fichier(s) déposé(s) → ${dest}`);
+                })
+                .catch((e) => onToast(String(e)));
+            }
+          }
+        })
+        .then((fn) => {
+          if (cancelled) fn();
+          else unlisten = fn;
+        })
+        .catch(() => {});
+    } catch {
+      // ignore outside Tauri webview (e.g. Vitest)
     }
-  };
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [onToast]);
+
+  // Keep explorer tabs synced with currentPath & active host
+  useEffect(() => {
+    if (!isConnected || !activeHostId) {
+      setExplorerTabs([]);
+      setActiveTabId(null);
+      return;
+    }
+    setExplorerTabs((prev) => {
+      if (prev.length === 0) {
+        const id = `${activeHostId}-${Date.now()}`;
+        setActiveTabId(id);
+        return [{ id, path: currentPath, history: [currentPath], historyIdx: 0 }];
+      }
+      if (!activeTabId) return prev;
+      return prev.map((t) =>
+        t.id === activeTabId ? { ...t, path: currentPath, history, historyIdx } : t
+      );
+    });
+  }, [isConnected, activeHostId, currentPath, history, historyIdx, activeTabId]);
+
+  // Handle jump from a linked Project space
+  useEffect(() => {
+    if (!initialHostId) return;
+    const host = hosts.find((h) => h.id === initialHostId);
+    if (!host) {
+      onConsumeInitialJump?.();
+      return;
+    }
+    setActiveHostId(host.id);
+    setWorkspaceSection('finder');
+    const targetPath = initialRemotePath || host.default_path || '.';
+    if (connections[host.id]?.state === 'connected') {
+      void loadDirectory(host.id, targetPath, true);
+    } else {
+      void api
+        .sshConnect(host.id)
+        .then((info) => {
+          setConnections((prev) => ({ ...prev, [host.id]: info }));
+          return loadDirectory(host.id, initialRemotePath || host.default_path || info.remote_home || '.', true);
+        })
+        .catch((e) => onToast(String(e)));
+    }
+    onConsumeInitialJump?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialHostId, initialRemotePath]);
 
   const handleDeleteEntry = async (entry: RemoteDirEntry) => {
     if (!activeHostId) return;
@@ -666,6 +856,18 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
         <div className="flex items-center justify-end gap-1.5 justify-self-end">
           {isConnected && (
             <>
+              <button
+                type="button"
+                onClick={() => setDualPaneOpen((o) => !o)}
+                title="Double panneau Local (Mac) ↔ Distant"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                  dualPaneOpen
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+                }`}
+              >
+                <PanelLeft className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 onClick={() => setSearchModalOpen(true)}
@@ -984,6 +1186,78 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
                 />
               ) : (
                 <>
+              {/* Explorer Multi-Tab Strip */}
+              {explorerTabs.length > 0 && (
+                <div
+                  className="h-8 px-2 border-b flex items-center gap-1 overflow-x-auto shrink-0 select-none"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  {explorerTabs.map((tab) => {
+                    const active = tab.id === activeTabId;
+                    return (
+                      <div
+                        key={tab.id}
+                        onClick={() => {
+                          setActiveTabId(tab.id);
+                          setHistory(tab.history);
+                          setHistoryIdx(tab.historyIdx);
+                          void loadDirectory(activeHost.id, tab.path, false);
+                        }}
+                        className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-mono shrink-0 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+                        }`}
+                      >
+                        <Folder className="w-3 h-3 shrink-0" />
+                        <span className="max-w-[140px] truncate">
+                          {basenamePosix(tab.path)}
+                        </span>
+                        {explorerTabs.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label="Fermer cet onglet"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const remaining = explorerTabs.filter((t) => t.id !== tab.id);
+                              setExplorerTabs(remaining);
+                              if (active && remaining.length > 0) {
+                                const next = remaining[remaining.length - 1];
+                                setActiveTabId(next.id);
+                                setHistory(next.history);
+                                setHistoryIdx(next.historyIdx);
+                                void loadDirectory(activeHost.id, next.path, false);
+                              }
+                            }}
+                            className="hover:text-[var(--status-danger)] cursor-pointer"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = `${activeHost.id}-${Date.now()}`;
+                      setExplorerTabs((prev) => [
+                        ...prev,
+                        { id, path: currentPath, history: [currentPath], historyIdx: 0 },
+                      ]);
+                      setActiveTabId(id);
+                    }}
+                    title="Nouvel onglet d'exploration"
+                    className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Finder Path / Action Toolbar */}
               <div
                 className="h-11 px-3 border-b flex items-center gap-2 shrink-0 text-xs"
@@ -1158,8 +1432,30 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
                 </div>
               )}
 
-              {/* Active Finder View */}
-              <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
+              {/* Active Finder View (optional Local ↔ Remote Dual Pane) */}
+              <div className="flex-1 flex min-h-0 overflow-hidden relative">
+                {dualPaneOpen && (
+                  <SshLocalPane
+                    showHidden={showHidden}
+                    onPathChange={setLocalPanePath}
+                    onUploadLocalPath={(lp) => void handleUploadPaths([lp])}
+                    onToast={onToast}
+                  />
+                )}
+                <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden relative">
+                {isOsDragging && (
+                  <div
+                    className="absolute inset-3 z-30 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 text-sm font-semibold pointer-events-none"
+                    style={{
+                      backgroundColor: 'rgba(124, 58, 237, 0.14)',
+                      borderColor: 'var(--accent)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    <Upload className="w-8 h-8" />
+                    <span>Dépose ici pour envoyer vers {currentPath}</span>
+                  </div>
+                )}
                 {viewMode === 'columns' ? (
                   <SshMillerColumns
                     columns={millerColumns}
@@ -1217,6 +1513,7 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
                     onContextMenu={(entry, x, y) => setContextMenu({ entry, x, y })}
                   />
                 )}
+                </div>
               </div>
                 </>
               )}
@@ -1300,20 +1597,18 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
               Suivre les logs (tail -f)
             </button>
           )}
-          {!isDirLike(contextMenu.entry) && (
-            <button
-              type="button"
-              onClick={() => {
-                const p = contextMenu.entry.path;
-                setContextMenu(null);
-                void handleDownload([p]);
-              }}
-              className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Télécharger
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              const p = contextMenu.entry.path;
+              setContextMenu(null);
+              void handleDownload([p]);
+            }}
+            className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {isDirLike(contextMenu.entry) ? 'Télécharger le dossier' : 'Télécharger'}
+          </button>
           {isDirLike(contextMenu.entry) && (
             <button
               type="button"
@@ -1560,6 +1855,12 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
         items={transfers}
         onClose={() => setTransferDrawerOpen(false)}
         onCancel={(id) => void api.sshCancelTransfer(id)}
+        onResume={(id) => {
+          void api
+            .sshResumeTransfer(id)
+            .then(() => onToast('Reprise du transfert lancée.'))
+            .catch((e) => onToast(String(e)));
+        }}
         onClearFinished={() => {
           void api
             .sshClearFinishedTransfers()

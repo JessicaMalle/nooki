@@ -196,24 +196,37 @@ export function SshAdminPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialLogTarget]);
 
-  // Live log stream listeners
+  // Live log stream listeners (StrictMode-safe)
   useEffect(() => {
+    let cancelled = false;
     const unlisteners: Array<() => void> = [];
-    void listen<SshLogChunkEvent>('nooki:ssh-log-chunk', (ev) => {
-      if (ev.payload.stream_id !== streamIdRef.current || pausedRef.current) return;
-      setLogText((prev) => {
-        const next = prev + ev.payload.data;
-        return next.length > MAX_LOG_CHARS ? next.slice(next.length - MAX_LOG_CHARS) : next;
+    const register = (p: Promise<() => void>) => {
+      void p.then((fn) => {
+        if (cancelled) fn();
+        else unlisteners.push(fn);
       });
-    }).then((fn) => unlisteners.push(fn));
+    };
 
-    void listen<SshLogClosedEvent>('nooki:ssh-log-closed', (ev) => {
-      if (ev.payload.stream_id === streamIdRef.current) {
-        setStreamId(null);
-      }
-    }).then((fn) => unlisteners.push(fn));
+    register(
+      listen<SshLogChunkEvent>('nooki:ssh-log-chunk', (ev) => {
+        if (ev.payload.stream_id !== streamIdRef.current || pausedRef.current) return;
+        setLogText((prev) => {
+          const next = prev + ev.payload.data;
+          return next.length > MAX_LOG_CHARS ? next.slice(next.length - MAX_LOG_CHARS) : next;
+        });
+      })
+    );
+
+    register(
+      listen<SshLogClosedEvent>('nooki:ssh-log-closed', (ev) => {
+        if (ev.payload.stream_id === streamIdRef.current) {
+          setStreamId(null);
+        }
+      })
+    );
 
     return () => {
+      cancelled = true;
       for (const fn of unlisteners) fn();
       const sid = streamIdRef.current;
       if (sid) void api.sshStopLogStream(sid).catch(() => {});

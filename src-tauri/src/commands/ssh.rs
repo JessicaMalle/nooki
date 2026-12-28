@@ -96,6 +96,9 @@ pub async fn ssh_delete_host(
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
     cfg.ssh.hosts.retain(|h| h.id != host_id);
+    cfg.ssh
+        .project_links
+        .retain(|_, link| link.host_id != host_id);
     save_nooki_config(&cfg)?;
     broadcast_sync(&app, "nooki:config-updated", &cfg);
     Ok(())
@@ -345,9 +348,9 @@ pub async fn ssh_upload_files(
     remote_dir: String,
 ) -> Result<Vec<TransferItem>, String> {
     ensure_ssh_enabled()?;
-    let mut queued = Vec::with_capacity(local_paths.len());
+    let mut queued = Vec::new();
     for lp in local_paths {
-        queued.push(manager.enqueue_upload(&host_id, lp, &remote_dir).await?);
+        queued.extend(manager.enqueue_upload(&host_id, lp, &remote_dir).await?);
     }
     Ok(queued)
 }
@@ -360,11 +363,135 @@ pub async fn ssh_download_files(
     local_dir: String,
 ) -> Result<Vec<TransferItem>, String> {
     ensure_ssh_enabled()?;
-    let mut queued = Vec::with_capacity(remote_paths.len());
+    let mut queued = Vec::new();
     for rp in remote_paths {
-        queued.push(manager.enqueue_download(&host_id, rp, &local_dir).await?);
+        queued.extend(manager.enqueue_download(&host_id, rp, &local_dir).await?);
     }
     Ok(queued)
+}
+
+#[tauri::command]
+pub async fn ssh_resume_transfer(
+    manager: State<'_, Arc<SshManager>>,
+    transfer_id: String,
+) -> Result<TransferItem, String> {
+    ensure_ssh_enabled()?;
+    manager.resume_transfer(&transfer_id).await
+}
+
+// ── Local Dual-Pane Directory Browser & Project Links ────────────────
+
+#[derive(serde::Serialize)]
+pub struct LocalDirEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified_at: Option<i64>,
+    pub is_hidden: bool,
+}
+
+#[derive(serde::Serialize)]
+pub struct LocalListDirResponse {
+    pub path: String,
+    pub entries: Vec<LocalDirEntry>,
+}
+
+#[tauri::command]
+pub fn ssh_list_local_dir(
+    path: Option<String>,
+    show_hidden: bool,
+) -> Result<LocalListDirResponse, String> {
+    let target = match path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(p) => std::path::PathBuf::from(p),
+        None => {
+            let def = nooki_core::config::resolve_default_clone_dir("");
+            if def.is_empty() {
+                return Err("Impossible de localiser le dossier personnel.".to_string());
+            }
+            std::path::PathBuf::from(def)
+        }
+    };
+    let canonical = target
+        .canonicalize()
+        .map_err(|e| format!("Dossier local introuvable : {e}"))?;
+    let read_dir = std::fs::read_dir(&canonical)
+        .map_err(|e| format!("Impossible de lire le dossier local : {e}"))?;
+
+    let mut entries = Vec::new();
+    for item in read_dir.flatten() {
+        let p = item.path();
+        let Some(name) = p.file_name().and_then(|n| n.to_str()).map(String::from) else {
+            continue;
+        };
+        let is_hidden = name.starts_with('.');
+        if !show_hidden && is_hidden {
+            continue;
+        }
+        let Ok(meta) = item.metadata() else {
+            continue;
+        };
+        let modified_at = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64);
+        entries.push(LocalDirEntry {
+            name,
+            path: p.to_string_lossy().to_string(),
+            is_dir: meta.is_dir(),
+            size: meta.len(),
+            modified_at,
+            is_hidden,
+        });
+    }
+
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+
+    Ok(LocalListDirResponse {
+        path: canonical.to_string_lossy().to_string(),
+        entries,
+    })
+}
+
+#[tauri::command]
+pub fn ssh_set_project_link(
+    app: AppHandle,
+    project_id: String,
+    host_id: Option<String>,
+    remote_path: Option<String>,
+) -> Result<nooki_core::models::NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    match host_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(hid) => {
+            if !cfg.ssh.hosts.iter().any(|h| h.id == hid) {
+                return Err("Serveur SSH introuvable.".to_string());
+            }
+            let clean_path = remote_path
+                .as_deref()
+                .map(nooki_ssh::validate_remote_path)
+                .transpose()?
+                .filter(|s| !s.is_empty());
+            cfg.ssh.project_links.insert(
+                project_id,
+                nooki_core::models::SshProjectLink {
+                    host_id: hid.to_string(),
+                    remote_path: clean_path,
+                },
+            );
+        }
+        None => {
+            cfg.ssh.project_links.remove(&project_id);
+        }
+    }
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
 }
 
 #[tauri::command]

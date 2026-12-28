@@ -342,6 +342,14 @@ impl Default for SshHostProfile {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct SshProjectLink {
+    pub host_id: String,
+    #[serde(default)]
+    pub remote_path: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SshConfig {
@@ -355,6 +363,8 @@ pub struct SshConfig {
     pub confirm_delete: bool,
     #[serde(default)]
     pub hosts: Vec<SshHostProfile>,
+    #[serde(default)]
+    pub project_links: std::collections::BTreeMap<String, SshProjectLink>,
 }
 
 impl Default for SshConfig {
@@ -365,6 +375,7 @@ impl Default for SshConfig {
             sync_terminal_cwd: true,
             confirm_delete: true,
             hosts: Vec::new(),
+            project_links: std::collections::BTreeMap::new(),
         }
     }
 }
