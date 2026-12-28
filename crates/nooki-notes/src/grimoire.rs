@@ -103,6 +103,7 @@ pub fn ensure_default_sanctuary(cfg: &mut NookiConfig) -> Result<String, String>
             auto_sync_enabled: false,
             auto_sync_interval_secs: 300,
             linked_grimoire_id: None,
+            tickets_storage: nooki_core::models::TicketStorageMode::default(),
             last_opened_at: None,
         });
         new_id

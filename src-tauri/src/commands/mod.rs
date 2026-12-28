@@ -5,6 +5,7 @@ pub mod notes;
 pub mod spaces;
 pub mod ssh;
 pub mod terminal;
+pub mod tickets;
 
 use std::fs;
 use std::path::Path;
@@ -186,43 +187,83 @@ pub fn rebuild_universal_search_index(cfg: &NookiConfig) -> Result<usize, String
         }
 
         match space.kind {
-            SpaceKind::Project if cfg.modules.docs || cfg.modules.git => {
-                let manifest = load_manifest(root);
-                for rf in effective_root_files(manifest.as_ref()) {
-                    let abs = root.join(&rf);
-                    if let Ok(body) = fs::read_to_string(&abs) {
-                        docs.push(SearchDocument {
-                            kind: "doc".to_string(),
-                            space_id: space.id.clone(),
-                            space_name: space.name.clone(),
-                            space_kind: SpaceKind::Project,
-                            rel_path: Some(rf.clone()),
-                            title: rf,
-                            body: body.chars().take(12_000).collect(),
-                            icon: "📄".to_string(),
-                        });
-                    }
-                }
-                let docs_dir = root.join(effective_docs_dir(manifest.as_ref()));
-                if docs_dir.is_dir() {
-                    if let Ok(notes) = nooki_notes::index_grimoire(&docs_dir, "assets") {
-                        for n in notes {
-                            let rel = format!(
-                                "{}/{}",
-                                effective_docs_dir(manifest.as_ref()).trim_end_matches('/'),
-                                n.path
-                            );
-                            let body = fs::read_to_string(root.join(&rel)).unwrap_or_default();
+            SpaceKind::Project if cfg.modules.docs || cfg.modules.git || cfg.modules.tickets => {
+                if cfg.modules.docs || cfg.modules.git {
+                    let manifest = load_manifest(root);
+                    for rf in effective_root_files(manifest.as_ref()) {
+                        let abs = root.join(&rf);
+                        if let Ok(body) = fs::read_to_string(&abs) {
                             docs.push(SearchDocument {
                                 kind: "doc".to_string(),
                                 space_id: space.id.clone(),
                                 space_name: space.name.clone(),
                                 space_kind: SpaceKind::Project,
-                                rel_path: Some(rel),
-                                title: n.title,
+                                rel_path: Some(rf.clone()),
+                                title: rf,
                                 body: body.chars().take(12_000).collect(),
-                                icon: "📘".to_string(),
+                                icon: "📄".to_string(),
                             });
+                        }
+                    }
+                    let docs_dir = root.join(effective_docs_dir(manifest.as_ref()));
+                    if docs_dir.is_dir() {
+                        if let Ok(notes) = nooki_notes::index_grimoire(&docs_dir, "assets") {
+                            for n in notes {
+                                let rel = format!(
+                                    "{}/{}",
+                                    effective_docs_dir(manifest.as_ref()).trim_end_matches('/'),
+                                    n.path
+                                );
+                                let body = fs::read_to_string(root.join(&rel)).unwrap_or_default();
+                                docs.push(SearchDocument {
+                                    kind: "doc".to_string(),
+                                    space_id: space.id.clone(),
+                                    space_name: space.name.clone(),
+                                    space_kind: SpaceKind::Project,
+                                    rel_path: Some(rel),
+                                    title: n.title,
+                                    body: body.chars().take(12_000).collect(),
+                                    icon: "📘".to_string(),
+                                });
+                            }
+                        }
+                    }
+                }
+                if cfg.modules.tickets {
+                    if let Ok(board_dir) = nooki_tickets::resolve_board_dir(
+                        root,
+                        Some(&space.id),
+                        space.tickets_storage,
+                    ) {
+                        if let Ok(snap) = nooki_tickets::load_board_snapshot(
+                            &board_dir,
+                            space.tickets_storage,
+                            &space.name,
+                            None,
+                        ) {
+                            for ticket in snap.tickets {
+                                let body = format!(
+                                    "{} {} {}",
+                                    ticket.description,
+                                    ticket.labels.join(" "),
+                                    ticket
+                                        .acceptance_criteria
+                                        .iter()
+                                        .map(|c| c.text.as_str())
+                                        .collect::<Vec<_>>()
+                                        .join(" ")
+                                );
+                                docs.push(SearchDocument {
+                                    kind: "ticket".to_string(),
+                                    space_id: space.id.clone(),
+                                    space_name: space.name.clone(),
+                                    space_kind: SpaceKind::Project,
+                                    rel_path: Some(ticket.id.clone()),
+                                    title: format!("[{}] {}", ticket.id, ticket.title),
+                                    body: body.chars().take(12_000).collect(),
+                                    icon: "🎫".to_string(),
+                                });
+                            }
                         }
                     }
                 }

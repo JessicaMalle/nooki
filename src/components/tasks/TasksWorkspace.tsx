@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calendar, CheckSquare, FileText, Hash, Plus, Search, Trash2 } from 'lucide-react';
+import { Calendar, CheckSquare, FileText, Hash, Kanban, Plus, Search, Trash2 } from 'lucide-react';
+import { useModules } from '@/context/ModulesContext';
 import { api } from '@/lib/tauri';
 import type { GlobalTodoItem, SpaceEntry, TodoItem } from '@/types';
 
@@ -19,6 +20,7 @@ export function TasksWorkspace({
   onJumpToFile,
   onToast,
 }: TasksWorkspaceProps) {
+  const modules = useModules();
   const isGlobal = !space;
   const [globalTasks, setGlobalTasks] = useState<GlobalTodoItem[]>([]);
   const [spaceTasks, setSpaceTasks] = useState<TodoItem[]>([]);
@@ -138,6 +140,22 @@ export function TasksWorkspace({
     try {
       await api.deleteSpaceTask(t.spaceId, t.path, t.lineNumber);
       await loadTasks();
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
+
+  const handlePromoteToTicket = async (t: GlobalTodoItem) => {
+    try {
+      const ticket = await api.ticketsPromoteMarkdownTask({
+        spaceId: t.spaceId,
+        relPath: t.path,
+        lineNumber: t.lineNumber,
+        title: t.text.replace(/\s+#\S+/g, '').replace(/\s+@\d{4}-\d{2}-\d{2}/g, '').trim() || t.text,
+        tags: t.tags,
+        dueDate: t.dueDate,
+      });
+      onToast(`Ticket ${ticket.id} créé depuis la tâche Kanban ✨`);
     } catch (e) {
       onToast(String(e));
     }
@@ -369,14 +387,27 @@ export function TasksWorkspace({
                     )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleDelete(t)}
-                  title="Supprimer cette tâche"
-                  className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--status-danger)] transition-opacity cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {t.spaceKind === 'project' && modules.tickets && (
+                    <button
+                      type="button"
+                      onClick={() => void handlePromoteToTicket(t)}
+                      title="Promouvoir en ticket Kanban"
+                      aria-label="Promouvoir en ticket Kanban"
+                      className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--accent)] transition-opacity cursor-pointer"
+                    >
+                      <Kanban className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(t)}
+                    title="Supprimer cette tâche"
+                    className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--status-danger)] transition-opacity cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))
           )}

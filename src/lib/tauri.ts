@@ -66,6 +66,18 @@ import type {
   StartHarnessJobResponse,
   StashEntry,
   SyncResult,
+  AddCommentInput,
+  BoardConfig,
+  BoardSnapshot,
+  CompleteTicketInput,
+  CreateTicketInput,
+  MoveTicketResult,
+  SkillInstallTarget,
+  Ticket,
+  TicketDetail,
+  TicketFilter,
+  TicketStorageMode,
+  UpdateTicketInput,
   TerminalAttachPayload,
   TerminalSessionInfo,
   TerminalShellOption,
@@ -1029,6 +1041,100 @@ export const api = {
     isUntracked: boolean
   ) =>
     invoke<string>('ssh_git_discard_file', { hostId, repoPath, filePath, isUntracked }),
+
+  // Jira-style Kanban Tickets & Agent Skills
+  ticketsGetBoard: (spaceId: string, filter?: TicketFilter | null) =>
+    invoke<BoardSnapshot>('tickets_get_board', { spaceId, filter: filter ?? null }),
+  ticketsGetOne: (spaceId: string, ticketId: string) =>
+    invoke<TicketDetail>('tickets_get_one', { spaceId, ticketId }),
+  ticketsCreate: (spaceId: string, input: CreateTicketInput) =>
+    invoke<Ticket>('tickets_create', { spaceId, input }),
+  ticketsUpdate: (spaceId: string, ticketId: string, patch: UpdateTicketInput) =>
+    invoke<Ticket>('tickets_update', { spaceId, ticketId, patch }),
+  ticketsMove: (
+    spaceId: string,
+    ticketId: string,
+    status: string,
+    order?: number | null,
+    comment?: string | null
+  ) =>
+    invoke<MoveTicketResult>('tickets_move', {
+      spaceId,
+      ticketId,
+      status,
+      order: order ?? null,
+      comment: comment ?? null,
+    }),
+  ticketsReorderColumn: (spaceId: string, status: string, orderedIds: string[]) =>
+    invoke<void>('tickets_reorder_column', { spaceId, status, orderedIds }),
+  ticketsDelete: (spaceId: string, ticketId: string) =>
+    invoke<void>('tickets_delete', { spaceId, ticketId }),
+  ticketsClaim: (
+    spaceId: string,
+    ticketId: string,
+    agentName: string,
+    branch?: string | null,
+    force?: boolean
+  ) =>
+    invoke<Ticket>('tickets_claim', {
+      spaceId,
+      ticketId,
+      agentName,
+      branch: branch ?? null,
+      force: force ?? false,
+    }),
+  ticketsReleaseLock: (spaceId: string, ticketId: string, reason?: string | null) =>
+    invoke<Ticket>('tickets_release_lock', { spaceId, ticketId, reason: reason ?? null }),
+  ticketsAddComment: (spaceId: string, ticketId: string, input: AddCommentInput) =>
+    invoke<Ticket>('tickets_add_comment', { spaceId, ticketId, input }),
+  ticketsComplete: (spaceId: string, ticketId: string, input: CompleteTicketInput) =>
+    invoke<Ticket>('tickets_complete', { spaceId, ticketId, input }),
+  ticketsUpdateBoardConfig: (spaceId: string, config: BoardConfig) =>
+    invoke<BoardConfig>('tickets_update_board_config', { spaceId, config }),
+  ticketsSetStorageMode: (
+    spaceId: string,
+    mode: TicketStorageMode,
+    addToGitignore?: boolean
+  ) =>
+    invoke<NookiConfig>('tickets_set_storage_mode', {
+      spaceId,
+      mode,
+      addToGitignore: addToGitignore ?? false,
+    }),
+  ticketsAddToGitignore: (spaceId: string) =>
+    invoke<boolean>('tickets_add_to_gitignore', { spaceId }),
+  ticketsPromoteMarkdownTask: (params: {
+    spaceId: string;
+    relPath: string;
+    lineNumber: number;
+    title: string;
+    tags: string[];
+    dueDate?: string | null;
+  }) =>
+    invoke<Ticket>('tickets_promote_markdown_task', {
+      spaceId: params.spaceId,
+      relPath: params.relPath,
+      lineNumber: params.lineNumber,
+      title: params.title,
+      tags: params.tags,
+      dueDate: params.dueDate ?? null,
+    }),
+  ticketsGetAgentSkill: (locale?: string) =>
+    invoke<string>('tickets_get_agent_skill', { locale: locale ?? 'en' }),
+  ticketsInstallAgentSkill: (spaceId: string, target: SkillInstallTarget) =>
+    invoke<string>('tickets_install_agent_skill', { spaceId, target }),
+  ticketsBuildAgentPrompt: (
+    spaceId: string,
+    ticketId: string,
+    targetAgent?: string,
+    locale?: string
+  ) =>
+    invoke<string>('tickets_build_agent_prompt', {
+      spaceId,
+      ticketId,
+      targetAgent: targetAgent ?? 'agent',
+      locale: locale ?? 'fr',
+    }),
 };
 
 export async function pickFiles(title = 'Choisir des fichiers'): Promise<string[]> {

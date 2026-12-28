@@ -67,6 +67,7 @@ const DEFAULT_CONFIG: NookiConfig = {
     ai_harness: true,
     grimoires: true,
     sanctuary: true,
+    tickets: true,
     tasks: true,
     forge: true,
     terminal: true,
@@ -142,13 +143,13 @@ function pickInitialTarget(cfg: NookiConfig): ActiveNavTarget {
       if (found.kind === 'grimoire' && cfg.modules.grimoires) {
         return { kind: 'space', spaceId: found.id };
       }
-      if (found.kind === 'project' && (cfg.modules.git || cfg.modules.docs || cfg.modules.terminal)) {
+      if (found.kind === 'project' && (cfg.modules.git || cfg.modules.docs || cfg.modules.tickets || cfg.modules.terminal)) {
         return { kind: 'space', spaceId: found.id };
       }
     }
   }
   const firstProject = cfg.spaces.find((s) => s.kind === 'project');
-  if (firstProject && (cfg.modules.git || cfg.modules.docs || cfg.modules.terminal)) {
+  if (firstProject && (cfg.modules.git || cfg.modules.docs || cfg.modules.tickets || cfg.modules.terminal)) {
     return { kind: 'space', spaceId: firstProject.id };
   }
   const firstGrimoire = cfg.spaces.find((s) => s.kind === 'grimoire');
@@ -187,6 +188,7 @@ export function App() {
 
   const [activeTarget, setActiveTarget] = useState<ActiveNavTarget>({ kind: 'sanctuary' });
   const [jumpRelPath, setJumpRelPath] = useState<string | null>(null);
+  const [jumpTicketId, setJumpTicketId] = useState<string | null>(null);
   const [sshJumpTarget, setSshJumpTarget] = useState<{ hostId: string; remotePath: string | null } | null>(null);
   const [opsBySpace, setOpsBySpace] = useState<Record<string, ProjectOpState>>({});
   const [refreshSignal, setRefreshSignal] = useState(0);
@@ -361,6 +363,9 @@ export function App() {
       setRefreshSignal((n) => n + 1);
       void refreshBadges();
     },
+    onTicketsUpdated: () => {
+      setRefreshSignal((n) => n + 1);
+    },
     onGitStatusChanged: () => {
       setRefreshSignal((n) => n + 1);
       void api.listRepos().then(setRepos).catch(() => {});
@@ -425,6 +430,7 @@ export function App() {
 
   const selectSpace = useCallback((spaceId: string, relPath: string | null = null) => {
     setJumpRelPath(relPath);
+    setJumpTicketId(null);
     setActiveTarget({ kind: 'space', spaceId });
     void api.setActiveSpace(spaceId).catch(() => {});
     void api.watchSpace(spaceId).catch(() => {});
@@ -433,6 +439,7 @@ export function App() {
   const handleSelectTarget = useCallback(
     (target: ActiveNavTarget) => {
       setJumpRelPath(null);
+      setJumpTicketId(null);
       setActiveTarget(target);
       if (target.kind === 'space') {
         void api.setActiveSpace(target.spaceId).catch(() => {});
@@ -498,6 +505,12 @@ export function App() {
     (hit: UniversalSearchHit) => {
       if (hit.kind === 'dump' || hit.space_kind === 'sanctuary') {
         setActiveTarget({ kind: 'sanctuary' });
+      } else if (hit.kind === 'ticket') {
+        setJumpRelPath(null);
+        setJumpTicketId(hit.rel_path);
+        setActiveTarget({ kind: 'space', spaceId: hit.space_id });
+        void api.setActiveSpace(hit.space_id).catch(() => {});
+        void api.watchSpace(hit.space_id).catch(() => {});
       } else {
         selectSpace(hit.space_id, hit.rel_path);
       }
@@ -784,6 +797,8 @@ export function App() {
                     config={config}
                     repos={repos}
                     initialDocRelPath={jumpRelPath}
+                    initialTicketId={jumpTicketId}
+                    onConsumeInitialTicket={() => setJumpTicketId(null)}
                     opState={opsBySpace[activeSpace.id] ?? EMPTY_OP}
                     refreshSignal={refreshSignal}
                     onPatchOp={patchOp}

@@ -174,6 +174,101 @@ enum Commands {
         #[arg(long, default_value = "en")]
         lang: String,
     },
+    /// Manage Nooki's Jira-style Kanban tickets & Agent Skills
+    Tickets {
+        #[command(subcommand)]
+        action: TicketCommands,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum TicketCommands {
+    /// List tickets on this project's Kanban board
+    List {
+        /// Filter by column status id
+        #[arg(long)]
+        status: Option<String>,
+        /// Show only unblocked, unlocked tickets ready to implement
+        #[arg(long)]
+        only_ready: bool,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show a single ticket in detail
+    Show {
+        /// Ticket key (e.g. NOOKI-001)
+        id: String,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create a new ticket on the project board
+    Create {
+        #[arg(long)]
+        title: String,
+        #[arg(long = "type", default_value = "task")]
+        ticket_type: String,
+        #[arg(long, default_value = "medium")]
+        priority: String,
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        description: Option<String>,
+        /// Acceptance criterion (can be passed multiple times)
+        #[arg(long = "criterion")]
+        criteria: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Claim (lock) a ticket for an AI agent and move it to In Progress
+    Claim {
+        id: String,
+        #[arg(long)]
+        agent: String,
+        #[arg(long)]
+        branch: Option<String>,
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Move a ticket to a different column status
+    Move {
+        id: String,
+        #[arg(long)]
+        status: String,
+        #[arg(long)]
+        comment: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Complete a ticket with an implementation report (defaults to `in_review`)
+    Complete {
+        id: String,
+        #[arg(long)]
+        summary: String,
+        #[arg(long)]
+        agent: Option<String>,
+        #[arg(long, default_value = "in_review")]
+        status: String,
+        #[arg(long, value_delimiter = ',')]
+        files: Vec<String>,
+        #[arg(long, value_delimiter = ',')]
+        commits: Vec<String>,
+        #[arg(long)]
+        tests: Option<String>,
+        #[arg(long)]
+        check_all: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install the `nooki-tickets` Agent Skill in this repository
+    InstallSkill {
+        /// Target agent convention: agents | claude | cursor
+        #[arg(long, default_value = "agents")]
+        target: String,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -1070,6 +1165,239 @@ async fn main() -> ExitCode {
                 Err(e) => {
                     eprintln!("AI Commit planning failed: {e}");
                     ExitCode::from(1)
+                }
+            }
+        }
+        Commands::Tickets { action } => {
+            let (board_dir, mode, project_name) =
+                match nooki_tickets::resolve_project_board_location(&repo_root) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        eprintln!("Ticket board error: {e}");
+                        return ExitCode::from(1);
+                    }
+                };
+            match action {
+                TicketCommands::List {
+                    status,
+                    only_ready,
+                    json,
+                } => {
+                    let filter = nooki_tickets::TicketFilter {
+                        status,
+                        only_ready: if only_ready { Some(true) } else { None },
+                        ..Default::default()
+                    };
+                    match nooki_tickets::load_board_snapshot(
+                        &board_dir,
+                        mode,
+                        &project_name,
+                        Some(&filter),
+                    ) {
+                        Ok(snap) => {
+                            if json {
+                                println!("{}", serde_json::to_string_pretty(&snap).unwrap());
+                            } else {
+                                println!(
+                                    "Tickets — {} ({} total, {} ready, {} locked, {} blocked)",
+                                    snap.config.project_key,
+                                    snap.stats.total,
+                                    snap.stats.ready_count,
+                                    snap.stats.locked_count,
+                                    snap.stats.blocked_count
+                                );
+                                for t in &snap.tickets {
+                                    let lock = t
+                                        .agent_lock
+                                        .as_ref()
+                                        .map(|l| format!(" [lock:{}]", l.agent))
+                                        .unwrap_or_default();
+                                    println!("  {}  [{}] {}{lock}", t.id, t.status, t.title);
+                                }
+                            }
+                            ExitCode::SUCCESS
+                        }
+                        Err(e) => {
+                            eprintln!("Failed to list tickets: {e}");
+                            ExitCode::from(1)
+                        }
+                    }
+                }
+                TicketCommands::Show { id, json } => {
+                    match nooki_tickets::get_ticket_detail(&board_dir, &project_name, &id) {
+                        Ok(detail) => {
+                            if json {
+                                println!("{}", serde_json::to_string_pretty(&detail).unwrap());
+                            } else {
+                                println!(
+                                    "{} — {} [{}]",
+                                    detail.ticket.id, detail.ticket.title, detail.ticket.status
+                                );
+                                if !detail.ticket.description.is_empty() {
+                                    println!("\n{}", detail.ticket.description);
+                                }
+                            }
+                            ExitCode::SUCCESS
+                        }
+                        Err(e) => {
+                            eprintln!("Failed to load ticket {id}: {e}");
+                            ExitCode::from(1)
+                        }
+                    }
+                }
+                TicketCommands::Create {
+                    title,
+                    ticket_type,
+                    priority,
+                    status,
+                    description,
+                    criteria,
+                    json,
+                } => {
+                    let parsed_type =
+                        serde_json::from_value(serde_json::Value::String(ticket_type)).ok();
+                    let parsed_priority =
+                        serde_json::from_value(serde_json::Value::String(priority)).ok();
+                    let acc = if criteria.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            criteria
+                                .into_iter()
+                                .map(|text| nooki_tickets::AcceptanceCriterion {
+                                    text,
+                                    done: false,
+                                })
+                                .collect(),
+                        )
+                    };
+                    let input = nooki_tickets::CreateTicketInput {
+                        title,
+                        ticket_type: parsed_type,
+                        priority: parsed_priority,
+                        status,
+                        description,
+                        acceptance_criteria: acc,
+                        ..Default::default()
+                    };
+                    match nooki_tickets::create_ticket(&board_dir, &project_name, input) {
+                        Ok(t) => {
+                            if json {
+                                println!("{}", serde_json::to_string_pretty(&t).unwrap());
+                            } else {
+                                println!("Created {} — {}", t.id, t.title);
+                            }
+                            ExitCode::SUCCESS
+                        }
+                        Err(e) => {
+                            eprintln!("Failed to create ticket: {e}");
+                            ExitCode::from(1)
+                        }
+                    }
+                }
+                TicketCommands::Claim {
+                    id,
+                    agent,
+                    branch,
+                    force,
+                    json,
+                } => match nooki_tickets::claim_ticket(
+                    &board_dir,
+                    &project_name,
+                    &id,
+                    &agent,
+                    branch,
+                    force,
+                ) {
+                    Ok(t) => {
+                        if json {
+                            println!("{}", serde_json::to_string_pretty(&t).unwrap());
+                        } else {
+                            println!("Claimed {} for `{}` → {}", t.id, agent, t.status);
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("Failed to claim {id}: {e}");
+                        ExitCode::from(1)
+                    }
+                },
+                TicketCommands::Move {
+                    id,
+                    status,
+                    comment,
+                    json,
+                } => match nooki_tickets::move_ticket(
+                    &board_dir,
+                    &project_name,
+                    &id,
+                    &status,
+                    None,
+                    comment,
+                    Some("cli".to_string()),
+                ) {
+                    Ok(res) => {
+                        if json {
+                            println!("{}", serde_json::to_string_pretty(&res).unwrap());
+                        } else {
+                            println!("Moved {} → {}", res.ticket.id, res.ticket.status);
+                            if let Some(w) = res.wip_warning {
+                                eprintln!("Warning: {w}");
+                            }
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => {
+                        eprintln!("Failed to move {id}: {e}");
+                        ExitCode::from(1)
+                    }
+                },
+                TicketCommands::Complete {
+                    id,
+                    summary,
+                    agent,
+                    status,
+                    files,
+                    commits,
+                    tests,
+                    check_all,
+                    json,
+                } => {
+                    let input = nooki_tickets::CompleteTicketInput {
+                        summary,
+                        agent_name: agent,
+                        target_status: Some(status),
+                        files_changed: Some(files),
+                        commits: Some(commits),
+                        tests_run: tests,
+                        check_all_criteria: Some(check_all),
+                    };
+                    match nooki_tickets::complete_ticket(&board_dir, &project_name, &id, input) {
+                        Ok(t) => {
+                            if json {
+                                println!("{}", serde_json::to_string_pretty(&t).unwrap());
+                            } else {
+                                println!("Completed {} → {}", t.id, t.status);
+                            }
+                            ExitCode::SUCCESS
+                        }
+                        Err(e) => {
+                            eprintln!("Failed to complete {id}: {e}");
+                            ExitCode::from(1)
+                        }
+                    }
+                }
+                TicketCommands::InstallSkill { target } => {
+                    match nooki_tickets::install_skill_in_repo(&repo_root, &target) {
+                        Ok(rel) => {
+                            println!("Installed nooki-tickets skill → {rel}");
+                            ExitCode::SUCCESS
+                        }
+                        Err(e) => {
+                            eprintln!("Failed to install skill: {e}");
+                            ExitCode::from(1)
+                        }
+                    }
                 }
             }
         }

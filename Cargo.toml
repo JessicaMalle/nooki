@@ -4,6 +4,7 @@ members = [
   "crates/nooki-git",
   "crates/nooki-forge",
   "crates/nooki-notes",
+  "crates/nooki-tickets",
   "crates/nooki-terminal",
   "crates/nooki-ssh",
   "crates/docnook-core",

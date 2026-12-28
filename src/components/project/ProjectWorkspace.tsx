@@ -5,6 +5,7 @@ import {
   CheckSquare,
   ExternalLink,
   GitBranch,
+  Kanban,
   Link2,
   NotebookPen,
   Palette,
@@ -32,6 +33,9 @@ const GitWorkspace = lazy(() =>
 const WorkspaceLayout = lazy(() =>
   import('@/components/workspace/WorkspaceLayout').then((m) => ({ default: m.WorkspaceLayout }))
 );
+const TicketsWorkspace = lazy(() =>
+  import('@/components/tickets/TicketsWorkspace').then((m) => ({ default: m.TicketsWorkspace }))
+);
 const TasksWorkspace = lazy(() =>
   import('@/components/tasks/TasksWorkspace').then((m) => ({ default: m.TasksWorkspace }))
 );
@@ -48,6 +52,8 @@ interface ProjectWorkspaceProps {
   repos: RepoSummary[];
   initialMode?: ProjectTabMode;
   initialDocRelPath?: string | null;
+  initialTicketId?: string | null;
+  onConsumeInitialTicket?: () => void;
   opState: ProjectOpState;
   refreshSignal: number;
   isDetached?: boolean;
@@ -80,6 +86,8 @@ export function ProjectWorkspace({
   repos,
   initialMode,
   initialDocRelPath,
+  initialTicketId,
+  onConsumeInitialTicket,
   opState,
   refreshSignal,
   isDetached,
@@ -103,13 +111,17 @@ export function ProjectWorkspace({
     ? 'git'
     : modules.docs
       ? 'docs'
-      : modules.tasks
-        ? 'tasks'
-        : modules.terminal
-          ? 'terminal'
-          : 'git';
+      : modules.tickets
+        ? 'tickets'
+        : modules.tasks
+          ? 'tasks'
+          : modules.terminal
+            ? 'terminal'
+            : 'git';
   const [mode, setMode] = useState<ProjectTabMode>(initialMode ?? fallbackTab);
   const [jumpRelPath, setJumpRelPath] = useState<string | null>(initialDocRelPath ?? null);
+  const [activeTicketsCount, setActiveTicketsCount] = useState(0);
+  const [lockedTicketsCount, setLockedTicketsCount] = useState(0);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
   const [sshMenuOpen, setSshMenuOpen] = useState(false);
   const [sshPathDraft, setSshPathDraft] = useState('');
@@ -164,6 +176,36 @@ export function ProjectWorkspace({
     }
   }, [initialDocRelPath, modules.docs]);
 
+  useEffect(() => {
+    if (initialTicketId && modules.tickets) {
+      setMode('tickets');
+    }
+  }, [initialTicketId, modules.tickets]);
+
+  useEffect(() => {
+    if (!modules.tickets) {
+      setActiveTicketsCount(0);
+      setLockedTicketsCount(0);
+      return;
+    }
+    let active = true;
+    void api
+      .ticketsGetBoard(space.id)
+      .then((snap) => {
+        if (!active) return;
+        const inProgCols = new Set(
+          snap.config.columns.filter((c) => c.category === 'in_progress').map((c) => c.id)
+        );
+        const inProg = snap.tickets.filter((t) => inProgCols.has(t.status)).length;
+        setActiveTicketsCount(inProg);
+        setLockedTicketsCount(snap.stats.lockedCount);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [space.id, modules.tickets, refreshSignal]);
+
   // Track active background terminal sessions for this project (badge on Terminal tab)
   useEffect(() => {
     if (!modules.terminal) {
@@ -204,6 +246,7 @@ export function ProjectWorkspace({
   useEffect(() => {
     if (mode === 'git' && !modules.git) setMode(fallbackTab);
     else if (mode === 'docs' && !modules.docs) setMode(fallbackTab);
+    else if (mode === 'tickets' && !modules.tickets) setMode(fallbackTab);
     else if (mode === 'tasks' && !modules.tasks) setMode(fallbackTab);
     else if (mode === 'terminal' && !modules.terminal) setMode(fallbackTab);
     else if (mode === 'linked_notes' && (!modules.grimoires || !linkedGrimoire)) {
@@ -211,7 +254,7 @@ export function ProjectWorkspace({
     }
   }, [mode, modules, linkedGrimoire, fallbackTab]);
 
-  // Cmd+1 / Cmd+2 / Cmd+3 / Cmd+4 / Cmd+5 contextual project mode switching
+  // Cmd+1..6 contextual project mode switching
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
@@ -221,16 +264,16 @@ export function ProjectWorkspace({
       } else if (e.key === '2' && modules.docs) {
         e.preventDefault();
         setMode('docs');
-      } else if (e.key === '3' && modules.tasks) {
+      } else if (e.key === '3' && modules.tickets) {
+        e.preventDefault();
+        setMode('tickets');
+      } else if (e.key === '4' && modules.tasks) {
         e.preventDefault();
         setMode('tasks');
-      } else if (e.key === '4' && modules.terminal) {
+      } else if (e.key === '5' && modules.terminal) {
         e.preventDefault();
         setMode('terminal');
-      } else if (e.key === '4' && !modules.terminal && modules.grimoires && linkedGrimoire) {
-        e.preventDefault();
-        setMode('linked_notes');
-      } else if (e.key === '5' && modules.grimoires && linkedGrimoire) {
+      } else if (e.key === '6' && modules.grimoires && linkedGrimoire) {
         e.preventDefault();
         setMode('linked_notes');
       }
@@ -343,12 +386,42 @@ export function ProjectWorkspace({
               <span>Docs</span>
             </button>
           )}
+          {modules.tickets && (
+            <button
+              type="button"
+              aria-pressed={mode === 'tickets'}
+              onClick={() => setMode('tickets')}
+              title={
+                lockedTicketsCount > 0
+                  ? `Tickets Kanban (⌘3) — ${lockedTicketsCount} ticket(s) pris en charge par un agent`
+                  : 'Tickets Kanban (⌘3)'
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                mode === 'tickets'
+                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Kanban className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Tickets</span>
+              {lockedTicketsCount > 0 ? (
+                <span
+                  aria-label={`${lockedTicketsCount} ticket(s) verrouillé(s) par un agent`}
+                  className="w-1.5 h-1.5 rounded-full bg-[var(--status-warning)] animate-pulse shrink-0"
+                />
+              ) : activeTicketsCount > 0 ? (
+                <span className="px-1.5 py-0 rounded-full text-[10px] font-mono bg-[var(--accent-soft)] text-[var(--accent)]">
+                  {activeTicketsCount}
+                </span>
+              ) : null}
+            </button>
+          )}
           {modules.tasks && (
             <button
               type="button"
               aria-pressed={mode === 'tasks'}
               onClick={() => setMode('tasks')}
-              title="Tâches projet (⌘3)"
+              title="Tâches projet (⌘4)"
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 mode === 'tasks'
                   ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
@@ -366,8 +439,8 @@ export function ProjectWorkspace({
               onClick={() => setMode('terminal')}
               title={
                 activeTerminalCount > 0
-                  ? `Terminal (⌘4) — ${activeTerminalCount} session(s) active(s)`
-                  : 'Terminal (⌘4)'
+                  ? `Terminal (⌘5) — ${activeTerminalCount} session(s) active(s)`
+                  : 'Terminal (⌘5)'
               }
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 mode === 'terminal'
@@ -630,6 +703,20 @@ export function ProjectWorkspace({
               onOpenSettings={onOpenSettings}
               onReposChanged={onReposChanged}
               onActiveRepoSummaryUpdated={onActiveRepoSummaryUpdated}
+            />
+          )}
+
+          {mode === 'tickets' && modules.tickets && (
+            <TicketsWorkspace
+              space={space}
+              locale={config.locale}
+              refreshSignal={refreshSignal}
+              initialTicketId={initialTicketId}
+              onConsumeInitialTicket={onConsumeInitialTicket}
+              onOpenTerminal={modules.terminal ? () => setMode('terminal') : undefined}
+              onOpenGit={modules.git ? () => setMode('git') : undefined}
+              onConfigChanged={onConfigChanged}
+              onToast={onToast}
             />
           )}
 

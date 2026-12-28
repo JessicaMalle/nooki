@@ -394,6 +394,25 @@ pub fn run() {
             commands::ssh::ssh_git_commit,
             commands::ssh::ssh_git_stash,
             commands::ssh::ssh_git_discard_file,
+            // Jira-style Kanban Tickets & Agent Skills
+            commands::tickets::tickets_get_board,
+            commands::tickets::tickets_get_one,
+            commands::tickets::tickets_create,
+            commands::tickets::tickets_update,
+            commands::tickets::tickets_move,
+            commands::tickets::tickets_reorder_column,
+            commands::tickets::tickets_delete,
+            commands::tickets::tickets_claim,
+            commands::tickets::tickets_release_lock,
+            commands::tickets::tickets_add_comment,
+            commands::tickets::tickets_complete,
+            commands::tickets::tickets_update_board_config,
+            commands::tickets::tickets_set_storage_mode,
+            commands::tickets::tickets_add_to_gitignore,
+            commands::tickets::tickets_promote_markdown_task,
+            commands::tickets::tickets_get_agent_skill,
+            commands::tickets::tickets_install_agent_skill,
+            commands::tickets::tickets_build_agent_prompt,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nooki application");

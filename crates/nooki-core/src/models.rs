@@ -118,6 +118,14 @@ pub struct ProjectGroup {
     pub sort_order: i32,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketStorageMode {
+    #[default]
+    Repo,
+    Private,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpaceEntry {
     pub id: String,
@@ -151,6 +159,8 @@ pub struct SpaceEntry {
     #[serde(default)]
     pub linked_grimoire_id: Option<String>,
     #[serde(default)]
+    pub tickets_storage: TicketStorageMode,
+    #[serde(default)]
     pub last_opened_at: Option<i64>,
 }
 
@@ -169,6 +179,8 @@ pub struct ModulesConfig {
     pub ai_harness: bool,
     pub grimoires: bool,
     pub sanctuary: bool,
+    #[serde(default = "default_true")]
+    pub tickets: bool,
     pub tasks: bool,
     pub forge: bool,
     #[serde(default = "default_true")]
@@ -187,6 +199,7 @@ impl Default for ModulesConfig {
             ai_harness: true,
             grimoires: true,
             sanctuary: true,
+            tickets: true,
             tasks: true,
             forge: true,
             terminal: true,
@@ -206,6 +219,7 @@ impl ModulesConfig {
                 ai_harness: true,
                 grimoires: false,
                 sanctuary: false,
+                tickets: true,
                 tasks: true,
                 forge: true,
                 terminal: true,
@@ -219,6 +233,7 @@ impl ModulesConfig {
                 ai_harness: false,
                 grimoires: true,
                 sanctuary: true,
+                tickets: false,
                 tasks: true,
                 forge: false,
                 terminal: false,
@@ -839,6 +854,7 @@ mod tests {
             auto_sync_enabled: false,
             auto_sync_interval_secs: 300,
             linked_grimoire_id: None,
+            tickets_storage: TicketStorageMode::default(),
             last_opened_at: None,
         };
         cfg.spaces.push(make_proj(
@@ -913,6 +929,7 @@ mod tests {
             auto_sync_enabled: false,
             auto_sync_interval_secs: 300,
             linked_grimoire_id: None,
+            tickets_storage: TicketStorageMode::default(),
             last_opened_at: None,
         });
 
@@ -953,6 +970,7 @@ mod tests {
                 auto_sync_enabled: false,
                 auto_sync_interval_secs: 300,
                 linked_grimoire_id: None,
+                tickets_storage: TicketStorageMode::default(),
                 last_opened_at: None,
             });
         }
@@ -996,6 +1014,7 @@ mod tests {
             auto_sync_enabled: false,
             auto_sync_interval_secs: 300,
             linked_grimoire_id: None,
+            tickets_storage: TicketStorageMode::default(),
             last_opened_at: None,
         });
 

@@ -7,6 +7,7 @@ export const DEFAULT_MODULES: ModulesConfig = {
   ai_harness: true,
   grimoires: true,
   sanctuary: true,
+  tickets: true,
   tasks: true,
   forge: true,
   terminal: true,

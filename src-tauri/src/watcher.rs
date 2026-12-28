@@ -19,8 +19,9 @@ pub struct SpaceFsEvent {
 }
 
 struct WatchedSpace {
-    _watcher: RecommendedWatcher,
+    watcher: RecommendedWatcher,
     _root: PathBuf,
+    watched_dirs: HashSet<PathBuf>,
     last_internal_write: Arc<Mutex<Option<Instant>>>,
 }
 
@@ -51,13 +52,34 @@ fn is_temp_file(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(test)]
 fn classify_event_path(
     root: &Path,
     path: &Path,
     space_kind: SpaceKind,
 ) -> Option<(String, String)> {
+    classify_event_path_with_private_board(root, None, path, space_kind)
+}
+
+fn classify_event_path_with_private_board(
+    root: &Path,
+    private_board_dir: Option<&Path>,
+    path: &Path,
+    space_kind: SpaceKind,
+) -> Option<(String, String)> {
     if is_ignored_dir(path) || is_temp_file(path) {
         return None;
+    }
+    if let Some(priv_dir) = private_board_dir {
+        if let Ok(rel_priv) = path.strip_prefix(priv_dir) {
+            let rel_str = rel_priv.to_string_lossy().replace('\\', "/");
+            if rel_str == "board.json"
+                || (rel_str.starts_with("tickets/") && rel_str.ends_with(".md"))
+            {
+                return Some(("tickets".to_string(), rel_str));
+            }
+            return None;
+        }
     }
     let rel = path
         .strip_prefix(root)
@@ -66,6 +88,9 @@ fn classify_event_path(
         .replace('\\', "/");
     if rel.is_empty() {
         return None;
+    }
+    if rel == ".nooki/board.json" || (rel.starts_with(".nooki/tickets/") && rel.ends_with(".md")) {
+        return Some(("tickets".to_string(), rel));
     }
     if rel.starts_with(".git/") {
         if rel == ".git/HEAD" || rel == ".git/index" || rel.starts_with(".git/refs/") {
@@ -113,6 +138,21 @@ impl MultiSpaceWatcher {
             if let Some(entry) = guard.get(space_id) {
                 if let Ok(mut ts) = entry.last_internal_write.lock() {
                     *ts = Some(Instant::now());
+                }
+            }
+        }
+    }
+
+    /// Ensures an additional directory (e.g. newly created `.nooki/` or private board dir)
+    /// is actively watched for the given space.
+    pub fn ensure_path_watched(&self, space_id: &str, dir: &Path) {
+        if !dir.is_dir() {
+            return;
+        }
+        if let Ok(mut guard) = self.spaces.lock() {
+            if let Some(entry) = guard.get_mut(space_id) {
+                if entry.watched_dirs.insert(dir.to_path_buf()) {
+                    let _ = entry.watcher.watch(dir, RecursiveMode::Recursive);
                 }
             }
         }
@@ -187,6 +227,9 @@ impl MultiSpaceWatcher {
                                     let _ = worker_app.emit("nooki:space-fs-changed", &payload);
                                     if kind == "docs" {
                                         let _ = worker_app.emit("docs-changed", &worker_space_id);
+                                    } else if kind == "tickets" {
+                                        let _ = worker_app
+                                            .emit("nooki:tickets-updated", &worker_space_id);
                                     }
                                 }
                             }
@@ -198,12 +241,21 @@ impl MultiSpaceWatcher {
             }
         });
 
+        let private_board_opt = nooki_core::config::nooki_config_dir()
+            .ok()
+            .map(|d| d.join("boards").join(&space_id));
         let root_owned = space_path.to_path_buf();
+        let priv_owned = private_board_opt.clone();
         let mut watcher =
             notify::recommended_watcher(move |res: Result<Event, notify::Error>| match res {
                 Ok(event) => {
                     for p in &event.paths {
-                        if let Some(classified) = classify_event_path(&root_owned, p, space_kind) {
+                        if let Some(classified) = classify_event_path_with_private_board(
+                            &root_owned,
+                            priv_owned.as_deref(),
+                            p,
+                            space_kind,
+                        ) {
                             let _ = sender.send(classified);
                         }
                     }
@@ -212,12 +264,25 @@ impl MultiSpaceWatcher {
             })
             .map_err(|e| format!("Impossible d'initialiser le watcher: {e}"))?;
 
+        let mut watched_dirs = HashSet::new();
         match space_kind {
             SpaceKind::Project => {
                 let _ = watcher.watch(space_path, RecursiveMode::NonRecursive);
                 let docs_dir = space_path.join("docs");
                 if docs_dir.is_dir() {
                     let _ = watcher.watch(&docs_dir, RecursiveMode::Recursive);
+                    watched_dirs.insert(docs_dir);
+                }
+                let nooki_dir = space_path.join(".nooki");
+                if nooki_dir.is_dir() {
+                    let _ = watcher.watch(&nooki_dir, RecursiveMode::Recursive);
+                    watched_dirs.insert(nooki_dir);
+                }
+                if let Some(ref priv_dir) = private_board_opt {
+                    if priv_dir.is_dir() {
+                        let _ = watcher.watch(priv_dir, RecursiveMode::Recursive);
+                        watched_dirs.insert(priv_dir.clone());
+                    }
                 }
                 let git_dir = space_path.join(".git");
                 if git_dir.is_dir() {
@@ -228,14 +293,16 @@ impl MultiSpaceWatcher {
                 watcher
                     .watch(space_path, RecursiveMode::Recursive)
                     .map_err(|e| format!("Impossible de surveiller le vault: {e}"))?;
+                watched_dirs.insert(space_path.to_path_buf());
             }
         }
 
         spaces.insert(
             space_id,
             WatchedSpace {
-                _watcher: watcher,
+                watcher,
                 _root: space_path.to_path_buf(),
+                watched_dirs,
                 last_internal_write: suppress_ref,
             },
         );
@@ -350,6 +417,26 @@ mod tests {
                 .map(|(k, _)| k)
                 .as_deref(),
             Some("dump")
+        );
+        assert_eq!(
+            classify_event_path(
+                root,
+                Path::new("/repo/.nooki/tickets/NK-001.md"),
+                SpaceKind::Project
+            )
+            .map(|(k, _)| k)
+            .as_deref(),
+            Some("tickets")
+        );
+        assert_eq!(
+            classify_event_path(
+                root,
+                Path::new("/repo/.nooki/board.json"),
+                SpaceKind::Project
+            )
+            .map(|(k, _)| k)
+            .as_deref(),
+            Some("tickets")
         );
     }
 }

@@ -6,6 +6,7 @@ export interface NookiSyncHandlers {
   onConfigUpdated?: (cfg: NookiConfig) => void;
   onDumpUpdated?: (entryId: string) => void;
   onTasksUpdated?: (spaceId: string) => void;
+  onTicketsUpdated?: (spaceId: string) => void;
   onGitStatusChanged?: (spaceId: string) => void;
   onSpaceFsChanged?: (event: SpaceFsEvent) => void;
   onTrayAiCommit?: () => void;
@@ -27,6 +28,9 @@ export function useNookiSync(handlers: NookiSyncHandlers) {
           listen<NookiConfig>('nooki:config-updated', (e) => ref.current.onConfigUpdated?.(e.payload)),
           listen<string>('nooki:dump-updated', (e) => ref.current.onDumpUpdated?.(e.payload)),
           listen<string>('nooki:tasks-updated', (e) => ref.current.onTasksUpdated?.(e.payload)),
+          listen<string>('nooki:tickets-updated', (e) =>
+            ref.current.onTicketsUpdated?.(e.payload)
+          ),
           listen<string>('nooki:git-status-changed', (e) =>
             ref.current.onGitStatusChanged?.(e.payload)
           ),

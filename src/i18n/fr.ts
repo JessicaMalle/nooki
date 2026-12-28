@@ -323,6 +323,28 @@ export const fr = {
     dividerDesc: 'Ligne horizontale',
     noMatch: 'Aucun bloc trouvé',
   },
+  tickets: {
+    tabLabel: 'Tickets',
+    kanbanView: 'Kanban',
+    listView: 'Backlog',
+    newTicket: 'Nouveau ticket',
+    agentSkill: 'Agents & Skill MCP',
+    boardSettings: 'Paramètres du board',
+    searchPlaceholder: 'Rechercher clé, titre, label…',
+    allSprints: 'Tous les sprints',
+    backlogOnly: 'Backlog seul',
+    readyOnly: 'Prêts',
+    quickAdd: 'Ajouter un ticket…',
+    copyAgentPrompt: 'Copier prompt agent',
+    implementWithAgent: 'Implémenter avec un agent',
+    openTerminal: 'Ouvrir le Terminal',
+    releaseLock: 'Libérer le verrou',
+    blocked: 'Bloqué',
+    privateStorage: 'Privé (hors-Git)',
+    repoStorage: 'Dépôt (.nooki/)',
+    noTickets: 'Aucun ticket correspondant',
+    promoteTask: 'Promouvoir en ticket Kanban',
+  },
 } as const;
 
 type DeepTranslations<T> = T extends (...args: infer A) => string

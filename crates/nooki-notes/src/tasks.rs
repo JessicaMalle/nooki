@@ -419,6 +419,7 @@ mod tests {
                 auto_sync_enabled: false,
                 auto_sync_interval_secs: 300,
                 linked_grimoire_id: None,
+                tickets_storage: nooki_core::models::TicketStorageMode::default(),
                 last_opened_at: None,
             },
             SpaceEntry {
@@ -438,6 +439,7 @@ mod tests {
                 auto_sync_enabled: false,
                 auto_sync_interval_secs: 300,
                 linked_grimoire_id: None,
+                tickets_storage: nooki_core::models::TicketStorageMode::default(),
                 last_opened_at: None,
             },
         ];

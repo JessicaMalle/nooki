@@ -32,7 +32,8 @@ export type AiRole = 'fast' | 'reasoning';
 export type InitialsMode = 'smart' | 'first_two' | 'first_last';
 export type SpaceKind = 'project' | 'grimoire' | 'sanctuary';
 export type EditorViewMode = 'reading' | 'wysiwyg' | 'live' | 'source';
-export type ProjectTabMode = 'git' | 'docs' | 'tasks' | 'terminal' | 'linked_notes';
+export type ProjectTabMode = 'git' | 'docs' | 'tickets' | 'tasks' | 'terminal' | 'linked_notes';
+export type TicketStorageMode = 'repo' | 'private';
 export type TerminalThemeMode = 'auto' | 'dark' | 'light';
 export type ProjectSortMode = 'manual' | 'recent' | 'activity' | 'alpha';
 
@@ -92,6 +93,7 @@ export interface SpaceEntry {
   auto_sync_enabled: boolean;
   auto_sync_interval_secs: number;
   linked_grimoire_id: string | null;
+  tickets_storage?: TicketStorageMode;
   last_opened_at: number | null;
 }
 
@@ -101,6 +103,7 @@ export interface ModulesConfig {
   ai_harness: boolean;
   grimoires: boolean;
   sanctuary: boolean;
+  tickets: boolean;
   tasks: boolean;
   forge: boolean;
   terminal: boolean;
@@ -1397,4 +1400,207 @@ export interface SyncResult {
   success: boolean;
   message: string;
   conflicts: GitConflictFile[];
+}
+
+export type TicketType = 'epic' | 'story' | 'task' | 'bug' | 'chore';
+export type TicketPriority = 'urgent' | 'high' | 'medium' | 'low';
+export type ColumnCategory = 'todo' | 'in_progress' | 'done';
+export type SprintStatus = 'planned' | 'active' | 'completed';
+export type CommentAuthorKind = 'human' | 'agent';
+export type CommentKind =
+  | 'comment'
+  | 'status_change'
+  | 'claimed'
+  | 'implementation_report'
+  | 'review';
+export type SkillInstallTarget = 'agents' | 'claude' | 'cursor';
+
+export interface BoardColumn {
+  id: string;
+  name: string;
+  category: ColumnCategory;
+  color: string;
+  wipLimit: number | null;
+  order: number;
+}
+
+export interface BoardLabel {
+  name: string;
+  color: string;
+}
+
+export interface BoardSprint {
+  id: string;
+  name: string;
+  goal: string;
+  status: SprintStatus;
+  startDate: string | null;
+  endDate: string | null;
+}
+
+export interface BoardConfig {
+  version: number;
+  projectKey: string;
+  nextNumber: number;
+  defaultBranchPrefix: string;
+  columns: BoardColumn[];
+  labels: BoardLabel[];
+  sprints: BoardSprint[];
+}
+
+export interface AcceptanceCriterion {
+  text: string;
+  done: boolean;
+}
+
+export interface AgentLock {
+  agent: string;
+  claimedAt: string;
+  sessionId: string | null;
+}
+
+export interface TicketComment {
+  id: string;
+  author: string;
+  authorKind: CommentAuthorKind;
+  kind: CommentKind;
+  body: string;
+  createdAt: string;
+  filesChanged: string[];
+  commits: string[];
+}
+
+export interface Ticket {
+  id: string;
+  number: number;
+  title: string;
+  ticketType: TicketType;
+  status: string;
+  priority: TicketPriority;
+  order: number;
+  labels: string[];
+  assignee: string | null;
+  reporter: string;
+  epicId: string | null;
+  sprintId: string | null;
+  storyPoints: number | null;
+  dueDate: string | null;
+  branch: string | null;
+  linkedFiles: string[];
+  linkedCommits: string[];
+  blockedBy: string[];
+  agentLock: AgentLock | null;
+  description: string;
+  acceptanceCriteria: AcceptanceCriterion[];
+  comments: TicketComment[];
+  createdAt: string;
+  updatedAt: string;
+  filePath: string;
+}
+
+export interface TicketFilter {
+  status?: string | null;
+  ticketType?: TicketType | null;
+  priority?: TicketPriority | null;
+  label?: string | null;
+  sprintId?: string | null;
+  assignee?: string | null;
+  epicId?: string | null;
+  search?: string | null;
+  includeDone?: boolean | null;
+  onlyReady?: boolean | null;
+}
+
+export interface BoardStats {
+  total: number;
+  byStatus: Record<string, number>;
+  blockedCount: number;
+  lockedCount: number;
+  readyCount: number;
+}
+
+export interface BoardSnapshot {
+  config: BoardConfig;
+  storageMode: TicketStorageMode;
+  boardDir: string;
+  tickets: Ticket[];
+  stats: BoardStats;
+}
+
+export interface BlockerStatus {
+  id: string;
+  title: string;
+  status: string;
+  done: boolean;
+}
+
+export interface TicketDetail {
+  ticket: Ticket;
+  blockers: BlockerStatus[];
+  children: Ticket[];
+  isBlocked: boolean;
+}
+
+export interface CreateTicketInput {
+  title: string;
+  ticketType?: TicketType;
+  priority?: TicketPriority;
+  status?: string;
+  description?: string;
+  acceptanceCriteria?: AcceptanceCriterion[];
+  labels?: string[];
+  assignee?: string;
+  reporter?: string;
+  epicId?: string;
+  sprintId?: string;
+  storyPoints?: number;
+  dueDate?: string;
+  branch?: string;
+  linkedFiles?: string[];
+  blockedBy?: string[];
+}
+
+export interface UpdateTicketInput {
+  title?: string;
+  ticketType?: TicketType;
+  priority?: TicketPriority;
+  status?: string;
+  order?: number;
+  description?: string;
+  acceptanceCriteria?: AcceptanceCriterion[];
+  toggleCriterionIndex?: number;
+  labels?: string[];
+  assignee?: string | null;
+  epicId?: string | null;
+  sprintId?: string | null;
+  storyPoints?: number | null;
+  dueDate?: string | null;
+  branch?: string | null;
+  linkedFiles?: string[];
+  linkedCommits?: string[];
+  blockedBy?: string[];
+}
+
+export interface MoveTicketResult {
+  ticket: Ticket;
+  wipWarning: string | null;
+}
+
+export interface AddCommentInput {
+  body: string;
+  author?: string;
+  authorKind?: CommentAuthorKind;
+  kind?: CommentKind;
+  filesChanged?: string[];
+  commits?: string[];
+}
+
+export interface CompleteTicketInput {
+  summary: string;
+  agentName?: string;
+  targetStatus?: string;
+  filesChanged?: string[];
+  commits?: string[];
+  testsRun?: string;
+  checkAllCriteria?: boolean;
 }

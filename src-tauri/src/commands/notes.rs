@@ -98,6 +98,7 @@ pub fn add_existing_grimoire(app: AppHandle, path: String) -> Result<GrimoireCar
         auto_sync_enabled: false,
         auto_sync_interval_secs: 300,
         linked_grimoire_id: None,
+        tickets_storage: nooki_core::models::TicketStorageMode::default(),
         last_opened_at: Some(chrono::Utc::now().timestamp()),
     };
     let _ = allow_space_assets(&app, &entry);

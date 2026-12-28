@@ -1,4 +1,4 @@
-import type { DumpEntry, SpaceEntry } from '@/types';
+import type { DumpEntry, SpaceEntry, TicketPriority, TicketType } from '@/types';
 
 export type DragPayload =
   | {
@@ -28,6 +28,15 @@ export type DragPayload =
   | {
       kind: 'dump_entry';
       entry: DumpEntry;
+    }
+  | {
+      kind: 'ticket';
+      spaceId: string;
+      ticketId: string;
+      title: string;
+      ticketType: TicketType;
+      priority: TicketPriority;
+      status: string;
     };
 
 export type DropPosition = 'inside' | 'before' | 'after' | 'merge';

@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Folder, Sparkles } from 'lucide-react';
+import { FileText, Folder, Kanban, Sparkles } from 'lucide-react';
 import {
   AUTO_EXPAND_DELAY_MS,
   computeEdgeScrollVelocity,
@@ -530,6 +530,16 @@ function DragGhost({ drag }: { drag: ActiveDragState }) {
             </span>
           </>
         )}
+
+        {payload.kind === 'ticket' && (
+          <>
+            <Kanban className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+            <span className="font-mono text-[10px] font-bold text-[var(--accent)] shrink-0">
+              {payload.ticketId}
+            </span>
+            <span className="truncate">{payload.title}</span>
+          </>
+        )}
       </div>
 
       {actionLabel && (
@@ -574,6 +584,9 @@ export function useDraggable(
     }
     if (active.kind === 'dump_entry' && payload.kind === 'dump_entry') {
       return active.entry.id === payload.entry.id;
+    }
+    if (active.kind === 'ticket' && payload.kind === 'ticket') {
+      return active.spaceId === payload.spaceId && active.ticketId === payload.ticketId;
     }
     return false;
   }, [ctx?.activeDrag?.payload, payload]);

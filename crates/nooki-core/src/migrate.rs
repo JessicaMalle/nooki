@@ -8,7 +8,9 @@ use uuid::Uuid;
 
 use crate::fsutil::{ensure_private_dir, write_atomic};
 use crate::icons::{pick_space_color, validate_icon_filename};
-use crate::models::{AiProvider, MigrationSummary, NookiConfig, SpaceEntry, SpaceKind};
+use crate::models::{
+    AiProvider, MigrationSummary, NookiConfig, SpaceEntry, SpaceKind, TicketStorageMode,
+};
 
 #[derive(Debug, Clone, Default)]
 pub struct LegacySources {
@@ -287,6 +289,7 @@ pub fn migrate_from_legacy_sources(
                             auto_sync_enabled: false,
                             auto_sync_interval_secs: 300,
                             linked_grimoire_id: None,
+                            tickets_storage: TicketStorageMode::default(),
                             last_opened_at: None,
                         });
                         by_canon_path.insert(canon, entry_idx);
@@ -450,6 +453,7 @@ pub fn migrate_from_legacy_sources(
                                 auto_sync_enabled: false,
                                 auto_sync_interval_secs: 300,
                                 linked_grimoire_id: None,
+                                tickets_storage: TicketStorageMode::default(),
                                 last_opened_at,
                             });
                             by_canon_path.insert(canon, entry_idx);
@@ -552,6 +556,7 @@ pub fn migrate_from_legacy_sources(
                             auto_sync_enabled,
                             auto_sync_interval_secs,
                             linked_grimoire_id: None,
+                            tickets_storage: TicketStorageMode::default(),
                             last_opened_at: None,
                         });
                         by_canon_path.insert(canon, entry_idx);

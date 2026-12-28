@@ -141,6 +141,162 @@ pub fn mcp_tool_definitions() -> Value {
                     "query": { "type": "string" }
                 }
             }
+        },
+        {
+            "name": "get_ticket_board",
+            "description": "Returns the project's Jira-style Kanban ticket board configuration (columns, WIP limits, labels, sprints), stats, and filtered tickets. Honors repo `.nooki/` or private out-of-Git storage automatically.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "status": { "type": "string", "description": "Filter by column status id." },
+                    "ticket_type": { "type": "string", "enum": ["epic", "story", "task", "bug", "chore"] },
+                    "priority": { "type": "string", "enum": ["urgent", "high", "medium", "low"] },
+                    "label": { "type": "string" },
+                    "sprint_id": { "type": "string", "description": "Sprint id or `__backlog__`." },
+                    "assignee": { "type": "string", "description": "Assignee or `__unassigned__`." },
+                    "epic_id": { "type": "string" },
+                    "search": { "type": "string" },
+                    "include_done": { "type": "boolean", "description": "Include Done column tickets (default: true)." },
+                    "only_ready": { "type": "boolean", "description": "Return only unblocked, unlocked tickets in Todo columns ready to implement." }
+                }
+            }
+        },
+        {
+            "name": "get_ticket",
+            "description": "Loads a full Kanban ticket including blockers status, Epic child tickets, and (by default) a focused AST RepoMap for its linked files plus current Git branch.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["ticket_id"],
+                "properties": {
+                    "ticket_id": { "type": "string", "description": "Ticket key, e.g. NOOKI-001." },
+                    "include_repo_context": { "type": "boolean", "description": "Include focused AST RepoMap and Git branch (default: true)." },
+                    "max_map_chars": { "type": "integer", "minimum": 1000, "maximum": 24000, "description": "Character budget for the focused RepoMap (default: 8000)." }
+                }
+            }
+        },
+        {
+            "name": "create_ticket",
+            "description": "Creates a new Kanban ticket in the project's board with sequential key allocation (e.g. KEY-001).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                    "title": { "type": "string" },
+                    "ticket_type": { "type": "string", "enum": ["epic", "story", "task", "bug", "chore"] },
+                    "priority": { "type": "string", "enum": ["urgent", "high", "medium", "low"] },
+                    "status": { "type": "string" },
+                    "description": { "type": "string" },
+                    "acceptance_criteria": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["text"],
+                            "properties": {
+                                "text": { "type": "string" },
+                                "done": { "type": "boolean" }
+                            }
+                        }
+                    },
+                    "labels": { "type": "array", "items": { "type": "string" } },
+                    "epic_id": { "type": "string" },
+                    "sprint_id": { "type": "string" },
+                    "story_points": { "type": "integer" },
+                    "due_date": { "type": "string" },
+                    "linked_files": { "type": "array", "items": { "type": "string" } },
+                    "blocked_by": { "type": "array", "items": { "type": "string" } },
+                    "assignee": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "update_ticket",
+            "description": "Partially updates a Kanban ticket or toggles an acceptance criterion by index (`toggle_criterion_index`).",
+            "inputSchema": {
+                "type": "object",
+                "required": ["ticket_id"],
+                "properties": {
+                    "ticket_id": { "type": "string" },
+                    "title": { "type": "string" },
+                    "ticket_type": { "type": "string", "enum": ["epic", "story", "task", "bug", "chore"] },
+                    "priority": { "type": "string", "enum": ["urgent", "high", "medium", "low"] },
+                    "status": { "type": "string" },
+                    "description": { "type": "string" },
+                    "toggle_criterion_index": { "type": "integer", "minimum": 0 },
+                    "labels": { "type": "array", "items": { "type": "string" } },
+                    "assignee": { "type": ["string", "null"] },
+                    "epic_id": { "type": ["string", "null"] },
+                    "sprint_id": { "type": ["string", "null"] },
+                    "story_points": { "type": ["integer", "null"] },
+                    "due_date": { "type": ["string", "null"] },
+                    "branch": { "type": ["string", "null"] },
+                    "linked_files": { "type": "array", "items": { "type": "string" } },
+                    "linked_commits": { "type": "array", "items": { "type": "string" } },
+                    "blocked_by": { "type": "array", "items": { "type": "string" } }
+                }
+            }
+        },
+        {
+            "name": "move_ticket",
+            "description": "Moves a Kanban ticket to another column status, records a transition comment, and reports WIP limit warnings.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["ticket_id", "status"],
+                "properties": {
+                    "ticket_id": { "type": "string" },
+                    "status": { "type": "string" },
+                    "order": { "type": "integer" },
+                    "comment": { "type": "string" },
+                    "author": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "claim_ticket",
+            "description": "Locks a Kanban ticket for the calling AI agent, verifies it is not blocked or locked by another agent, assigns it to `agent:<name>`, moves it to the first In Progress column, and returns focused repo context.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["ticket_id", "agent_name"],
+                "properties": {
+                    "ticket_id": { "type": "string" },
+                    "agent_name": { "type": "string" },
+                    "branch": { "type": "string" },
+                    "force": { "type": "boolean", "description": "Override active lock or open blockers (use ONLY with explicit user approval)." },
+                    "include_repo_context": { "type": "boolean", "description": "Include focused AST RepoMap and Git branch (default: true)." }
+                }
+            }
+        },
+        {
+            "name": "add_ticket_comment",
+            "description": "Appends a progress note, clarification question, or review comment to a Kanban ticket.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["ticket_id", "body"],
+                "properties": {
+                    "ticket_id": { "type": "string" },
+                    "body": { "type": "string" },
+                    "author": { "type": "string" },
+                    "author_kind": { "type": "string", "enum": ["human", "agent"] },
+                    "kind": { "type": "string", "enum": ["comment", "review", "implementation_report"] }
+                }
+            }
+        },
+        {
+            "name": "complete_ticket",
+            "description": "Releases the agent lock, records a structured implementation report (summary, files_changed, commits, tests_run), optionally checks all acceptance criteria, moves the ticket to `in_review` (default) or `done`, and returns impacted DocNook pages.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["ticket_id", "summary"],
+                "properties": {
+                    "ticket_id": { "type": "string" },
+                    "summary": { "type": "string" },
+                    "agent_name": { "type": "string" },
+                    "target_status": { "type": "string", "description": "Target column (default: in_review)." },
+                    "files_changed": { "type": "array", "items": { "type": "string" } },
+                    "commits": { "type": "array", "items": { "type": "string" } },
+                    "tests_run": { "type": "string" },
+                    "check_all_criteria": { "type": "boolean" }
+                }
+            }
         }
     ])
 }
@@ -501,6 +657,341 @@ fn call_search_grimoires(args: &Value) -> Value {
     tool_ok(serde_json::to_string_pretty(&hits).unwrap_or_else(|_| "[]".to_string()))
 }
 
+fn parse_json_vec_strings(v: &Value) -> Option<Vec<String>> {
+    v.as_array().map(|arr| {
+        arr.iter()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect()
+    })
+}
+
+fn build_repo_context_payload(repo_root: &Path, focus_files: &[String], max_chars: usize) -> Value {
+    let git_sum = crate::git::quick_git_summary(repo_root);
+    let repo_map = index_repository(repo_root)
+        .map(|idx| idx.render_map(focus_files, max_chars.clamp(1_000, 24_000)))
+        .unwrap_or_default();
+    json!({
+        "git_branch": git_sum.branch,
+        "code_dirty_count": git_sum.code_dirty_count,
+        "repo_map": repo_map,
+    })
+}
+
+fn find_impacted_doc_paths(repo_root: &Path, files_changed: &[String]) -> Vec<String> {
+    if files_changed.is_empty() {
+        return Vec::new();
+    }
+    let Ok(index) = index_repository(repo_root) else {
+        return Vec::new();
+    };
+    let health = compute_doc_health_with_index(repo_root, &index);
+    let normalized: Vec<String> = files_changed
+        .iter()
+        .map(|s| s.trim().trim_start_matches("./").replace('\\', "/"))
+        .filter(|s| !s.is_empty())
+        .collect();
+    health
+        .pages
+        .into_iter()
+        .filter(|p| {
+            normalized.iter().any(|changed| {
+                p.sources
+                    .iter()
+                    .any(|pattern| source_matches_path(pattern, changed))
+            })
+        })
+        .map(|p| p.rel_path)
+        .collect()
+}
+
+fn call_get_ticket_board(repo_root: &Path, args: &Value) -> Value {
+    let (board_dir, mode, project_name) =
+        match nooki_tickets::resolve_project_board_location(repo_root) {
+            Ok(v) => v,
+            Err(e) => return tool_err(e),
+        };
+    let filter = nooki_tickets::TicketFilter {
+        status: args["status"].as_str().map(String::from),
+        ticket_type: args
+            .get("ticket_type")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        priority: args
+            .get("priority")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        label: args["label"].as_str().map(String::from),
+        sprint_id: args["sprint_id"].as_str().map(String::from),
+        assignee: args["assignee"].as_str().map(String::from),
+        epic_id: args["epic_id"].as_str().map(String::from),
+        search: args["search"].as_str().map(String::from),
+        include_done: args["include_done"].as_bool(),
+        only_ready: args["only_ready"].as_bool(),
+    };
+    match nooki_tickets::load_board_snapshot(&board_dir, mode, &project_name, Some(&filter)) {
+        Ok(snapshot) => {
+            tool_ok(serde_json::to_string_pretty(&snapshot).unwrap_or_else(|_| "{}".to_string()))
+        }
+        Err(e) => tool_err(e),
+    }
+}
+
+fn call_get_ticket(repo_root: &Path, args: &Value) -> Value {
+    let Some(ticket_id) = args["ticket_id"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `ticket_id`.");
+    };
+    let (board_dir, _mode, project_name) =
+        match nooki_tickets::resolve_project_board_location(repo_root) {
+            Ok(v) => v,
+            Err(e) => return tool_err(e),
+        };
+    let detail = match nooki_tickets::get_ticket_detail(&board_dir, &project_name, ticket_id) {
+        Ok(d) => d,
+        Err(e) => return tool_err(e),
+    };
+    let include_ctx = args["include_repo_context"].as_bool().unwrap_or(true);
+    let max_chars = args["max_map_chars"].as_u64().unwrap_or(8_000) as usize;
+    let payload = if include_ctx {
+        let ctx = build_repo_context_payload(repo_root, &detail.ticket.linked_files, max_chars);
+        json!({
+            "detail": detail,
+            "repo_context": ctx,
+        })
+    } else {
+        json!({ "detail": detail })
+    };
+    tool_ok(serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string()))
+}
+
+fn call_create_ticket(repo_root: &Path, args: &Value) -> Value {
+    let title = args["title"].as_str().unwrap_or("").trim();
+    if title.is_empty() {
+        return tool_err("Missing required parameter `title`.");
+    }
+    let (board_dir, _mode, project_name) =
+        match nooki_tickets::resolve_project_board_location(repo_root) {
+            Ok(v) => v,
+            Err(e) => return tool_err(e),
+        };
+    let criteria = args.get("acceptance_criteria").and_then(|v| {
+        serde_json::from_value::<Vec<nooki_tickets::AcceptanceCriterion>>(v.clone()).ok()
+    });
+    let input = nooki_tickets::CreateTicketInput {
+        title: title.to_string(),
+        ticket_type: args
+            .get("ticket_type")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        priority: args
+            .get("priority")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        status: args["status"].as_str().map(String::from),
+        description: args["description"].as_str().map(String::from),
+        acceptance_criteria: criteria,
+        labels: args.get("labels").and_then(parse_json_vec_strings),
+        assignee: args["assignee"].as_str().map(String::from),
+        reporter: Some("agent".to_string()),
+        epic_id: args["epic_id"].as_str().map(String::from),
+        sprint_id: args["sprint_id"].as_str().map(String::from),
+        story_points: args["story_points"].as_u64().map(|n| n as u32),
+        due_date: args["due_date"].as_str().map(String::from),
+        branch: args["branch"].as_str().map(String::from),
+        linked_files: args.get("linked_files").and_then(parse_json_vec_strings),
+        blocked_by: args.get("blocked_by").and_then(parse_json_vec_strings),
+    };
+    match nooki_tickets::create_ticket(&board_dir, &project_name, input) {
+        Ok(ticket) => {
+            tool_ok(serde_json::to_string_pretty(&ticket).unwrap_or_else(|_| "{}".to_string()))
+        }
+        Err(e) => tool_err(e),
+    }
+}
+
+fn parse_opt_opt_string(args: &Value, key: &str) -> Option<Option<String>> {
+    match args.get(key) {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(s)) => Some(Some(s.clone())),
+        _ => None,
+    }
+}
+
+fn call_update_ticket(repo_root: &Path, args: &Value) -> Value {
+    let Some(ticket_id) = args["ticket_id"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `ticket_id`.");
+    };
+    let (board_dir, _mode, project_name) =
+        match nooki_tickets::resolve_project_board_location(repo_root) {
+            Ok(v) => v,
+            Err(e) => return tool_err(e),
+        };
+    let patch = nooki_tickets::UpdateTicketInput {
+        title: args["title"].as_str().map(String::from),
+        ticket_type: args
+            .get("ticket_type")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        priority: args
+            .get("priority")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        status: args["status"].as_str().map(String::from),
+        order: args["order"].as_i64(),
+        description: args["description"].as_str().map(String::from),
+        acceptance_criteria: None,
+        toggle_criterion_index: args["toggle_criterion_index"].as_u64().map(|n| n as usize),
+        labels: args.get("labels").and_then(parse_json_vec_strings),
+        assignee: parse_opt_opt_string(args, "assignee"),
+        epic_id: parse_opt_opt_string(args, "epic_id"),
+        sprint_id: parse_opt_opt_string(args, "sprint_id"),
+        story_points: match args.get("story_points") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(v) => v.as_u64().map(|n| Some(n as u32)),
+        },
+        due_date: parse_opt_opt_string(args, "due_date"),
+        branch: parse_opt_opt_string(args, "branch"),
+        linked_files: args.get("linked_files").and_then(parse_json_vec_strings),
+        linked_commits: args.get("linked_commits").and_then(parse_json_vec_strings),
+        blocked_by: args.get("blocked_by").and_then(parse_json_vec_strings),
+    };
+    match nooki_tickets::update_ticket(&board_dir, &project_name, ticket_id, patch) {
+        Ok(ticket) => {
+            tool_ok(serde_json::to_string_pretty(&ticket).unwrap_or_else(|_| "{}".to_string()))
+        }
+        Err(e) => tool_err(e),
+    }
+}
+
+fn call_move_ticket(repo_root: &Path, args: &Value) -> Value {
+    let Some(ticket_id) = args["ticket_id"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `ticket_id`.");
+    };
+    let Some(status) = args["status"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `status`.");
+    };
+    let (board_dir, _mode, project_name) =
+        match nooki_tickets::resolve_project_board_location(repo_root) {
+            Ok(v) => v,
+            Err(e) => return tool_err(e),
+        };
+    match nooki_tickets::move_ticket(
+        &board_dir,
+        &project_name,
+        ticket_id,
+        status,
+        args["order"].as_i64(),
+        args["comment"].as_str().map(String::from),
+        args["author"].as_str().map(String::from),
+    ) {
+        Ok(res) => tool_ok(serde_json::to_string_pretty(&res).unwrap_or_else(|_| "{}".to_string())),
+        Err(e) => tool_err(e),
+    }
+}
+
+fn call_claim_ticket(repo_root: &Path, args: &Value) -> Value {
+    let Some(ticket_id) = args["ticket_id"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `ticket_id`.");
+    };
+    let Some(agent_name) = args["agent_name"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `agent_name`.");
+    };
+    let (board_dir, _mode, project_name) =
+        match nooki_tickets::resolve_project_board_location(repo_root) {
+            Ok(v) => v,
+            Err(e) => return tool_err(e),
+        };
+    let branch = args["branch"].as_str().map(String::from);
+    let force = args["force"].as_bool().unwrap_or(false);
+    let ticket = match nooki_tickets::claim_ticket(
+        &board_dir,
+        &project_name,
+        ticket_id,
+        agent_name,
+        branch,
+        force,
+    ) {
+        Ok(t) => t,
+        Err(e) => return tool_err(e),
+    };
+    let include_ctx = args["include_repo_context"].as_bool().unwrap_or(true);
+    let payload = if include_ctx {
+        let ctx = build_repo_context_payload(repo_root, &ticket.linked_files, 8_000);
+        json!({
+            "ticket": ticket,
+            "repo_context": ctx,
+        })
+    } else {
+        json!({ "ticket": ticket })
+    };
+    tool_ok(serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string()))
+}
+
+fn call_add_ticket_comment(repo_root: &Path, args: &Value) -> Value {
+    let Some(ticket_id) = args["ticket_id"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `ticket_id`.");
+    };
+    let Some(body) = args["body"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `body`.");
+    };
+    let (board_dir, _mode, _project_name) =
+        match nooki_tickets::resolve_project_board_location(repo_root) {
+            Ok(v) => v,
+            Err(e) => return tool_err(e),
+        };
+    let input = nooki_tickets::AddCommentInput {
+        body: body.to_string(),
+        author: args["author"].as_str().map(String::from),
+        author_kind: args
+            .get("author_kind")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .or(Some(nooki_tickets::CommentAuthorKind::Agent)),
+        kind: args
+            .get("kind")
+            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        files_changed: None,
+        commits: None,
+    };
+    match nooki_tickets::add_comment(&board_dir, ticket_id, input) {
+        Ok(ticket) => {
+            tool_ok(serde_json::to_string_pretty(&ticket).unwrap_or_else(|_| "{}".to_string()))
+        }
+        Err(e) => tool_err(e),
+    }
+}
+
+fn call_complete_ticket(repo_root: &Path, args: &Value) -> Value {
+    let Some(ticket_id) = args["ticket_id"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `ticket_id`.");
+    };
+    let Some(summary) = args["summary"].as_str().map(str::trim) else {
+        return tool_err("Missing required parameter `summary`.");
+    };
+    let (board_dir, _mode, project_name) =
+        match nooki_tickets::resolve_project_board_location(repo_root) {
+            Ok(v) => v,
+            Err(e) => return tool_err(e),
+        };
+    let files_changed = args
+        .get("files_changed")
+        .and_then(parse_json_vec_strings)
+        .unwrap_or_default();
+    let input = nooki_tickets::CompleteTicketInput {
+        summary: summary.to_string(),
+        agent_name: args["agent_name"].as_str().map(String::from),
+        target_status: args["target_status"].as_str().map(String::from),
+        files_changed: Some(files_changed.clone()),
+        commits: args.get("commits").and_then(parse_json_vec_strings),
+        tests_run: args["tests_run"].as_str().map(String::from),
+        check_all_criteria: args["check_all_criteria"].as_bool(),
+    };
+    let ticket = match nooki_tickets::complete_ticket(&board_dir, &project_name, ticket_id, input) {
+        Ok(t) => t,
+        Err(e) => return tool_err(e),
+    };
+    let impacted_docs = find_impacted_doc_paths(repo_root, &files_changed);
+    let payload = json!({
+        "ticket": ticket,
+        "impacted_docs": impacted_docs,
+    });
+    tool_ok(serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string()))
+}
+
 /// Handles a single MCP JSON-RPC 2.0 request. Returns `None` for notifications (no `id`).
 pub fn handle_mcp_request(repo_root: &Path, request: &Value) -> Option<Value> {
     let method = request["method"].as_str().unwrap_or("");
@@ -545,6 +1036,14 @@ pub fn handle_mcp_request(repo_root: &Path, request: &Value) -> Option<Value> {
                 "add_project_task" => call_add_project_task(repo_root, &args),
                 "capture_thought" => call_capture_thought(&args),
                 "search_grimoires" => call_search_grimoires(&args),
+                "get_ticket_board" => call_get_ticket_board(repo_root, &args),
+                "get_ticket" => call_get_ticket(repo_root, &args),
+                "create_ticket" => call_create_ticket(repo_root, &args),
+                "update_ticket" => call_update_ticket(repo_root, &args),
+                "move_ticket" => call_move_ticket(repo_root, &args),
+                "claim_ticket" => call_claim_ticket(repo_root, &args),
+                "add_ticket_comment" => call_add_ticket_comment(repo_root, &args),
+                "complete_ticket" => call_complete_ticket(repo_root, &args),
                 other => tool_err(format!("Unknown Nooki MCP tool: `{other}`")),
             };
             Ok(res)
@@ -655,7 +1154,7 @@ mod tests {
         )
         .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 17);
 
         // 3. get_repo_map
         let map = handle_mcp_request(
@@ -819,6 +1318,7 @@ mod tests {
             auto_sync_enabled: false,
             auto_sync_interval_secs: 60,
             linked_grimoire_id: None,
+            tickets_storage: nooki_core::models::TicketStorageMode::default(),
             last_opened_at: None,
         });
         cfg.spaces.push(nooki_core::models::SpaceEntry {
@@ -838,6 +1338,7 @@ mod tests {
             auto_sync_enabled: false,
             auto_sync_interval_secs: 60,
             linked_grimoire_id: None,
+            tickets_storage: nooki_core::models::TicketStorageMode::default(),
             last_opened_at: None,
         });
         nooki_core::config::save_nooki_config(&cfg).unwrap();
@@ -877,5 +1378,140 @@ mod tests {
                 None => std::env::remove_var("NOOKI_CONFIG_DIR"),
             }
         }
+    }
+
+    #[test]
+    fn mcp_ticket_tools_full_agent_lifecycle_with_docs_impact() {
+        let _guard = nooki_core::config::config_guard().unwrap();
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::create_dir_all(dir.path().join("docs/02-architecture")).unwrap();
+        fs::write(dir.path().join("src/kanban.rs"), "pub fn init() {}\n").unwrap();
+        fs::write(
+            dir.path().join("docs/02-architecture/kanban.md"),
+            "---\ntitle: Kanban\nicon: 🎫\nstatus: done\norder: 1\ndocnook:\n  managed: hybrid\n  sources:\n    - \"src/kanban.rs\"\n---\n\nUses `src/kanban.rs`.\n",
+        )
+        .unwrap();
+
+        let call = |id: u64, name: &str, arguments: Value| -> Value {
+            handle_mcp_request(
+                dir.path(),
+                &json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": "tools/call",
+                    "params": { "name": name, "arguments": arguments }
+                }),
+            )
+            .unwrap()["result"]
+                .clone()
+        };
+
+        // Create ticket
+        let created = call(
+            1,
+            "create_ticket",
+            json!({
+                "title": "Implement board drag-and-drop",
+                "ticket_type": "story",
+                "priority": "high",
+                "linked_files": ["src/kanban.rs"],
+                "acceptance_criteria": [{ "text": "Drop works" }]
+            }),
+        );
+        assert_eq!(created["isError"], false);
+        let created_json: Value =
+            serde_json::from_str(created["content"][0]["text"].as_str().unwrap()).unwrap();
+        let tid = created_json["id"].as_str().unwrap().to_string();
+
+        // Create dependent blocked ticket
+        let blocked = call(
+            2,
+            "create_ticket",
+            json!({
+                "title": "Add keyboard shortcuts",
+                "blocked_by": [tid.clone()]
+            }),
+        );
+        let blocked_json: Value =
+            serde_json::from_str(blocked["content"][0]["text"].as_str().unwrap()).unwrap();
+        let blocked_id = blocked_json["id"].as_str().unwrap().to_string();
+
+        // Ready filter returns only the unblocked ticket
+        let board = call(3, "get_ticket_board", json!({ "only_ready": true }));
+        let board_json: Value =
+            serde_json::from_str(board["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(board_json["tickets"].as_array().unwrap().len(), 1);
+
+        // get_ticket includes focused repo context
+        let detail = call(4, "get_ticket", json!({ "ticket_id": tid.clone() }));
+        assert_eq!(detail["isError"], false);
+        assert!(detail["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("src/kanban.rs"));
+
+        // Blocked ticket cannot be claimed
+        let blocked_claim = call(
+            5,
+            "claim_ticket",
+            json!({ "ticket_id": blocked_id, "agent_name": "antigravity" }),
+        );
+        assert_eq!(blocked_claim["isError"], true);
+
+        // Claim ready ticket
+        let claim = call(
+            6,
+            "claim_ticket",
+            json!({ "ticket_id": tid.clone(), "agent_name": "antigravity", "branch": "feat/kanban" }),
+        );
+        assert_eq!(claim["isError"], false);
+
+        // Different agent cannot steal lock
+        let steal = call(
+            7,
+            "claim_ticket",
+            json!({ "ticket_id": tid.clone(), "agent_name": "claude" }),
+        );
+        assert_eq!(steal["isError"], true);
+
+        // Toggle criterion & add comment
+        let upd = call(
+            8,
+            "update_ticket",
+            json!({ "ticket_id": tid.clone(), "toggle_criterion_index": 0 }),
+        );
+        assert_eq!(upd["isError"], false);
+        let cmt = call(
+            9,
+            "add_ticket_comment",
+            json!({ "ticket_id": tid.clone(), "body": "Working on drop indicators", "author": "antigravity" }),
+        );
+        assert_eq!(cmt["isError"], false);
+
+        // Complete ticket and confirm impacted doc detection
+        let done = call(
+            10,
+            "complete_ticket",
+            json!({
+                "ticket_id": tid.clone(),
+                "agent_name": "antigravity",
+                "summary": "Added pointer DnD across columns.",
+                "files_changed": ["src/kanban.rs"],
+                "commits": ["def5678"],
+                "tests_run": "cargo test",
+                "check_all_criteria": true
+            }),
+        );
+        assert_eq!(done["isError"], false);
+        let done_json: Value =
+            serde_json::from_str(done["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(done_json["ticket"]["status"], "in_review");
+        assert!(done_json["ticket"]["agentLock"].is_null());
+        assert!(done_json["impacted_docs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v.as_str() == Some("docs/02-architecture/kanban.md")));
     }
 }
