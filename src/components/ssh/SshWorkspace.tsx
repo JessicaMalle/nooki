@@ -1475,7 +1475,7 @@ export function SshWorkspace({
                   <div
                     className="absolute inset-3 z-30 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-2 text-sm font-semibold pointer-events-none"
                     style={{
-                      backgroundColor: 'rgba(124, 58, 237, 0.14)',
+                      backgroundColor: 'var(--accent-soft)',
                       borderColor: 'var(--accent)',
                       color: 'var(--accent)',
                     }}

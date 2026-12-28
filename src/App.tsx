@@ -18,15 +18,16 @@ import { RenameSpaceModal } from '@/components/shell/RenameSpaceModal';
 import { UniversalCommandPalette } from '@/components/shell/UniversalCommandPalette';
 import { UpdateBanner } from '@/components/shell/UpdateBanner';
 import { AppIconProvider, NookiIcon } from '@/context/AppIconContext';
+import { AppearanceProvider, useAppearance } from '@/context/AppearanceContext';
 import { DragDropProvider } from '@/context/DragDropContext';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { useAppUpdater } from '@/hooks/useAppUpdater';
 import { useNookiSync } from '@/hooks/useNookiSync';
-import { useTheme } from '@/hooks/useTheme';
 import { useVaultAutoSync } from '@/hooks/useVaultAutoSync';
 import { I18nProvider } from '@/i18n';
 import { api, pickDirectory } from '@/lib/tauri';
 import type {
+  AppIconId,
   DumpEntry,
   NookiConfig,
   ProjectOpState,
@@ -75,6 +76,9 @@ const DEFAULT_CONFIG: NookiConfig = {
   },
   theme: 'system',
   app_icon: 'dynamic',
+  theme_preset: 'nooki',
+  reading_font: 'sans',
+  reading_font_size: 15,
   locale: 'fr',
   initials_mode: 'smart',
   close_to_tray: true,
@@ -158,6 +162,21 @@ function pickInitialTarget(cfg: NookiConfig): ActiveNavTarget {
   return { kind: 'sanctuary' };
 }
 
+function AppearanceSyncedAppIconProvider({
+  iconId,
+  children,
+}: {
+  iconId?: AppIconId;
+  children: React.ReactNode;
+}) {
+  const { effectiveTheme } = useAppearance();
+  return (
+    <AppIconProvider iconId={iconId} theme={effectiveTheme}>
+      {children}
+    </AppIconProvider>
+  );
+}
+
 export function App() {
   const [config, setConfig] = useState<NookiConfig>(DEFAULT_CONFIG);
   const [repos, setRepos] = useState<RepoSummary[]>([]);
@@ -193,8 +212,6 @@ export function App() {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3500);
   }, []);
-
-  useTheme(config.theme);
 
   useEffect(() => {
     document.documentElement.lang = config.locale;
@@ -569,8 +586,14 @@ export function App() {
 
   return (
     <I18nProvider locale={config.locale}>
-      <AppIconProvider iconId={config.app_icon} theme={config.theme}>
-        <ModulesProvider modules={config.modules}>
+      <AppearanceProvider
+        theme={config.theme}
+        preset={config.theme_preset}
+        readingFont={config.reading_font}
+        readingFontSize={config.reading_font_size}
+      >
+        <AppearanceSyncedAppIconProvider iconId={config.app_icon}>
+          <ModulesProvider modules={config.modules}>
         <DragDropProvider>
           <div className="h-screen w-screen flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
             {/* Concept A: Unified 3-Zone Left Rail */}
@@ -987,7 +1010,8 @@ export function App() {
           </div>
         </DragDropProvider>
       </ModulesProvider>
-      </AppIconProvider>
+      </AppearanceSyncedAppIconProvider>
+      </AppearanceProvider>
     </I18nProvider>
   );
 }

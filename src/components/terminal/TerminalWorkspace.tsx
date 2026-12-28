@@ -45,6 +45,7 @@ import {
   stripTrailingNewlines,
 } from '@/components/terminal/terminalTheme';
 import { Modal } from '@/components/ui/Modal';
+import { useAppearance } from '@/context/AppearanceContext';
 import { api } from '@/lib/tauri';
 import type {
   NookiConfig,
@@ -166,6 +167,7 @@ function SplitBranchView({ node, renderNode, onResizeSplit }: SplitBranchViewPro
 
 export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceProps) {
   const terminalCfg = config.terminal ?? DEFAULT_TERMINAL_CONFIG;
+  const { effectiveTheme, effectivePreset, systemDark } = useAppearance();
   const viewportRefs = useRef<Map<string, TerminalViewportHandle>>(new Map());
   const autoSpawnedSpaceRef = useRef<string | null>(null);
   const tabButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -188,21 +190,6 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
   const [pendingPaste, setPendingPaste] = useState<PendingPasteState | null>(null);
   const [pendingCloseSession, setPendingCloseSession] = useState<TerminalSessionInfo | null>(null);
 
-  // System dark mode media query watcher for theme_mode === 'auto' && config.theme === 'system'
-  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : true
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-
   // Restore cached layout when switching between projects
   useEffect(() => {
     const cached = getCachedSpaceSplitLayout(space.id);
@@ -220,8 +207,8 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
   }, [space.id, layoutRoot, focusedPaneId]);
 
   const isDark = useMemo(
-    () => resolveTerminalIsDark(config.theme, terminalCfg.theme_mode, systemPrefersDark),
-    [config.theme, terminalCfg.theme_mode, systemPrefersDark]
+    () => resolveTerminalIsDark(effectiveTheme, terminalCfg.theme_mode, systemDark),
+    [effectiveTheme, terminalCfg.theme_mode, systemDark]
   );
 
   const reconcileLayout = useCallback((list: TerminalSessionInfo[]) => {
@@ -737,6 +724,7 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
           }}
           sessionId={sess.id}
           isDark={isDark}
+          themePreset={effectivePreset}
           fontSize={terminalCfg.font_size}
           confirmMultilinePaste={terminalCfg.confirm_multiline_paste}
           autoFocus={isFocused}

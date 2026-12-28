@@ -202,8 +202,8 @@ export function BisectBanner({
     <div
       className="px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0"
       style={{
-        backgroundColor: 'rgba(139, 92, 246, 0.08)',
-        borderColor: 'rgba(139, 92, 246, 0.28)',
+        backgroundColor: 'var(--bg-pill)',
+        borderColor: 'var(--border-strong)',
       }}
     >
       <div className="flex items-center gap-2.5 min-w-0">

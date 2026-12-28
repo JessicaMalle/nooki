@@ -22,6 +22,18 @@ fn default_app_icon() -> String {
     "dynamic".to_string()
 }
 
+fn default_theme_preset() -> String {
+    "nooki".to_string()
+}
+
+fn default_reading_font() -> String {
+    "sans".to_string()
+}
+
+fn default_reading_font_size() -> u16 {
+    15
+}
+
 fn default_locale() -> String {
     "fr".to_string()
 }
@@ -520,6 +532,12 @@ pub struct NookiConfig {
     pub theme: String,
     #[serde(default = "default_app_icon")]
     pub app_icon: String,
+    #[serde(default = "default_theme_preset")]
+    pub theme_preset: String,
+    #[serde(default = "default_reading_font")]
+    pub reading_font: String,
+    #[serde(default = "default_reading_font_size")]
+    pub reading_font_size: u16,
     #[serde(default = "default_locale")]
     pub locale: String,
     #[serde(default = "default_initials_mode")]
@@ -562,6 +580,9 @@ impl Default for NookiConfig {
             modules: ModulesConfig::default(),
             theme: default_theme(),
             app_icon: default_app_icon(),
+            theme_preset: default_theme_preset(),
+            reading_font: default_reading_font(),
+            reading_font_size: default_reading_font_size(),
             locale: default_locale(),
             initials_mode: default_initials_mode(),
             close_to_tray: true,

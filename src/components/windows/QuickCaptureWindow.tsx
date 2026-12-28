@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Check, CheckSquare, Send, Sparkles } from 'lucide-react';
 import { AppIconProvider, NookiIcon } from '@/context/AppIconContext';
-import { useTheme } from '@/hooks/useTheme';
+import { AppearanceProvider } from '@/context/AppearanceContext';
+import { useNookiSync } from '@/hooks/useNookiSync';
 import { api } from '@/lib/tauri';
 import type { NookiConfig } from '@/types';
 
@@ -26,7 +27,9 @@ export function QuickCaptureWindow() {
       .catch(() => {});
   }, []);
 
-  useTheme(config?.theme ?? 'system');
+  useNookiSync({
+    onConfigUpdated: (cfg) => setConfig(cfg),
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -61,7 +64,13 @@ export function QuickCaptureWindow() {
   const taskableSpaces = (config?.spaces ?? []).filter((s) => s.kind !== 'sanctuary');
 
   return (
-    <AppIconProvider iconId={config?.app_icon} theme={config?.theme ?? 'system'} syncDock={false}>
+    <AppearanceProvider
+      theme={config?.theme ?? 'system'}
+      preset={config?.theme_preset}
+      readingFont={config?.reading_font}
+      readingFontSize={config?.reading_font_size}
+    >
+      <AppIconProvider iconId={config?.app_icon} theme={config?.theme ?? 'system'} syncDock={false}>
     <div
       className="h-screen w-screen flex flex-col p-4 gap-3"
       style={{ backgroundColor: 'var(--bg-zen)', color: 'var(--text-primary)' }}
@@ -165,5 +174,6 @@ export function QuickCaptureWindow() {
       </div>
     </div>
     </AppIconProvider>
+    </AppearanceProvider>
   );
 }

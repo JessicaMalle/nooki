@@ -2,6 +2,8 @@ import { useEffect, useId, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { Code2, Eye } from 'lucide-react';
 import { useI18n } from '@/i18n';
+import { getMermaidThemeVariables, normalizeThemePresetId } from '@/lib/themes';
+import type { ThemePresetId } from '@/types';
 
 interface MermaidDiagramProps {
   code: string;
@@ -13,6 +15,11 @@ function detectDarkMode(): boolean {
   if (meta?.content === 'dark') return true;
   if (meta?.content === 'light') return false;
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+}
+
+function detectThemePreset(): ThemePresetId {
+  if (typeof document === 'undefined') return 'nooki';
+  return normalizeThemePresetId(document.documentElement.dataset.theme);
 }
 
 let mermaidPromise: Promise<typeof import('mermaid').default> | null = null;
@@ -39,26 +46,37 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
   const { t } = useI18n();
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [dark, setDark] = useState<boolean>(detectDarkMode);
+  const [preset, setPreset] = useState<ThemePresetId>(detectThemePreset);
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showCode, setShowCode] = useState(false);
 
   useEffect(() => {
-    const syncTheme = () => setDark(detectDarkMode());
+    const syncTheme = () => {
+      setDark(detectDarkMode());
+      setPreset(detectThemePreset());
+    };
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
     mq?.addEventListener?.('change', syncTheme);
 
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.head, {
+    const headObserver = new MutationObserver(syncTheme);
+    headObserver.observe(document.head, {
       childList: true,
       subtree: true,
       attributes: true,
       attributeFilter: ['content'],
     });
 
+    const rootObserver = new MutationObserver(syncTheme);
+    rootObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+
     return () => {
       mq?.removeEventListener?.('change', syncTheme);
-      observer.disconnect();
+      headObserver.disconnect();
+      rootObserver.disconnect();
     };
   }, []);
 
@@ -71,7 +89,8 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: 'strict',
-          theme: dark ? 'dark' : 'default',
+          theme: 'base',
+          themeVariables: getMermaidThemeVariables(preset, dark),
           flowchart: { curve: 'basis' },
           sequence: { useMaxWidth: true },
           fontFamily:
@@ -92,7 +111,7 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
     return () => {
       cancelled = true;
     };
-  }, [code, dark, reactId]);
+  }, [code, dark, preset, reactId]);
 
   if (error || showCode) {
     return (

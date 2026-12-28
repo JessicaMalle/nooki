@@ -7,19 +7,35 @@ import {
   Globe,
   Layers,
   Loader2,
+  Monitor,
+  Moon,
+  Palette,
   RefreshCw,
   Server,
   Shield,
   Sliders,
   Sparkles,
+  Sun,
   Terminal as TerminalIcon,
 } from 'lucide-react';
 import { AppIconPicker } from '@/components/modals/AppIconPicker';
+import { ThemePicker } from '@/components/modals/ThemePicker';
+import { getTerminalXtermTheme } from '@/components/terminal/terminalTheme';
 import { Modal } from '@/components/ui/Modal';
 import { useAppIcon } from '@/context/AppIconContext';
+import { useAppearance } from '@/context/AppearanceContext';
 import type { AppUpdaterState } from '@/hooks/useAppUpdater';
 import { useI18n } from '@/i18n';
 import { normalizeAppIconId } from '@/lib/appIcons';
+import {
+  MAX_READING_FONT_SIZE,
+  MIN_READING_FONT_SIZE,
+  READING_FONTS,
+  clampReadingFontSize,
+  normalizeReadingFont,
+  normalizeThemeMode,
+  normalizeThemePresetId,
+} from '@/lib/themes';
 import { api, pickDirectory } from '@/lib/tauri';
 import type {
   AiProvider,
@@ -29,10 +45,12 @@ import type {
   Locale,
   ModulesConfig,
   NookiConfig,
+  ReadingFontFamily,
   TerminalConfig,
   TerminalShellOption,
   TerminalThemeMode,
   ThemeMode,
+  ThemePresetId,
   UnifiedAiConfig,
 } from '@/types';
 
@@ -58,7 +76,7 @@ const DEFAULT_AI: UnifiedAiConfig = {
   preview_before_commit: false,
 };
 
-type SettingsTab = 'general' | 'modules' | 'terminal' | 'servers' | 'ai' | 'mcp';
+type SettingsTab = 'general' | 'appearance' | 'modules' | 'terminal' | 'servers' | 'ai' | 'mcp';
 
 interface SettingsModalProps {
   open: boolean;
@@ -89,8 +107,9 @@ export function SettingsModal({
   onSaveConfig,
   onToast,
 }: SettingsModalProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { setPreviewIconId } = useAppIcon();
+  const { setPreview, isDark, systemDark } = useAppearance();
   const baseId = useId();
   const [tab, setTab] = useState<SettingsTab>('general');
   const [draft, setDraft] = useState<NookiConfig>(config);
@@ -113,10 +132,15 @@ export function SettingsModal({
       const current = configRef.current;
       setDraft({
         ...current,
+        theme: normalizeThemeMode(current.theme),
         app_icon: normalizeAppIconId(current.app_icon),
+        theme_preset: normalizeThemePresetId(current.theme_preset),
+        reading_font: normalizeReadingFont(current.reading_font),
+        reading_font_size: clampReadingFontSize(current.reading_font_size),
         ai: { ...DEFAULT_AI, ...(current.ai ?? {}) },
         terminal: { ...DEFAULT_TERMINAL, ...(current.terminal ?? {}) },
       });
+      setPreview(null);
       setPreviewIconId(null);
       setError(null);
       setGnStatus(null);
@@ -130,15 +154,17 @@ export function SettingsModal({
         .then(setShells)
         .catch(() => setShells([]));
     } else {
+      setPreview(null);
       setPreviewIconId(null);
     }
-  }, [open, setPreviewIconId]);
+  }, [open, setPreview, setPreviewIconId]);
 
   useEffect(() => {
     return () => {
+      setPreview(null);
       setPreviewIconId(null);
     };
-  }, [setPreviewIconId]);
+  }, [setPreview, setPreviewIconId]);
 
   const handleRefreshModels = async () => {
     setRefreshingCli(true);
@@ -286,6 +312,7 @@ export function SettingsModal({
   const selectedProvider = providers.find((p) => p.id === draft.ai.provider) ?? providers[0];
 
   const handleClose = () => {
+    setPreview(null);
     setPreviewIconId(null);
     onClose();
   };
@@ -297,6 +324,7 @@ export function SettingsModal({
     setError(null);
     try {
       await onSaveConfig(draft);
+      setPreview(null);
       setPreviewIconId(null);
       onClose();
     } catch (e) {
@@ -305,6 +333,37 @@ export function SettingsModal({
       savingRef.current = false;
       setSaving(false);
     }
+  };
+
+  const draftTheme = normalizeThemeMode(draft.theme);
+  const draftPreset = normalizeThemePresetId(draft.theme_preset);
+  const draftReadingFont = normalizeReadingFont(draft.reading_font);
+  const draftReadingFontSize = clampReadingFontSize(draft.reading_font_size);
+
+  const previewTerminalIsDark =
+    draft.terminal.theme_mode === 'dark'
+      ? true
+      : draft.terminal.theme_mode === 'light'
+        ? false
+        : draftTheme === 'dark'
+          ? true
+          : draftTheme === 'light'
+            ? false
+            : systemDark;
+  const previewTerminalTheme = getTerminalXtermTheme(previewTerminalIsDark, draftPreset);
+
+  const applyAppearancePreview = (patch: {
+    theme?: ThemeMode;
+    preset?: ThemePresetId;
+    readingFont?: ReadingFontFamily;
+    readingFontSize?: number;
+  }) => {
+    setPreview({
+      theme: patch.theme ?? draftTheme,
+      preset: patch.preset ?? draftPreset,
+      readingFont: patch.readingFont ?? draftReadingFont,
+      readingFontSize: patch.readingFontSize ?? draftReadingFontSize,
+    });
   };
 
   return (
@@ -318,6 +377,7 @@ export function SettingsModal({
           {(
             [
               ['general', 'Général', Sliders],
+              ['appearance', t.settings.tabAppearance, Palette],
               ['modules', 'Modules', Layers],
               ['terminal', 'Terminal', TerminalIcon],
               ['servers', 'Serveurs', Server],
@@ -345,54 +405,24 @@ export function SettingsModal({
         <div className="p-6 space-y-5 overflow-y-auto scroller flex-1 text-xs">
           {tab === 'general' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor={`${baseId}-theme`}
-                    className="block font-medium text-[var(--text-secondary)] mb-1"
-                  >
-                    {t.settings.themeLabel}
-                  </label>
-                  <select
-                    id={`${baseId}-theme`}
-                    value={draft.theme}
-                    onChange={(e) => setDraft({ ...draft, theme: e.target.value as ThemeMode })}
-                    className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <option value="system">{t.settings.themeSystem}</option>
-                    <option value="light">{t.settings.themeLight}</option>
-                    <option value="dark">{t.settings.themeDark}</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor={`${baseId}-locale`}
-                    className="block font-medium text-[var(--text-secondary)] mb-1"
-                  >
-                    {t.settings.localeLabel}
-                  </label>
-                  <select
-                    id={`${baseId}-locale`}
-                    value={draft.locale}
-                    onChange={(e) => setDraft({ ...draft, locale: e.target.value as Locale })}
-                    className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <option value="fr">Français</option>
-                    <option value="en">English</option>
-                  </select>
-                </div>
+              <div>
+                <label
+                  htmlFor={`${baseId}-locale`}
+                  className="block font-medium text-[var(--text-secondary)] mb-1"
+                >
+                  {t.settings.localeLabel}
+                </label>
+                <select
+                  id={`${baseId}-locale`}
+                  value={draft.locale}
+                  onChange={(e) => setDraft({ ...draft, locale: e.target.value as Locale })}
+                  className="w-full px-3 py-2 rounded-xl border text-sm bg-[var(--bg-canvas)]"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <option value="fr">Français</option>
+                  <option value="en">English</option>
+                </select>
               </div>
-
-              <AppIconPicker
-                value={normalizeAppIconId(draft.app_icon)}
-                onChange={(next: AppIconId) => {
-                  setDraft((d) => ({ ...d, app_icon: next }));
-                  setPreviewIconId(next);
-                }}
-              />
 
               <div>
                 <label
@@ -564,6 +594,197 @@ export function SettingsModal({
             </div>
           )}
 
+          {tab === 'appearance' && (
+            <div className="space-y-4">
+              {/* Display Mode */}
+              <div
+                className="p-3.5 rounded-2xl border bg-[var(--bg-canvas)] space-y-2.5"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    {t.settings.modeLabel}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {t.settings.themeLivePreview}
+                  </span>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label={t.settings.modeLabel}
+                  className="grid grid-cols-3 gap-2"
+                >
+                  {(
+                    [
+                      ['system', t.settings.themeSystem, Monitor],
+                      ['light', t.settings.themeLight, Sun],
+                      ['dark', t.settings.themeDark, Moon],
+                    ] as const
+                  ).map(([modeId, label, Icon]) => {
+                    const selected = draftTheme === modeId;
+                    return (
+                      <button
+                        key={modeId}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setDraft((d) => ({ ...d, theme: modeId }));
+                          applyAppearancePreview({ theme: modeId });
+                        }}
+                        className={`h-10 rounded-xl border inline-flex items-center justify-center gap-2 text-xs font-medium transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+                        }`}
+                        style={{
+                          borderColor: selected ? 'var(--accent)' : 'var(--border-subtle)',
+                        }}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Curated Color Palettes */}
+              <div
+                className="p-3.5 rounded-2xl border bg-[var(--bg-canvas)] space-y-2.5"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    {t.settings.themePresetLabel}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {t.settings.themeLivePreview}
+                  </span>
+                </div>
+                <ThemePicker
+                  value={draftPreset}
+                  isDark={isDark}
+                  locale={locale}
+                  ariaLabel={t.settings.themePresetLabel}
+                  allGroupLabel={t.settings.themeGroupAll}
+                  classicGroupLabel={t.settings.themeGroupClassic}
+                  devGroupLabel={t.settings.themeGroupDev}
+                  funGroupLabel={t.settings.themeGroupFun}
+                  surpriseLabel={t.settings.themeSurpriseMe}
+                  onChange={(nextPreset) => {
+                    setDraft((d) => ({ ...d, theme_preset: nextPreset }));
+                    applyAppearancePreview({ preset: nextPreset });
+                  }}
+                />
+              </div>
+
+              {/* Reading Comfort */}
+              <div
+                className="p-3.5 rounded-2xl border bg-[var(--bg-canvas)] space-y-3"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--text-secondary)]">
+                    {t.settings.readingSectionLabel}
+                  </span>
+                  <span className="text-[11px] font-mono text-[var(--accent)] font-semibold">
+                    {draftReadingFontSize} px
+                  </span>
+                </div>
+
+                <div
+                  role="radiogroup"
+                  aria-label={t.settings.readingFontLabel}
+                  className="grid grid-cols-3 gap-2"
+                >
+                  {READING_FONTS.map((font) => {
+                    const selected = draftReadingFont === font.id;
+                    const label =
+                      font.id === 'serif'
+                        ? t.settings.readingFontSerif
+                        : font.id === 'mono'
+                          ? t.settings.readingFontMono
+                          : t.settings.readingFontSans;
+                    return (
+                      <button
+                        key={font.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setDraft((d) => ({ ...d, reading_font: font.id }));
+                          applyAppearancePreview({ readingFont: font.id });
+                        }}
+                        className={`py-2 px-2.5 rounded-xl border flex flex-col items-center gap-0.5 transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+                        }`}
+                        style={{
+                          borderColor: selected ? 'var(--accent)' : 'var(--border-subtle)',
+                        }}
+                      >
+                        <span
+                          className="text-base font-semibold leading-tight"
+                          style={{ fontFamily: font.cssFamily }}
+                        >
+                          {font.sample}
+                        </span>
+                        <span className="text-[11px] font-medium">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <label
+                    htmlFor={`${baseId}-reading-fontsize`}
+                    className="text-[11px] text-[var(--text-muted)] shrink-0"
+                  >
+                    {t.settings.readingFontSizeLabel}
+                  </label>
+                  <input
+                    id={`${baseId}-reading-fontsize`}
+                    type="range"
+                    min={MIN_READING_FONT_SIZE}
+                    max={MAX_READING_FONT_SIZE}
+                    step={1}
+                    value={draftReadingFontSize}
+                    onChange={(e) => {
+                      const nextSize = clampReadingFontSize(Number(e.target.value));
+                      setDraft((d) => ({ ...d, reading_font_size: nextSize }));
+                      applyAppearancePreview({ readingFontSize: nextSize });
+                    }}
+                    className="flex-1 cursor-pointer"
+                  />
+                </div>
+
+                <div
+                  className="px-3.5 py-2.5 rounded-xl border text-[var(--text-primary)]"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    fontFamily: 'var(--font-reading)',
+                    fontSize: `${draftReadingFontSize}px`,
+                    lineHeight: 'var(--reading-line-height)',
+                  }}
+                >
+                  {t.settings.readingPreviewText}
+                </div>
+              </div>
+
+              {/* Independent App Icon Picker */}
+              <AppIconPicker
+                value={normalizeAppIconId(draft.app_icon)}
+                onChange={(next: AppIconId) => {
+                  setDraft((d) => ({ ...d, app_icon: next }));
+                  setPreviewIconId(next);
+                }}
+              />
+            </div>
+          )}
+
           {tab === 'modules' && (
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
@@ -721,14 +942,13 @@ export function SettingsModal({
                   className="px-3 py-2 rounded-lg font-mono border truncate"
                   style={{
                     fontSize: `${draft.terminal.font_size}px`,
-                    backgroundColor:
-                      draft.terminal.theme_mode === 'light' ? '#faf9fc' : '#110d18',
-                    color: draft.terminal.theme_mode === 'light' ? '#1f172e' : '#f4f0fa',
+                    backgroundColor: previewTerminalTheme.background,
+                    color: previewTerminalTheme.foreground,
                     borderColor: 'var(--border-subtle)',
                   }}
                 >
-                  <span style={{ color: '#a78bfa' }}>➜</span>{' '}
-                  <span style={{ color: '#4ade80' }}>nooki</span> git status && cargo test
+                  <span style={{ color: previewTerminalTheme.cursor }}>➜</span>{' '}
+                  <span style={{ color: previewTerminalTheme.green }}>nooki</span> git status && cargo test
                 </div>
               </div>
 

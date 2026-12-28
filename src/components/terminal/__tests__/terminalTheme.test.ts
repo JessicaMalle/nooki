@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  NOOKI_TERMINAL_DARK_THEME,
+  NOOKI_TERMINAL_LIGHT_THEME,
   countPasteLines,
+  getTerminalXtermTheme,
   isMultilinePaste,
   isSafeHttpUrl,
   resolveTerminalIsDark,
   stripTrailingNewlines,
 } from '@/components/terminal/terminalTheme';
+import { THEME_PRESETS } from '@/lib/themes';
 
 describe('terminalTheme and safety helpers', () => {
   it('detects multiline and trailing-newline pastes', () => {
@@ -43,5 +47,25 @@ describe('terminalTheme and safety helpers', () => {
     expect(resolveTerminalIsDark('light', 'auto', true)).toBe(false);
     expect(resolveTerminalIsDark('system', 'auto', true)).toBe(true);
     expect(resolveTerminalIsDark('system', 'auto', false)).toBe(false);
+  });
+
+  it('returns distinct harmonized dark and light xterm themes for all 24 presets', () => {
+    expect(getTerminalXtermTheme(true)).toBe(NOOKI_TERMINAL_DARK_THEME);
+    expect(getTerminalXtermTheme(false)).toBe(NOOKI_TERMINAL_LIGHT_THEME);
+
+    const darkBgs = new Set<string>();
+    const lightBgs = new Set<string>();
+    for (const preset of THEME_PRESETS) {
+      const dark = getTerminalXtermTheme(true, preset.id);
+      const light = getTerminalXtermTheme(false, preset.id);
+      expect(dark.background).toBe(preset.dark.canvas);
+      expect(light.background).toBe(preset.light.canvas);
+      expect(dark.cursor).toBe(preset.dark.accent);
+      expect(light.cursor).toBe(preset.light.accent);
+      darkBgs.add(dark.background!);
+      lightBgs.add(light.background!);
+    }
+    expect(darkBgs.size).toBe(THEME_PRESETS.length);
+    expect(lightBgs.size).toBe(THEME_PRESETS.length);
   });
 });

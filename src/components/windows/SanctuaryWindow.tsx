@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SanctuaryView } from '@/components/sanctuary/SanctuaryView';
+import { AppearanceProvider } from '@/context/AppearanceContext';
 import { DragDropProvider } from '@/context/DragDropContext';
 import { useNookiSync } from '@/hooks/useNookiSync';
-import { useTheme } from '@/hooks/useTheme';
 import { I18nProvider } from '@/i18n';
 import { api } from '@/lib/tauri';
 import type { NookiConfig } from '@/types';
@@ -29,8 +29,6 @@ export function SanctuaryWindow() {
       .catch((e) => showToast(String(e)));
   }, [showToast]);
 
-  useTheme(config?.theme ?? 'system');
-
   useNookiSync({
     onConfigUpdated: (cfg) => setConfig(cfg),
     onDumpUpdated: () => setRefreshSignal((n) => n + 1),
@@ -41,7 +39,13 @@ export function SanctuaryWindow() {
 
   return (
     <I18nProvider locale={config?.locale ?? 'fr'}>
-      <DragDropProvider>
+      <AppearanceProvider
+        theme={config?.theme ?? 'system'}
+        preset={config?.theme_preset}
+        readingFont={config?.reading_font}
+        readingFontSize={config?.reading_font_size}
+      >
+        <DragDropProvider>
         <div className="h-screen w-screen flex flex-col overflow-hidden">
           <SanctuaryView
             allSpaces={config?.spaces ?? []}
@@ -62,6 +66,7 @@ export function SanctuaryWindow() {
           )}
         </div>
       </DragDropProvider>
+      </AppearanceProvider>
     </I18nProvider>
   );
 }

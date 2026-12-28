@@ -1,7 +1,10 @@
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
+import { applyBootAppearanceCache } from '@/lib/themes';
 import App from './App';
 import './styles/theme.css';
+
+applyBootAppearanceCache();
 
 const SanctuaryWindow = lazy(() =>
   import('@/components/windows/SanctuaryWindow').then((m) => ({ default: m.SanctuaryWindow }))

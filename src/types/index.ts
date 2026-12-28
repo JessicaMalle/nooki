@@ -1,4 +1,30 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type ThemePresetId =
+  | 'nooki'
+  | 'sanctuary'
+  | 'twilight'
+  | 'ocean'
+  | 'paper'
+  | 'sakura'
+  | 'graphite'
+  | 'catppuccin'
+  | 'nord'
+  | 'dracula'
+  | 'tokyo'
+  | 'everforest'
+  | 'gruvbox'
+  | 'rosepine'
+  | 'soda'
+  | 'unicorn'
+  | 'matcha'
+  | 'sunset'
+  | 'bubblegum'
+  | 'cyber'
+  | 'aurora'
+  | 'yuzu'
+  | 'nebula'
+  | 'berry';
+export type ReadingFontFamily = 'sans' | 'serif' | 'mono';
 export type AppIconId = 'dynamic' | 'bright' | 'twilight' | 'leaf' | 'glass' | 'spookie';
 export type Locale = 'fr' | 'en';
 export type PageStatus = 'draft' | 'review' | 'done';
@@ -533,6 +559,9 @@ export interface NookiConfig {
   modules: ModulesConfig;
   theme: ThemeMode;
   app_icon?: AppIconId;
+  theme_preset?: ThemePresetId;
+  reading_font?: ReadingFontFamily;
+  reading_font_size?: number;
   locale: Locale;
   initials_mode: InitialsMode;
   close_to_tray: boolean;

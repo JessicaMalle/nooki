@@ -20,7 +20,7 @@ import {
 } from '@/components/terminal/terminalTheme';
 import type { SplitDirection } from '@/components/terminal/splitLayout';
 import { api } from '@/lib/tauri';
-import type { TerminalOutputEvent } from '@/types';
+import type { TerminalOutputEvent, ThemePresetId } from '@/types';
 
 export interface TerminalAttachResult {
   snapshot: string;
@@ -54,6 +54,7 @@ interface TerminalViewportProps {
   sessionId: string;
   transport?: TerminalTransport;
   isDark: boolean;
+  themePreset?: ThemePresetId;
   fontSize: number;
   confirmMultilinePaste: boolean;
   autoFocus?: boolean;
@@ -75,6 +76,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       sessionId,
       transport = DEFAULT_LOCAL_TRANSPORT,
       isDark,
+      themePreset = 'nooki',
       fontSize,
       confirmMultilinePaste,
       autoFocus = true,
@@ -208,7 +210,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
         lineHeight: 1.35,
         scrollback: 5000,
         macOptionIsMeta: true,
-        theme: getTerminalXtermTheme(isDark),
+        theme: getTerminalXtermTheme(isDark, themePreset),
       });
 
       const fitAddon = new FitAddon();
@@ -429,9 +431,9 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
     // Live theme sync without tearing down the terminal session
     useEffect(() => {
       if (termRef.current) {
-        termRef.current.options.theme = getTerminalXtermTheme(isDark);
+        termRef.current.options.theme = getTerminalXtermTheme(isDark, themePreset);
       }
-    }, [isDark]);
+    }, [isDark, themePreset]);
 
     // Live font size sync without tearing down the terminal session
     useEffect(() => {
@@ -459,7 +461,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       }
     };
 
-    const bgHex = getTerminalXtermTheme(isDark).background;
+    const bgHex = getTerminalXtermTheme(isDark, themePreset).background;
 
     return (
       <div

@@ -269,8 +269,7 @@ export function SanctuaryView({
     <div
       className="flex-1 h-full flex flex-col overflow-hidden"
       style={{
-        background:
-          'radial-gradient(circle at 80% 10%, rgba(167, 139, 250, 0.14), transparent 45%), var(--bg-zen)',
+        background: 'radial-gradient(circle at 80% 10%, var(--zen-glow), transparent 45%), var(--bg-zen)',
       }}
     >
       {/* Calm Zen Header — uniform h-[52px] 3-column grid */}
@@ -379,6 +378,7 @@ export function SanctuaryView({
                   }}
                   placeholder="Une idée tardive, un souci, une piste d'architecture pour un projet…"
                   className="w-full bg-transparent text-sm leading-relaxed outline-none resize-none placeholder:text-[var(--text-muted)]"
+                  style={{ fontFamily: 'var(--font-reading)' }}
                 />
                 <div className="flex items-center justify-between gap-3 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                   <input
@@ -435,7 +435,12 @@ export function SanctuaryView({
                           className="dnd-handle w-4 h-4 mt-0.5 text-[var(--text-muted)] opacity-45 group-hover:opacity-100 shrink-0"
                           aria-hidden="true"
                         />
-                        <p className="whitespace-pre-wrap leading-relaxed min-w-0">{e.content}</p>
+                        <p
+                          className="whitespace-pre-wrap leading-relaxed min-w-0"
+                          style={{ fontFamily: 'var(--font-reading)' }}
+                        >
+                          {e.content}
+                        </p>
                       </div>
                       <button
                         type="button"

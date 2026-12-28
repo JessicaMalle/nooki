@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GrimoireWorkspace } from '@/components/notes/GrimoireWorkspace';
 import { ProjectWorkspace } from '@/components/project/ProjectWorkspace';
+import { AppearanceProvider } from '@/context/AppearanceContext';
 import { DragDropProvider } from '@/context/DragDropContext';
 import { ModulesProvider } from '@/context/ModulesContext';
 import { useNookiSync } from '@/hooks/useNookiSync';
-import { useTheme } from '@/hooks/useTheme';
 import { I18nProvider } from '@/i18n';
 import { api } from '@/lib/tauri';
 import type { NookiConfig, ProjectOpState, ProjectTabMode, RepoSummary } from '@/types';
@@ -48,8 +48,6 @@ export function DetachedSpaceWindow({
     void load();
   }, [load]);
 
-  useTheme(config?.theme ?? 'system');
-
   useNookiSync({
     onConfigUpdated: (cfg) => setConfig(cfg),
     onGitStatusChanged: (sid) => {
@@ -82,7 +80,13 @@ export function DetachedSpaceWindow({
 
   return (
     <I18nProvider locale={config.locale}>
-      <ModulesProvider modules={config.modules}>
+      <AppearanceProvider
+        theme={config.theme}
+        preset={config.theme_preset}
+        readingFont={config.reading_font}
+        readingFontSize={config.reading_font_size}
+      >
+        <ModulesProvider modules={config.modules}>
         <DragDropProvider>
           <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
           {space.kind === 'grimoire' ? (
@@ -133,6 +137,7 @@ export function DetachedSpaceWindow({
           </div>
         </DragDropProvider>
       </ModulesProvider>
+      </AppearanceProvider>
     </I18nProvider>
   );
 }

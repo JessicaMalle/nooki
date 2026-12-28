@@ -25,7 +25,7 @@ export function SshEntryIcon({ entry, className = 'w-4 h-4 shrink-0' }: SshEntry
     case 'symlink':
       return <Link2 className={`${className} text-[var(--status-info)]`} aria-hidden="true" />;
     case 'markdown':
-      return <FileText className={`${className} text-[#8b5cf6]`} aria-hidden="true" />;
+      return <FileText className={`${className} text-[var(--accent)]`} aria-hidden="true" />;
     case 'image':
       return <FileImage className={`${className} text-[#ec4899]`} aria-hidden="true" />;
     case 'code':

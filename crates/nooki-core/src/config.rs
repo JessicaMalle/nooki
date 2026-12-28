@@ -8,6 +8,32 @@ use crate::models::{NookiConfig, SpaceEntry, SpaceKind, SshConfig, CURRENT_CONFI
 
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
 
+fn sanitize_appearance_config(cfg: &mut NookiConfig) {
+    cfg.theme = match cfg.theme.trim() {
+        "light" => "light",
+        "dark" => "dark",
+        _ => "system",
+    }
+    .to_string();
+
+    cfg.theme_preset = match cfg.theme_preset.trim() {
+        "nooki" | "sanctuary" | "twilight" | "ocean" | "paper" | "sakura" | "graphite" | "soda"
+        | "unicorn" | "matcha" | "sunset" | "bubblegum" | "cyber" | "catppuccin" | "nord"
+        | "dracula" | "tokyo" | "everforest" | "gruvbox" | "rosepine" | "aurora" | "yuzu"
+        | "nebula" | "berry" => cfg.theme_preset.trim(),
+        _ => "nooki",
+    }
+    .to_string();
+
+    cfg.reading_font = match cfg.reading_font.trim() {
+        "sans" | "serif" | "mono" => cfg.reading_font.trim(),
+        _ => "sans",
+    }
+    .to_string();
+
+    cfg.reading_font_size = cfg.reading_font_size.clamp(13, 20);
+}
+
 fn sanitize_ssh_config(ssh: &mut SshConfig) {
     for h in &mut ssh.hosts {
         h.name = h.name.trim().to_string();
@@ -105,6 +131,7 @@ pub fn load_nooki_config() -> Result<NookiConfig, String> {
         }
     }
     cfg.terminal.font_size = cfg.terminal.font_size.clamp(10, 24);
+    sanitize_appearance_config(&mut cfg);
     sanitize_ssh_config(&mut cfg.ssh);
     Ok(cfg)
 }
@@ -119,6 +146,7 @@ pub fn save_nooki_config(cfg: &NookiConfig) -> Result<(), String> {
     }
     sanitized.terminal.font_size = sanitized.terminal.font_size.clamp(10, 24);
     sanitized.terminal.shell = sanitized.terminal.shell.trim().to_string();
+    sanitize_appearance_config(&mut sanitized);
     sanitize_ssh_config(&mut sanitized.ssh);
     let path = config_file_path()?;
     let json = serde_json::to_string_pretty(&sanitized)
@@ -172,6 +200,69 @@ mod tests {
         let loaded = load_nooki_config().unwrap();
         assert_eq!(loaded.config_version, CURRENT_CONFIG_VERSION);
         assert!(tmp.path().join("config.v0.bak.json").is_file());
+
+        unsafe {
+            match prev {
+                Some(v) => std::env::set_var("NOOKI_CONFIG_DIR", v),
+                None => std::env::remove_var("NOOKI_CONFIG_DIR"),
+            }
+        }
+    }
+
+    #[test]
+    fn appearance_fields_default_and_sanitize_on_load_and_save() {
+        let _guard = config_guard().unwrap();
+        let tmp = TempDir::new().unwrap();
+        let cfg_file = tmp.path().join("config.json");
+        fs::write(&cfg_file, r#"{"spaces":[],"theme":"dark","locale":"fr"}"#).unwrap();
+
+        let prev = std::env::var_os("NOOKI_CONFIG_DIR");
+        // SAFETY: guarded by global CONFIG_LOCK mutex during this test.
+        unsafe {
+            std::env::set_var("NOOKI_CONFIG_DIR", tmp.path());
+        }
+
+        let loaded = load_nooki_config().unwrap();
+        assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.theme_preset, "nooki");
+        assert_eq!(loaded.reading_font, "sans");
+        assert_eq!(loaded.reading_font_size, 15);
+
+        let mut invalid = loaded.clone();
+        invalid.theme = "neon".to_string();
+        invalid.theme_preset = "unknown-palette".to_string();
+        invalid.reading_font = "comic-sans".to_string();
+        invalid.reading_font_size = 99;
+        save_nooki_config(&invalid).unwrap();
+
+        let reloaded = load_nooki_config().unwrap();
+        assert_eq!(reloaded.theme, "system");
+        assert_eq!(reloaded.theme_preset, "nooki");
+        assert_eq!(reloaded.reading_font, "sans");
+        assert_eq!(reloaded.reading_font_size, 20);
+
+        let mut too_small = reloaded;
+        too_small.theme_preset = "sanctuary".to_string();
+        too_small.reading_font = "serif".to_string();
+        too_small.reading_font_size = 4;
+        save_nooki_config(&too_small).unwrap();
+
+        let reloaded_small = load_nooki_config().unwrap();
+        assert_eq!(reloaded_small.theme_preset, "sanctuary");
+        assert_eq!(reloaded_small.reading_font, "serif");
+        assert_eq!(reloaded_small.reading_font_size, 13);
+
+        let mut fun = reloaded_small;
+        fun.theme_preset = "unicorn".to_string();
+        save_nooki_config(&fun).unwrap();
+        let reloaded_fun = load_nooki_config().unwrap();
+        assert_eq!(reloaded_fun.theme_preset, "unicorn");
+
+        let mut dev = reloaded_fun;
+        dev.theme_preset = "catppuccin".to_string();
+        save_nooki_config(&dev).unwrap();
+        let reloaded_dev = load_nooki_config().unwrap();
+        assert_eq!(reloaded_dev.theme_preset, "catppuccin");
 
         unsafe {
             match prev {

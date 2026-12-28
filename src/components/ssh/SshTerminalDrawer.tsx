@@ -6,6 +6,7 @@ import {
   type TerminalTransport,
 } from '@/components/terminal/TerminalViewport';
 import { resolveTerminalIsDark } from '@/components/terminal/terminalTheme';
+import { useAppearance } from '@/context/AppearanceContext';
 import { api } from '@/lib/tauri';
 import { nextLineDirtyState } from '@/components/ssh/sshTerminalLine';
 import type {
@@ -58,14 +59,9 @@ export function SshTerminalDrawer({
     []
   );
 
-  const systemDark = useMemo(
-    () =>
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-color-scheme: dark)').matches,
-    []
-  );
+  const { effectiveTheme, effectivePreset, systemDark } = useAppearance();
   const isDark = resolveTerminalIsDark(
-    config.theme,
+    effectiveTheme,
     config.terminal?.theme_mode ?? 'auto',
     systemDark
   );
@@ -259,6 +255,7 @@ export function SshTerminalDrawer({
           sessionId={activeId}
           transport={transport}
           isDark={isDark}
+          themePreset={effectivePreset}
           fontSize={config.terminal?.font_size ?? 13}
           confirmMultilinePaste={config.terminal?.confirm_multiline_paste ?? true}
           autoFocus={false}
