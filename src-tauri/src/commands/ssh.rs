@@ -1,0 +1,465 @@
+use std::sync::Arc;
+
+use nooki_core::config::{config_guard, load_nooki_config, save_nooki_config};
+use nooki_core::models::{SshConfig, SshHostProfile};
+use nooki_ssh::{
+    discover_local_ssh_keys, parse_ssh_config_default, validate_host_profile, DiscoveredSshHost,
+    LocalSshKeyInfo, RemoteDirEntry, RemoteFilePreview, RemoteFileStat, SshConnectionInfo,
+    SshManager, SshPtyAttachPayload, SshPtySessionInfo, TransferItem,
+};
+use tauri::{AppHandle, State};
+use uuid::Uuid;
+
+use crate::windows::broadcast_sync;
+
+fn ensure_ssh_enabled() -> Result<nooki_core::models::NookiConfig, String> {
+    let cfg = load_nooki_config()?;
+    if !cfg.modules.ssh {
+        return Err(
+            "Le module Serveurs & SSH est désactivé. Active-le dans Paramètres → Modules."
+                .to_string(),
+        );
+    }
+    Ok(cfg)
+}
+
+fn find_host_profile(
+    cfg: &nooki_core::models::NookiConfig,
+    host_id: &str,
+) -> Result<SshHostProfile, String> {
+    cfg.ssh
+        .hosts
+        .iter()
+        .find(|h| h.id == host_id)
+        .cloned()
+        .ok_or_else(|| format!("Serveur SSH introuvable : {host_id}"))
+}
+
+// ── Host Profiles & Discovery ────────────────────────────────────────
+
+#[tauri::command]
+pub fn ssh_list_hosts() -> Result<Vec<SshHostProfile>, String> {
+    let cfg = ensure_ssh_enabled()?;
+    Ok(cfg.ssh.hosts)
+}
+
+#[tauri::command]
+pub fn ssh_discover_ssh_config() -> Result<Vec<DiscoveredSshHost>, String> {
+    ensure_ssh_enabled()?;
+    Ok(parse_ssh_config_default())
+}
+
+#[tauri::command]
+pub fn ssh_list_local_keys() -> Result<Vec<LocalSshKeyInfo>, String> {
+    ensure_ssh_enabled()?;
+    Ok(discover_local_ssh_keys())
+}
+
+#[tauri::command]
+pub fn ssh_save_host(
+    app: AppHandle,
+    mut profile: SshHostProfile,
+) -> Result<SshHostProfile, String> {
+    validate_host_profile(&profile)?;
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if !cfg.modules.ssh {
+        return Err("Le module Serveurs & SSH est désactivé.".to_string());
+    }
+    if profile.id.trim().is_empty() {
+        profile.id = Uuid::new_v4().to_string();
+    }
+    if profile.name.trim().is_empty() {
+        profile.name = profile.host.trim().to_string();
+    }
+    if let Some(existing) = cfg.ssh.hosts.iter_mut().find(|h| h.id == profile.id) {
+        *existing = profile.clone();
+    } else {
+        cfg.ssh.hosts.push(profile.clone());
+    }
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(profile)
+}
+
+#[tauri::command]
+pub async fn ssh_delete_host(
+    app: AppHandle,
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+) -> Result<(), String> {
+    manager.disconnect(&host_id).await;
+    let _ = manager.delete_host_secret(&host_id, "password");
+    let _ = manager.delete_host_secret(&host_id, "passphrase");
+
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.ssh.hosts.retain(|h| h.id != host_id);
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ssh_update_prefs(app: AppHandle, prefs: SshConfig) -> Result<SshConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    cfg.ssh.default_view = prefs.default_view;
+    cfg.ssh.show_hidden_files = prefs.show_hidden_files;
+    cfg.ssh.sync_terminal_cwd = prefs.sync_terminal_cwd;
+    cfg.ssh.confirm_delete = prefs.confirm_delete;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg.ssh)
+}
+
+#[tauri::command]
+pub fn ssh_toggle_pinned_path(
+    app: AppHandle,
+    host_id: String,
+    remote_path: String,
+) -> Result<Vec<String>, String> {
+    let clean = nooki_ssh::validate_remote_path(&remote_path)?;
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let host = cfg
+        .ssh
+        .hosts
+        .iter_mut()
+        .find(|h| h.id == host_id)
+        .ok_or_else(|| "Serveur SSH introuvable.".to_string())?;
+    if let Some(pos) = host.pinned_paths.iter().position(|p| p == &clean) {
+        host.pinned_paths.remove(pos);
+    } else {
+        host.pinned_paths.push(clean);
+    }
+    let updated = host.pinned_paths.clone();
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(updated)
+}
+
+// ── Secrets (OS Keyring only — never written to config.json) ─────────
+
+#[tauri::command]
+pub fn ssh_set_host_secret(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    kind: String,
+    value: String,
+) -> Result<(), String> {
+    ensure_ssh_enabled()?;
+    manager.set_host_secret(&host_id, &kind, &value)
+}
+
+#[tauri::command]
+pub fn ssh_delete_host_secret(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    kind: String,
+) -> Result<(), String> {
+    manager.delete_host_secret(&host_id, &kind)
+}
+
+#[tauri::command]
+pub fn ssh_has_host_secret(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    kind: String,
+) -> bool {
+    manager.has_host_secret(&host_id, &kind)
+}
+
+// ── Connection Lifecycle & Challenges ────────────────────────────────
+
+#[tauri::command]
+pub async fn ssh_connect(
+    app: AppHandle,
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+) -> Result<SshConnectionInfo, String> {
+    let cfg = ensure_ssh_enabled()?;
+    let profile = find_host_profile(&cfg, &host_id)?;
+    let info = manager.connect(&profile).await?;
+
+    if let Ok(_guard) = config_guard() {
+        if let Ok(mut fresh) = load_nooki_config() {
+            if let Some(h) = fresh.ssh.hosts.iter_mut().find(|h| h.id == host_id) {
+                h.last_connected_at = Some(chrono::Utc::now().timestamp());
+                let _ = save_nooki_config(&fresh);
+                broadcast_sync(&app, "nooki:config-updated", &fresh);
+            }
+        }
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn ssh_disconnect(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+) -> Result<(), String> {
+    manager.disconnect(&host_id).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ssh_list_connections(manager: State<'_, Arc<SshManager>>) -> Vec<SshConnectionInfo> {
+    manager.list_connections()
+}
+
+#[tauri::command]
+pub fn ssh_resolve_host_key_challenge(
+    manager: State<'_, Arc<SshManager>>,
+    challenge_id: String,
+    approved: bool,
+) -> bool {
+    manager.resolve_host_key_challenge(&challenge_id, approved)
+}
+
+#[tauri::command]
+pub fn ssh_submit_auth_prompt(
+    manager: State<'_, Arc<SshManager>>,
+    prompt_id: String,
+    secret: Option<String>,
+) -> bool {
+    manager.submit_auth_prompt(&prompt_id, secret)
+}
+
+// ── SFTP Operations ──────────────────────────────────────────────────
+
+#[derive(serde::Serialize)]
+pub struct SshListDirResponse {
+    pub path: String,
+    pub entries: Vec<RemoteDirEntry>,
+}
+
+#[tauri::command]
+pub async fn ssh_list_dir(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    path: String,
+    show_hidden: bool,
+) -> Result<SshListDirResponse, String> {
+    ensure_ssh_enabled()?;
+    let (canonical, entries) = manager.list_dir(&host_id, &path, show_hidden).await?;
+    Ok(SshListDirResponse {
+        path: canonical,
+        entries,
+    })
+}
+
+#[tauri::command]
+pub async fn ssh_stat(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    path: String,
+) -> Result<RemoteFileStat, String> {
+    ensure_ssh_enabled()?;
+    manager.stat(&host_id, &path).await
+}
+
+#[tauri::command]
+pub async fn ssh_read_preview(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    path: String,
+    max_bytes: Option<usize>,
+) -> Result<RemoteFilePreview, String> {
+    ensure_ssh_enabled()?;
+    manager.read_preview(&host_id, &path, max_bytes).await
+}
+
+#[tauri::command]
+pub async fn ssh_write_file(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    path: String,
+    content: String,
+) -> Result<(), String> {
+    ensure_ssh_enabled()?;
+    manager.write_file(&host_id, &path, &content).await
+}
+
+#[tauri::command]
+pub async fn ssh_mkdir(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    path: String,
+) -> Result<(), String> {
+    ensure_ssh_enabled()?;
+    manager.mkdir(&host_id, &path).await
+}
+
+#[tauri::command]
+pub async fn ssh_create_file(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    path: String,
+) -> Result<(), String> {
+    ensure_ssh_enabled()?;
+    manager.create_file(&host_id, &path).await
+}
+
+#[tauri::command]
+pub async fn ssh_rename(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    old_path: String,
+    new_path: String,
+) -> Result<(), String> {
+    ensure_ssh_enabled()?;
+    manager.rename(&host_id, &old_path, &new_path).await
+}
+
+#[tauri::command]
+pub async fn ssh_delete(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    path: String,
+    recursive: bool,
+) -> Result<(), String> {
+    ensure_ssh_enabled()?;
+    manager.delete(&host_id, &path, recursive).await
+}
+
+#[tauri::command]
+pub async fn ssh_chmod(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    path: String,
+    mode: u32,
+) -> Result<(), String> {
+    ensure_ssh_enabled()?;
+    manager.chmod(&host_id, &path, mode).await
+}
+
+// ── Transfer Queue ───────────────────────────────────────────────────
+
+#[tauri::command]
+pub async fn ssh_upload_files(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    local_paths: Vec<String>,
+    remote_dir: String,
+) -> Result<Vec<TransferItem>, String> {
+    ensure_ssh_enabled()?;
+    let mut queued = Vec::with_capacity(local_paths.len());
+    for lp in local_paths {
+        queued.push(manager.enqueue_upload(&host_id, lp, &remote_dir).await?);
+    }
+    Ok(queued)
+}
+
+#[tauri::command]
+pub async fn ssh_download_files(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    remote_paths: Vec<String>,
+    local_dir: String,
+) -> Result<Vec<TransferItem>, String> {
+    ensure_ssh_enabled()?;
+    let mut queued = Vec::with_capacity(remote_paths.len());
+    for rp in remote_paths {
+        queued.push(manager.enqueue_download(&host_id, rp, &local_dir).await?);
+    }
+    Ok(queued)
+}
+
+#[tauri::command]
+pub fn ssh_list_transfers(manager: State<'_, Arc<SshManager>>) -> Vec<TransferItem> {
+    manager.list_transfers()
+}
+
+#[tauri::command]
+pub fn ssh_cancel_transfer(manager: State<'_, Arc<SshManager>>, transfer_id: String) -> bool {
+    manager.cancel_transfer(&transfer_id)
+}
+
+#[tauri::command]
+pub fn ssh_clear_finished_transfers(manager: State<'_, Arc<SshManager>>) -> usize {
+    manager.clear_finished_transfers()
+}
+
+// ── Remote SSH PTY Terminal ──────────────────────────────────────────
+
+#[tauri::command]
+pub fn ssh_terminal_list_sessions(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: Option<String>,
+) -> Vec<SshPtySessionInfo> {
+    manager.list_pty_sessions(host_id.as_deref())
+}
+
+#[tauri::command]
+pub async fn ssh_terminal_create_session(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    initial_cwd: Option<String>,
+    title: Option<String>,
+    cols: Option<u16>,
+    rows: Option<u16>,
+) -> Result<SshPtySessionInfo, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .create_pty_session(
+            &host_id,
+            initial_cwd.as_deref(),
+            title.as_deref(),
+            cols.unwrap_or(100),
+            rows.unwrap_or(20),
+        )
+        .await
+}
+
+#[tauri::command]
+pub fn ssh_terminal_attach_session(
+    manager: State<'_, Arc<SshManager>>,
+    session_id: String,
+) -> Result<SshPtyAttachPayload, String> {
+    manager.attach_pty_session(&session_id)
+}
+
+#[tauri::command]
+pub fn ssh_terminal_write(
+    manager: State<'_, Arc<SshManager>>,
+    session_id: String,
+    data: String,
+) -> Result<(), String> {
+    manager.write_pty(&session_id, &data)
+}
+
+#[tauri::command]
+pub fn ssh_terminal_resize(
+    manager: State<'_, Arc<SshManager>>,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    manager.resize_pty(&session_id, cols, rows)
+}
+
+#[tauri::command]
+pub fn ssh_terminal_cd(
+    manager: State<'_, Arc<SshManager>>,
+    session_id: String,
+    remote_dir: String,
+) -> Result<(), String> {
+    manager.cd_pty(&session_id, &remote_dir)
+}
+
+#[tauri::command]
+pub fn ssh_terminal_clear_scrollback(
+    manager: State<'_, Arc<SshManager>>,
+    session_id: String,
+) -> Result<(), String> {
+    manager.clear_pty_scrollback(&session_id)
+}
+
+#[tauri::command]
+pub fn ssh_terminal_close_session(
+    manager: State<'_, Arc<SshManager>>,
+    session_id: String,
+) -> Result<(), String> {
+    manager.close_pty_session(&session_id)
+}

@@ -78,6 +78,7 @@ const MODULE_ITEMS: Array<{ key: keyof Omit<ModulesConfig, 'onboarding_completed
   { key: 'sanctuary', label: 'Sas de décharge mentale (Zen)', desc: 'Espace apaisant + fenêtre Zen détachable et triage IA' },
   { key: 'tasks', label: 'Tâches Cross-Espaces', desc: 'Vue unifiée de toutes les cases - [ ] (Grimoires + Projets)' },
   { key: 'forge', label: 'Forge (GitNook & GitHub)', desc: 'Parcourir les dépôts distants, tokens PAT, clés SSH et 2FA' },
+  { key: 'ssh', label: 'Serveurs & SSH (SFTP Finder)', desc: 'Explorateur distant façon Finder, éditeur CodeMirror, transferts et terminal SSH' },
 ];
 
 export function SettingsModal({
@@ -165,6 +166,7 @@ export function SettingsModal({
           tasks: true,
           forge: true,
           terminal: true,
+          ssh: true,
           active_profile: 'full',
         },
       }));
@@ -181,6 +183,7 @@ export function SettingsModal({
           tasks: true,
           forge: true,
           terminal: true,
+          ssh: true,
           active_profile: 'dev_duo',
         },
       }));
@@ -197,6 +200,7 @@ export function SettingsModal({
           tasks: true,
           forge: false,
           terminal: false,
+          ssh: false,
           active_profile: 'sanctuary',
         },
       }));

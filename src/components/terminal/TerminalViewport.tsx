@@ -22,6 +22,27 @@ import type { SplitDirection } from '@/components/terminal/splitLayout';
 import { api } from '@/lib/tauri';
 import type { TerminalOutputEvent } from '@/types';
 
+export interface TerminalAttachResult {
+  snapshot: string;
+  seq: number;
+}
+
+export interface TerminalTransport {
+  outputEventName: string;
+  attach: (sessionId: string) => Promise<TerminalAttachResult>;
+  write: (sessionId: string, data: string) => Promise<void>;
+  resize: (sessionId: string, cols: number, rows: number) => Promise<void>;
+  clearScrollback: (sessionId: string) => Promise<void>;
+}
+
+const DEFAULT_LOCAL_TRANSPORT: TerminalTransport = {
+  outputEventName: 'nooki:terminal-output',
+  attach: (sessionId) => api.terminalAttachSession(sessionId),
+  write: (sessionId, data) => api.terminalWrite(sessionId, data),
+  resize: (sessionId, cols, rows) => api.terminalResize(sessionId, cols, rows),
+  clearScrollback: (sessionId) => api.terminalClearScrollback(sessionId),
+};
+
 export interface TerminalViewportHandle {
   focus: () => void;
   clear: () => void;
@@ -31,6 +52,7 @@ export interface TerminalViewportHandle {
 
 interface TerminalViewportProps {
   sessionId: string;
+  transport?: TerminalTransport;
   isDark: boolean;
   fontSize: number;
   confirmMultilinePaste: boolean;
@@ -51,6 +73,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
   function TerminalViewport(
     {
       sessionId,
+      transport = DEFAULT_LOCAL_TRANSPORT,
       isDark,
       fontSize,
       confirmMultilinePaste,
@@ -98,12 +121,15 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       onToast,
     };
 
+    const transportRef = useRef(transport);
+    transportRef.current = transport;
+
     const handleClear = useCallback(() => {
       const term = termRef.current;
       if (term) {
         term.clear();
       }
-      void api.terminalClearScrollback(sessionId).catch(() => {});
+      void transportRef.current.clearScrollback(sessionId).catch(() => {});
     }, [sessionId]);
 
     const openSearchBar = useCallback(() => {
@@ -191,7 +217,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
         try {
           fitAddon.fit();
           if (term.cols >= 20 && term.rows >= 5) {
-            void api.terminalResize(sessionId, term.cols, term.rows).catch(() => {});
+            void transportRef.current.resize(sessionId, term.cols, term.rows).catch(() => {});
           }
         } catch {
           // Container may be temporarily zero-sized during layout transitions
@@ -231,7 +257,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
           ev.preventDefault();
           ev.stopPropagation();
           term.clear();
-          void api.terminalClearScrollback(sessionId).catch(() => {});
+          void transportRef.current.clearScrollback(sessionId).catch(() => {});
           return false;
         }
 
@@ -295,7 +321,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
 
       const dataDisposable = term.onData((data) => {
         if (!disposed) {
-          void api.terminalWrite(sessionId, data).catch(() => {});
+          void transportRef.current.write(sessionId, data).catch(() => {});
         }
       });
 
@@ -314,25 +340,28 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       let unlistenOutput: (() => void) | null = null;
       const connect = async () => {
         try {
-          unlistenOutput = await listen<TerminalOutputEvent>('nooki:terminal-output', (event) => {
-            const payload = event.payload;
-            if (disposed || payload.session_id !== sessionId) return;
-            if (!attached) {
-              bufferedEvents.push(payload);
-              return;
+          unlistenOutput = await listen<Pick<TerminalOutputEvent, 'session_id' | 'seq' | 'data'>>(
+            transportRef.current.outputEventName,
+            (event) => {
+              const payload = event.payload;
+              if (disposed || payload.session_id !== sessionId) return;
+              if (!attached) {
+                bufferedEvents.push(payload as TerminalOutputEvent);
+                return;
+              }
+              if (payload.seq > lastSeq) {
+                lastSeq = payload.seq;
+                term.write(payload.data);
+              }
             }
-            if (payload.seq > lastSeq) {
-              lastSeq = payload.seq;
-              term.write(payload.data);
-            }
-          });
+          );
 
           if (disposed) {
             unlistenOutput?.();
             return;
           }
 
-          const attachPayload = await api.terminalAttachSession(sessionId);
+          const attachPayload = await transportRef.current.attach(sessionId);
           if (disposed) return;
 
           if (attachPayload.snapshot) {
@@ -398,7 +427,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       try {
         fit.fit();
         if (term.cols >= 20 && term.rows >= 5) {
-          void api.terminalResize(sessionId, term.cols, term.rows).catch(() => {});
+          void transportRef.current.resize(sessionId, term.cols, term.rows).catch(() => {});
         }
       } catch {
         // ignore transient layout errors

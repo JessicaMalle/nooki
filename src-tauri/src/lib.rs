@@ -9,6 +9,7 @@ use std::sync::Arc;
 use docnook_core::harness::HarnessManager;
 use nooki_core::config::{config_guard, load_nooki_config, save_nooki_config};
 use nooki_notes::ensure_default_sanctuary;
+use nooki_ssh::{SshCallbacks, SshManager};
 use nooki_terminal::{TerminalCallbacks, TerminalManager};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
@@ -22,10 +23,17 @@ struct TerminalSessionsChangedPayload {
     space_id: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct SshPtySessionsChangedPayload {
+    host_id: String,
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let terminal_manager = Arc::new(TerminalManager::default());
     let terminal_for_setup = Arc::clone(&terminal_manager);
+    let ssh_manager = Arc::new(SshManager::default());
+    let ssh_for_setup = Arc::clone(&ssh_manager);
 
     let app = tauri::Builder::default()
         .setup(move |app| {
@@ -40,6 +48,38 @@ pub fn run() {
                         "nooki:terminal-sessions-changed",
                         TerminalSessionsChangedPayload {
                             space_id: space_id.to_string(),
+                        },
+                    );
+                })),
+            });
+
+            let ssh_conn_handle = app.handle().clone();
+            let ssh_hk_handle = app.handle().clone();
+            let ssh_auth_handle = app.handle().clone();
+            let ssh_tx_handle = app.handle().clone();
+            let ssh_pty_out_handle = app.handle().clone();
+            let ssh_pty_chg_handle = app.handle().clone();
+            ssh_for_setup.set_callbacks(SshCallbacks {
+                on_connection_changed: Some(Arc::new(move |info| {
+                    let _ = ssh_conn_handle.emit("nooki:ssh-connection-changed", info);
+                })),
+                on_host_key_challenge: Some(Arc::new(move |challenge| {
+                    let _ = ssh_hk_handle.emit("nooki:ssh-host-key-challenge", challenge);
+                })),
+                on_auth_prompt: Some(Arc::new(move |prompt| {
+                    let _ = ssh_auth_handle.emit("nooki:ssh-auth-prompt", prompt);
+                })),
+                on_transfer_update: Some(Arc::new(move |item| {
+                    let _ = ssh_tx_handle.emit("nooki:ssh-transfer-update", item);
+                })),
+                on_pty_output: Some(Arc::new(move |ev| {
+                    let _ = ssh_pty_out_handle.emit("nooki:ssh-terminal-output", ev);
+                })),
+                on_pty_sessions_changed: Some(Arc::new(move |host_id| {
+                    let _ = ssh_pty_chg_handle.emit(
+                        "nooki:ssh-terminal-sessions-changed",
+                        SshPtySessionsChangedPayload {
+                            host_id: host_id.to_string(),
                         },
                     );
                 })),
@@ -85,6 +125,7 @@ pub fn run() {
         .manage(MultiSpaceWatcher::default())
         .manage(Arc::new(HarnessManager::default()))
         .manage(terminal_manager)
+        .manage(ssh_manager)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
@@ -275,12 +316,53 @@ pub fn run() {
             commands::terminal::terminal_close_session,
             commands::terminal::terminal_close_space_sessions,
             commands::terminal::terminal_open_external_url,
+            // SSH & Remote Finder (SFTP + Keychain + Remote PTY)
+            commands::ssh::ssh_list_hosts,
+            commands::ssh::ssh_discover_ssh_config,
+            commands::ssh::ssh_list_local_keys,
+            commands::ssh::ssh_save_host,
+            commands::ssh::ssh_delete_host,
+            commands::ssh::ssh_update_prefs,
+            commands::ssh::ssh_toggle_pinned_path,
+            commands::ssh::ssh_set_host_secret,
+            commands::ssh::ssh_delete_host_secret,
+            commands::ssh::ssh_has_host_secret,
+            commands::ssh::ssh_connect,
+            commands::ssh::ssh_disconnect,
+            commands::ssh::ssh_list_connections,
+            commands::ssh::ssh_resolve_host_key_challenge,
+            commands::ssh::ssh_submit_auth_prompt,
+            commands::ssh::ssh_list_dir,
+            commands::ssh::ssh_stat,
+            commands::ssh::ssh_read_preview,
+            commands::ssh::ssh_write_file,
+            commands::ssh::ssh_mkdir,
+            commands::ssh::ssh_create_file,
+            commands::ssh::ssh_rename,
+            commands::ssh::ssh_delete,
+            commands::ssh::ssh_chmod,
+            commands::ssh::ssh_upload_files,
+            commands::ssh::ssh_download_files,
+            commands::ssh::ssh_list_transfers,
+            commands::ssh::ssh_cancel_transfer,
+            commands::ssh::ssh_clear_finished_transfers,
+            commands::ssh::ssh_terminal_list_sessions,
+            commands::ssh::ssh_terminal_create_session,
+            commands::ssh::ssh_terminal_attach_session,
+            commands::ssh::ssh_terminal_write,
+            commands::ssh::ssh_terminal_resize,
+            commands::ssh::ssh_terminal_cd,
+            commands::ssh::ssh_terminal_clear_scrollback,
+            commands::ssh::ssh_terminal_close_session,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nooki application");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
+            if let Some(s) = app_handle.try_state::<Arc<SshManager>>() {
+                s.disconnect_all_blocking_safe();
+            }
             if let Some(t) = app_handle.try_state::<Arc<TerminalManager>>() {
                 t.close_all();
             }

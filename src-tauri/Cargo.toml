@@ -19,6 +19,7 @@ nooki-forge = { path = "../crates/nooki-forge" }
 nooki-git = { path = "../crates/nooki-git" }
 nooki-notes = { path = "../crates/nooki-notes" }
 nooki-terminal = { path = "../crates/nooki-terminal" }
+nooki-ssh = { path = "../crates/nooki-ssh" }
 tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"

@@ -14,13 +14,13 @@ const PROFILES = [
   {
     id: 'full',
     title: 'Suite Complète Nooki',
-    desc: 'Git + Docs + Terminal intégré + Harness IA + Grimoires + Sas Zen + Tâches + Forge.',
+    desc: 'Git + Docs + Terminal intégré + Serveurs SSH/SFTP + Harness IA + Grimoires + Sas Zen + Tâches + Forge.',
     Icon: Sparkles,
   },
   {
     id: 'dev_duo',
-    title: 'Dev Studio (Git + Docs + Terminal)',
-    desc: 'Client Git visuel, AI Commits, documentation, terminal intégré par projet et Forge.',
+    title: 'Dev Studio (Git + Docs + Terminal + SSH)',
+    desc: 'Client Git visuel, AI Commits, documentation, terminal intégré, explorateur SSH/SFTP et Forge.',
     Icon: Code2,
   },
   {

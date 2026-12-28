@@ -74,6 +74,17 @@ import type {
   VaultConflictResolution,
   VaultGitStatusInfo,
   VaultSyncResult,
+  DiscoveredSshHost,
+  LocalSshKeyInfo,
+  RemoteFilePreview,
+  RemoteFileStat,
+  SshConfig,
+  SshConnectionInfo,
+  SshHostProfile,
+  SshListDirResponse,
+  SshPtyAttachPayload,
+  SshPtySessionInfo,
+  TransferItem,
 } from '@/types';
 
 export const api = {
@@ -831,7 +842,104 @@ export const api = {
     invoke<number>('terminal_close_space_sessions', { spaceId }),
   terminalOpenExternalUrl: (url: string) =>
     invoke<void>('terminal_open_external_url', { url }),
+
+  // ── SSH & Remote Finder (SFTP + OS Keychain + Remote PTY) ──
+  sshListHosts: () => invoke<SshHostProfile[]>('ssh_list_hosts'),
+  sshDiscoverSshConfig: () => invoke<DiscoveredSshHost[]>('ssh_discover_ssh_config'),
+  sshListLocalKeys: () => invoke<LocalSshKeyInfo[]>('ssh_list_local_keys'),
+  sshSaveHost: (profile: SshHostProfile) => invoke<SshHostProfile>('ssh_save_host', { profile }),
+  sshDeleteHost: (hostId: string) => invoke<void>('ssh_delete_host', { hostId }),
+  sshUpdatePrefs: (prefs: SshConfig) => invoke<SshConfig>('ssh_update_prefs', { prefs }),
+  sshTogglePinnedPath: (hostId: string, remotePath: string) =>
+    invoke<string[]>('ssh_toggle_pinned_path', { hostId, remotePath }),
+  sshSetHostSecret: (hostId: string, kind: 'password' | 'passphrase', value: string) =>
+    invoke<void>('ssh_set_host_secret', { hostId, kind, value }),
+  sshDeleteHostSecret: (hostId: string, kind: 'password' | 'passphrase') =>
+    invoke<void>('ssh_delete_host_secret', { hostId, kind }),
+  sshHasHostSecret: (hostId: string, kind: 'password' | 'passphrase') =>
+    invoke<boolean>('ssh_has_host_secret', { hostId, kind }),
+  sshConnect: (hostId: string) => invoke<SshConnectionInfo>('ssh_connect', { hostId }),
+  sshDisconnect: (hostId: string) => invoke<void>('ssh_disconnect', { hostId }),
+  sshListConnections: () => invoke<SshConnectionInfo[]>('ssh_list_connections'),
+  sshResolveHostKeyChallenge: (challengeId: string, approved: boolean) =>
+    invoke<boolean>('ssh_resolve_host_key_challenge', { challengeId, approved }),
+  sshSubmitAuthPrompt: (promptId: string, secret: string | null) =>
+    invoke<boolean>('ssh_submit_auth_prompt', { promptId, secret }),
+  sshListDir: (hostId: string, path: string, showHidden: boolean) =>
+    invoke<SshListDirResponse>('ssh_list_dir', { hostId, path, showHidden }),
+  sshStat: (hostId: string, path: string) =>
+    invoke<RemoteFileStat>('ssh_stat', { hostId, path }),
+  sshReadPreview: (hostId: string, path: string, maxBytes?: number) =>
+    invoke<RemoteFilePreview>('ssh_read_preview', { hostId, path, maxBytes }),
+  sshWriteFile: (hostId: string, path: string, content: string) =>
+    invoke<void>('ssh_write_file', { hostId, path, content }),
+  sshMkdir: (hostId: string, path: string) =>
+    invoke<void>('ssh_mkdir', { hostId, path }),
+  sshCreateFile: (hostId: string, path: string) =>
+    invoke<void>('ssh_create_file', { hostId, path }),
+  sshRename: (hostId: string, oldPath: string, newPath: string) =>
+    invoke<void>('ssh_rename', { hostId, oldPath, newPath }),
+  sshDelete: (hostId: string, path: string, recursive: boolean) =>
+    invoke<void>('ssh_delete', { hostId, path, recursive }),
+  sshChmod: (hostId: string, path: string, mode: number) =>
+    invoke<void>('ssh_chmod', { hostId, path, mode }),
+  sshUploadFiles: (hostId: string, localPaths: string[], remoteDir: string) =>
+    invoke<TransferItem[]>('ssh_upload_files', { hostId, localPaths, remoteDir }),
+  sshDownloadFiles: (hostId: string, remotePaths: string[], localDir: string) =>
+    invoke<TransferItem[]>('ssh_download_files', { hostId, remotePaths, localDir }),
+  sshListTransfers: () => invoke<TransferItem[]>('ssh_list_transfers'),
+  sshCancelTransfer: (transferId: string) =>
+    invoke<boolean>('ssh_cancel_transfer', { transferId }),
+  sshClearFinishedTransfers: () => invoke<number>('ssh_clear_finished_transfers'),
+  sshTerminalListSessions: (hostId?: string) =>
+    invoke<SshPtySessionInfo[]>('ssh_terminal_list_sessions', { hostId }),
+  sshTerminalCreateSession: (
+    hostId: string,
+    initialCwd?: string,
+    title?: string,
+    cols?: number,
+    rows?: number
+  ) =>
+    invoke<SshPtySessionInfo>('ssh_terminal_create_session', {
+      hostId,
+      initialCwd,
+      title,
+      cols,
+      rows,
+    }),
+  sshTerminalAttachSession: (sessionId: string) =>
+    invoke<SshPtyAttachPayload>('ssh_terminal_attach_session', { sessionId }),
+  sshTerminalWrite: (sessionId: string, data: string) =>
+    invoke<void>('ssh_terminal_write', { sessionId, data }),
+  sshTerminalResize: (sessionId: string, cols: number, rows: number) =>
+    invoke<void>('ssh_terminal_resize', { sessionId, cols, rows }),
+  sshTerminalCd: (sessionId: string, remoteDir: string) =>
+    invoke<void>('ssh_terminal_cd', { sessionId, remoteDir }),
+  sshTerminalClearScrollback: (sessionId: string) =>
+    invoke<void>('ssh_terminal_clear_scrollback', { sessionId }),
+  sshTerminalCloseSession: (sessionId: string) =>
+    invoke<void>('ssh_terminal_close_session', { sessionId }),
 };
+
+export async function pickFiles(title = 'Choisir des fichiers'): Promise<string[]> {
+  const result = await openDialog({
+    directory: false,
+    multiple: true,
+    title,
+  });
+  if (Array.isArray(result)) return result;
+  if (typeof result === 'string') return [result];
+  return [];
+}
+
+export async function pickSingleFile(title = 'Choisir un fichier'): Promise<string | null> {
+  const result = await openDialog({
+    directory: false,
+    multiple: false,
+    title,
+  });
+  return typeof result === 'string' ? result : null;
+}
 
 export async function pickDirectory(title = 'Sélectionner un dossier'): Promise<string | null> {
   const result = await openDialog({

@@ -48,6 +48,9 @@ const GrimoireWorkspace = lazy(() =>
 const ForgeWorkspace = lazy(() =>
   import('@/components/forge/ForgeWorkspace').then((m) => ({ default: m.ForgeWorkspace }))
 );
+const SshWorkspace = lazy(() =>
+  import('@/components/ssh/SshWorkspace').then((m) => ({ default: m.SshWorkspace }))
+);
 
 const DEFAULT_CONFIG: NookiConfig = {
   spaces: [],
@@ -66,6 +69,7 @@ const DEFAULT_CONFIG: NookiConfig = {
     tasks: true,
     forge: true,
     terminal: true,
+    ssh: true,
     onboarding_completed: true,
     active_profile: 'full',
   },
@@ -109,6 +113,13 @@ const DEFAULT_CONFIG: NookiConfig = {
     theme_mode: 'auto',
     confirm_multiline_paste: true,
   },
+  ssh: {
+    default_view: 'columns',
+    show_hidden_files: false,
+    sync_terminal_cwd: true,
+    confirm_delete: true,
+    hosts: [],
+  },
   migration: null,
 };
 
@@ -143,6 +154,7 @@ function pickInitialTarget(cfg: NookiConfig): ActiveNavTarget {
   if (cfg.modules.sanctuary) return { kind: 'sanctuary' };
   if (cfg.modules.tasks) return { kind: 'tasks' };
   if (cfg.modules.forge) return { kind: 'forge' };
+  if (cfg.modules.ssh) return { kind: 'ssh' };
   return { kind: 'sanctuary' };
 }
 
@@ -731,6 +743,14 @@ export function App() {
                   />
                 )}
 
+                {activeTarget.kind === 'ssh' && config.modules.ssh && (
+                  <SshWorkspace
+                    config={config}
+                    onConfigChanged={() => void refreshAll()}
+                    onToast={showToast}
+                  />
+                )}
+
                 {activeTarget.kind === 'space' && activeSpace?.kind === 'project' && (
                   <ProjectWorkspace
                     space={activeSpace}
@@ -869,6 +889,8 @@ export function App() {
                 setActiveTarget({ kind: 'tasks' });
               } else if (act === 'forge') {
                 setActiveTarget({ kind: 'forge' });
+              } else if (act === 'ssh') {
+                setActiveTarget({ kind: 'ssh' });
               } else if (act === 'reindex') {
                 void api
                   .rebuildSearchIndex()

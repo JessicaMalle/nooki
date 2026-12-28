@@ -143,6 +143,7 @@ const FULL_MODULES: ModulesConfig = {
   tasks: true,
   forge: true,
   terminal: true,
+  ssh: true,
   onboarding_completed: true,
   active_profile: 'full',
 };
@@ -253,6 +254,9 @@ describe('Nooki modularity, Drag-and-Drop Rail & ProjectsHubView', () => {
     fireEvent.click(screen.getByLabelText('Mes Projets (⌘P)'));
     expect(onOpenProjectsHub).toHaveBeenCalledTimes(1);
 
+    fireEvent.click(screen.getByLabelText('Serveurs SSH et SFTP'));
+    expect(onSelectTarget).toHaveBeenCalledWith({ kind: 'ssh' });
+
     fireEvent.click(screen.getByLabelText('Forge GitNook et GitHub'));
     expect(onSelectTarget).toHaveBeenCalledWith({ kind: 'forge' });
   });
@@ -263,6 +267,7 @@ describe('Nooki modularity, Drag-and-Drop Rail & ProjectsHubView', () => {
       grimoires: false,
       sanctuary: false,
       forge: false,
+      ssh: false,
       active_profile: 'dev_duo',
     };
 
@@ -277,6 +282,7 @@ describe('Nooki modularity, Drag-and-Drop Rail & ProjectsHubView', () => {
     expect(screen.queryByLabelText('Sas de décharge mentale')).toBeNull();
     expect(screen.queryByLabelText('Game Design Bible')).toBeNull();
     expect(screen.queryByLabelText('Forge GitNook et GitHub')).toBeNull();
+    expect(screen.queryByLabelText('Serveurs SSH et SFTP')).toBeNull();
     expect(screen.getByLabelText('docnook')).toBeTruthy();
   });
 

@@ -27,6 +27,7 @@ import {
   PanelLeftOpen,
   Pencil,
   Plus,
+  Server,
   Settings,
   Sparkles,
   Star,
@@ -65,6 +66,7 @@ export type ActiveNavTarget =
   | { kind: 'tasks' }
   | { kind: 'projects' }
   | { kind: 'forge' }
+  | { kind: 'ssh' }
   | { kind: 'space'; spaceId: string };
 
 const COMPACT_WIDTH = 72;
@@ -1999,6 +2001,50 @@ export function NookiRail({
         }`}
         style={{ borderColor: 'var(--border-subtle)' }}
       >
+        {modules.ssh && (
+          <RailSlot active={activeTarget.kind === 'ssh'} expanded={isExpanded}>
+            {isExpanded ? (
+              <button
+                type="button"
+                onClick={() => onSelectTarget({ kind: 'ssh' })}
+                aria-label="Serveurs SSH et SFTP"
+                className={`w-full h-9 px-2.5 rounded-xl flex items-center gap-2.5 text-xs transition-colors cursor-pointer ${
+                  activeTarget.kind === 'ssh'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Server className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Serveurs & SSH</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onMouseEnter={(e) =>
+                  showTooltipFor(
+                    'ssh',
+                    { kind: 'simple', title: 'Serveurs & SSH', subtitle: 'Explorateur SFTP & terminal distant' },
+                    e.currentTarget
+                  )
+                }
+                onMouseLeave={hideTooltip}
+                onClick={() => {
+                  hideTooltip();
+                  onSelectTarget({ kind: 'ssh' });
+                }}
+                aria-label="Serveurs SSH et SFTP"
+                className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                  activeTarget.kind === 'ssh'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Server className="w-[18px] h-[18px]" aria-hidden="true" />
+              </button>
+            )}
+          </RailSlot>
+        )}
+
         {modules.forge && (
           <RailSlot active={activeTarget.kind === 'forge'} expanded={isExpanded}>
             {isExpanded ? (

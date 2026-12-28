@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use nooki_core::models::ModulesConfig;
+use nooki_ssh::SshManager;
 use nooki_terminal::TerminalManager;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -106,6 +107,9 @@ pub fn setup_tray(
                 let _ = app.emit("tray-check-updates", ());
             }
             "quit" => {
+                if let Some(s) = app.try_state::<Arc<SshManager>>() {
+                    s.disconnect_all_blocking_safe();
+                }
                 if let Some(t) = app.try_state::<Arc<TerminalManager>>() {
                     t.close_all();
                 }

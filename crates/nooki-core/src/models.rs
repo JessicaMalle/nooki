@@ -66,6 +66,10 @@ fn default_concurrency() -> usize {
     3
 }
 
+fn default_ssh_host_port() -> u16 {
+    22
+}
+
 fn default_terminal_font_size() -> u16 {
     13
 }
@@ -157,6 +161,8 @@ pub struct ModulesConfig {
     pub forge: bool,
     #[serde(default = "default_true")]
     pub terminal: bool,
+    #[serde(default = "default_true")]
+    pub ssh: bool,
     pub onboarding_completed: bool,
     pub active_profile: String,
 }
@@ -172,6 +178,7 @@ impl Default for ModulesConfig {
             tasks: true,
             forge: true,
             terminal: true,
+            ssh: true,
             onboarding_completed: false,
             active_profile: default_profile(),
         }
@@ -190,6 +197,7 @@ impl ModulesConfig {
                 tasks: true,
                 forge: true,
                 terminal: true,
+                ssh: true,
                 onboarding_completed: true,
                 active_profile: "dev_duo".to_string(),
             },
@@ -202,6 +210,7 @@ impl ModulesConfig {
                 tasks: true,
                 forge: false,
                 terminal: false,
+                ssh: false,
                 onboarding_completed: true,
                 active_profile: "sanctuary".to_string(),
             },
@@ -243,6 +252,119 @@ impl Default for TerminalConfig {
             font_size: default_terminal_font_size(),
             theme_mode: TerminalThemeMode::Auto,
             confirm_multiline_paste: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SshViewMode {
+    List,
+    #[default]
+    Columns,
+    Grid,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SshAuthMethod {
+    #[default]
+    Auto,
+    Agent,
+    KeyFile,
+    Password,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SshHostSource {
+    #[default]
+    Manual,
+    SshConfig,
+    Gitnook,
+}
+
+/// Non-sensitive SSH host metadata persisted in `config.json`.
+/// Passwords and key passphrases are NEVER stored here (OS Keychain only).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SshHostProfile {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    #[serde(default = "default_ssh_host_port")]
+    pub port: u16,
+    pub user: String,
+    #[serde(default)]
+    pub auth_method: SshAuthMethod,
+    #[serde(default)]
+    pub key_path: Option<String>,
+    #[serde(default)]
+    pub proxy_jump: Option<String>,
+    #[serde(default)]
+    pub default_path: Option<String>,
+    #[serde(default)]
+    pub pinned_paths: Vec<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub emoji: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub source: SshHostSource,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub last_connected_at: Option<i64>,
+}
+
+impl Default for SshHostProfile {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            host: String::new(),
+            port: default_ssh_host_port(),
+            user: String::new(),
+            auth_method: SshAuthMethod::Auto,
+            key_path: None,
+            proxy_jump: None,
+            default_path: None,
+            pinned_paths: Vec::new(),
+            color: None,
+            emoji: None,
+            group: None,
+            source: SshHostSource::Manual,
+            pinned: false,
+            last_connected_at: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SshConfig {
+    #[serde(default)]
+    pub default_view: SshViewMode,
+    #[serde(default)]
+    pub show_hidden_files: bool,
+    #[serde(default = "default_true")]
+    pub sync_terminal_cwd: bool,
+    #[serde(default = "default_true")]
+    pub confirm_delete: bool,
+    #[serde(default)]
+    pub hosts: Vec<SshHostProfile>,
+}
+
+impl Default for SshConfig {
+    fn default() -> Self {
+        Self {
+            default_view: SshViewMode::Columns,
+            show_hidden_files: false,
+            sync_terminal_cwd: true,
+            confirm_delete: true,
+            hosts: Vec::new(),
         }
     }
 }
@@ -368,6 +490,8 @@ pub struct NookiConfig {
     pub mcp: McpConfig,
     #[serde(default)]
     pub terminal: TerminalConfig,
+    #[serde(default)]
+    pub ssh: SshConfig,
     pub migration: Option<MigrationSummary>,
 }
 
@@ -404,6 +528,7 @@ impl Default for NookiConfig {
             ai: UnifiedAiConfig::default(),
             mcp: McpConfig::default(),
             terminal: TerminalConfig::default(),
+            ssh: SshConfig::default(),
             migration: None,
         }
     }
@@ -686,6 +811,11 @@ mod tests {
         assert!(parsed.project_groups.is_empty());
         assert_eq!(parsed.project_sort_mode, ProjectSortMode::Manual);
         assert!(parsed.project_rail_grouped);
+        assert!(parsed.modules.ssh);
+        assert!(parsed.ssh.hosts.is_empty());
+        assert_eq!(parsed.ssh.default_view, SshViewMode::Columns);
+        assert!(parsed.ssh.sync_terminal_cwd);
+        assert!(parsed.ssh.confirm_delete);
     }
 
     #[test]

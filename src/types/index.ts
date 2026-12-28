@@ -78,8 +78,187 @@ export interface ModulesConfig {
   tasks: boolean;
   forge: boolean;
   terminal: boolean;
+  ssh: boolean;
   onboarding_completed: boolean;
   active_profile: string;
+}
+
+export type SshViewMode = 'list' | 'columns' | 'grid';
+export type SshAuthMethod = 'auto' | 'agent' | 'key_file' | 'password';
+export type SshHostSource = 'manual' | 'ssh_config' | 'gitnook';
+export type SshConnectionState =
+  | 'disconnected'
+  | 'connecting'
+  | 'host_key_prompt'
+  | 'auth_prompt'
+  | 'connected'
+  | 'error';
+
+export interface SshHostProfile {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  user: string;
+  auth_method: SshAuthMethod;
+  key_path: string | null;
+  proxy_jump: string | null;
+  default_path: string | null;
+  pinned_paths: string[];
+  color: string | null;
+  emoji: string | null;
+  group: string | null;
+  source: SshHostSource;
+  pinned: boolean;
+  last_connected_at: number | null;
+}
+
+export interface SshConfig {
+  default_view: SshViewMode;
+  show_hidden_files: boolean;
+  sync_terminal_cwd: boolean;
+  confirm_delete: boolean;
+  hosts: SshHostProfile[];
+}
+
+export interface DiscoveredSshHost {
+  alias: string;
+  host: string;
+  port: number;
+  user: string;
+  key_path: string | null;
+  proxy_jump: string | null;
+}
+
+export interface LocalSshKeyInfo {
+  name: string;
+  path: string;
+  has_public_key: boolean;
+}
+
+export interface SshConnectionInfo {
+  host_id: string;
+  state: SshConnectionState;
+  remote_home: string | null;
+  server_banner: string | null;
+  last_error: string | null;
+  connected_at: number | null;
+  sftp_ready: boolean;
+}
+
+export interface SshHostKeyChallenge {
+  challenge_id: string;
+  host_id: string;
+  host: string;
+  port: number;
+  algorithm: string;
+  fingerprint_sha256: string;
+  mismatch: boolean;
+  previous_fingerprint: string | null;
+}
+
+export interface SshAuthPrompt {
+  prompt_id: string;
+  host_id: string;
+  kind: 'password' | 'key_passphrase';
+  target_label: string;
+  message: string | null;
+}
+
+export type RemoteEntryKind = 'file' | 'dir' | 'symlink' | 'other';
+
+export interface RemoteDirEntry {
+  name: string;
+  path: string;
+  kind: RemoteEntryKind;
+  symlink_is_dir: boolean;
+  symlink_target: string | null;
+  size: number;
+  modified_at: number | null;
+  permissions_octal: string | null;
+  permissions_display: string;
+  uid: number | null;
+  gid: number | null;
+  is_hidden: boolean;
+}
+
+export interface SshListDirResponse {
+  path: string;
+  entries: RemoteDirEntry[];
+}
+
+export interface RemoteFileStat {
+  path: string;
+  kind: RemoteEntryKind;
+  symlink_is_dir: boolean;
+  symlink_target: string | null;
+  size: number;
+  modified_at: number | null;
+  accessed_at: number | null;
+  permissions_octal: string | null;
+  permissions_display: string;
+  uid: number | null;
+  gid: number | null;
+}
+
+export interface RemoteFilePreview {
+  path: string;
+  name: string;
+  size: number;
+  modified_at: number | null;
+  is_binary: boolean;
+  truncated: boolean;
+  content: string;
+  base64_data: string | null;
+  mime_hint: string;
+}
+
+export type TransferDirection = 'upload' | 'download';
+export type TransferState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface TransferItem {
+  id: string;
+  host_id: string;
+  direction: TransferDirection;
+  file_name: string;
+  local_path: string;
+  remote_path: string;
+  bytes_done: number;
+  bytes_total: number;
+  state: TransferState;
+  error: string | null;
+  speed_bps: number;
+  started_at: number;
+  finished_at: number | null;
+}
+
+export interface SshPtySessionInfo {
+  id: string;
+  host_id: string;
+  title: string;
+  cwd: string;
+  created_at: number;
+  alive: boolean;
+  exit_code: number | null;
+  cols: number;
+  rows: number;
+}
+
+export interface SshPtyAttachPayload {
+  session: SshPtySessionInfo;
+  snapshot: string;
+  seq: number;
+}
+
+export interface SshPtyOutputEvent {
+  session_id: string;
+  host_id: string;
+  seq: number;
+  data: string;
+}
+
+export interface SshPtySessionsChangedEvent {
+  host_id: string;
 }
 
 export interface TerminalConfig {
@@ -173,6 +352,7 @@ export interface NookiConfig {
   ai: UnifiedAiConfig;
   mcp: McpConfig;
   terminal: TerminalConfig;
+  ssh: SshConfig;
   migration: MigrationSummary | null;
 }
 

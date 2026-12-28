@@ -21,6 +21,7 @@ use nooki_core::rename::{
     validate_display_name, DirectoryRenamePlan,
 };
 use nooki_core::search::UniversalSearchIndex;
+use nooki_ssh::SshManager;
 use nooki_terminal::{validate_shell_path, TerminalManager};
 use serde::Serialize;
 use tauri::{AppHandle, State, WebviewWindow};
@@ -50,6 +51,7 @@ pub fn set_app_icon_preview(app: AppHandle, icon_id: String, is_dark: bool) -> R
 pub fn save_nooki_config_cmd(
     app: AppHandle,
     terminal: State<'_, Arc<TerminalManager>>,
+    ssh: State<'_, Arc<SshManager>>,
     config: NookiConfig,
 ) -> Result<NookiConfig, String> {
     if !config.terminal.shell.trim().is_empty() {
@@ -59,6 +61,9 @@ pub fn save_nooki_config_cmd(
     save_nooki_config(&config)?;
     if !config.modules.terminal {
         terminal.close_all();
+    }
+    if !config.modules.ssh {
+        ssh.disconnect_all_blocking_safe();
     }
     for s in &config.spaces {
         let _ = allow_space_assets(&app, s);
@@ -72,6 +77,7 @@ pub fn save_nooki_config_cmd(
 pub fn apply_module_profile(
     app: AppHandle,
     terminal: State<'_, Arc<TerminalManager>>,
+    ssh: State<'_, Arc<SshManager>>,
     profile: String,
 ) -> Result<NookiConfig, String> {
     let _guard = config_guard()?;
@@ -80,6 +86,9 @@ pub fn apply_module_profile(
     save_nooki_config(&cfg)?;
     if !cfg.modules.terminal {
         terminal.close_all();
+    }
+    if !cfg.modules.ssh {
+        ssh.disconnect_all_blocking_safe();
     }
     refresh_tray_menu(&app, &cfg.modules);
     broadcast_sync(&app, "nooki:config-updated", &cfg);
@@ -90,6 +99,7 @@ pub fn apply_module_profile(
 pub fn update_modules(
     app: AppHandle,
     terminal: State<'_, Arc<TerminalManager>>,
+    ssh: State<'_, Arc<SshManager>>,
     modules: ModulesConfig,
 ) -> Result<NookiConfig, String> {
     let _guard = config_guard()?;
@@ -98,6 +108,9 @@ pub fn update_modules(
     save_nooki_config(&cfg)?;
     if !cfg.modules.terminal {
         terminal.close_all();
+    }
+    if !cfg.modules.ssh {
+        ssh.disconnect_all_blocking_safe();
     }
     refresh_tray_menu(&app, &cfg.modules);
     broadcast_sync(&app, "nooki:config-updated", &cfg);

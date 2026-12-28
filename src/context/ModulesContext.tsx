@@ -10,6 +10,7 @@ export const DEFAULT_MODULES: ModulesConfig = {
   tasks: true,
   forge: true,
   terminal: true,
+  ssh: true,
   onboarding_completed: true,
   active_profile: 'full',
 };

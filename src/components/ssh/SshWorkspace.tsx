@@ -1,0 +1,1469 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronRight,
+  Columns3,
+  Download,
+  Eye,
+  EyeOff,
+  FilePlus,
+  Folder,
+  FolderPlus,
+  KeyRound,
+  LayoutGrid,
+  List,
+  Loader2,
+  Pencil,
+  PlugZap,
+  Plus,
+  RefreshCw,
+  Server,
+  Shield,
+  Star,
+  Terminal as TerminalIcon,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { SshChmodModal } from '@/components/ssh/SshChmodModal';
+import { SshGridView } from '@/components/ssh/SshGridView';
+import { SshHostKeyModal } from '@/components/ssh/SshHostKeyModal';
+import { SshHostModal } from '@/components/ssh/SshHostModal';
+import { SshListView } from '@/components/ssh/SshListView';
+import {
+  SshMillerColumns,
+  type MillerColumnData,
+} from '@/components/ssh/SshMillerColumns';
+import { SshQuickLook } from '@/components/ssh/SshQuickLook';
+import { SshTerminalDrawer } from '@/components/ssh/SshTerminalDrawer';
+import { SshTransferDrawer } from '@/components/ssh/SshTransferDrawer';
+import {
+  buildBreadcrumbs,
+  dirnamePosix,
+  isDirLike,
+  joinPosix,
+  normalizePosixPath,
+  sortEntries,
+  type SortColumn,
+  type SortDirection,
+} from '@/components/ssh/sshFormat';
+import { Modal } from '@/components/ui/Modal';
+import { api, pickDirectory, pickFiles } from '@/lib/tauri';
+import type {
+  NookiConfig,
+  RemoteDirEntry,
+  RemoteFilePreview,
+  SshAuthPrompt,
+  SshConnectionInfo,
+  SshHostKeyChallenge,
+  SshHostProfile,
+  SshViewMode,
+  TransferItem,
+} from '@/types';
+
+interface SshWorkspaceProps {
+  config: NookiConfig;
+  onConfigChanged: () => void;
+  onToast: (msg: string) => void;
+}
+
+interface ContextMenuState {
+  entry: RemoteDirEntry;
+  x: number;
+  y: number;
+}
+
+type NamePromptState =
+  | { kind: 'mkdir'; parentPath: string }
+  | { kind: 'touch'; parentPath: string }
+  | { kind: 'rename'; entry: RemoteDirEntry };
+
+export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceProps) {
+  const sshCfg = config.ssh ?? {
+    default_view: 'columns' as SshViewMode,
+    show_hidden_files: false,
+    sync_terminal_cwd: true,
+    confirm_delete: true,
+    hosts: [],
+  };
+  const hosts = sshCfg.hosts;
+
+  const [connections, setConnections] = useState<Record<string, SshConnectionInfo>>({});
+  const [activeHostId, setActiveHostId] = useState<string | null>(hosts[0]?.id ?? null);
+  const [viewMode, setViewMode] = useState<SshViewMode>(sshCfg.default_view);
+  const [showHidden, setShowHidden] = useState<boolean>(sshCfg.show_hidden_files);
+  const [syncTerminalCwd, setSyncTerminalCwd] = useState<boolean>(sshCfg.sync_terminal_cwd);
+
+  // Explorer navigation state
+  const [currentPath, setCurrentPath] = useState<string>('/');
+  const [entries, setEntries] = useState<RemoteDirEntry[]>([]);
+  const [dirLoading, setDirLoading] = useState(false);
+  const [dirError, setDirError] = useState<string | null>(null);
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
+  const [sortColumn, setSortColumn] = useState<SortColumn>('name');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  const [history, setHistory] = useState<string[]>([]);
+  const [historyIdx, setHistoryIdx] = useState(-1);
+  const [editingPath, setEditingPath] = useState(false);
+  const [pathDraft, setPathDraft] = useState('/');
+  const pathInputRef = useRef<HTMLInputElement>(null);
+
+  // Miller columns state
+  const [millerColumns, setMillerColumns] = useState<MillerColumnData[]>([]);
+  const [inspectedFile, setInspectedFile] = useState<RemoteDirEntry | null>(null);
+
+  // Modals & Drawers
+  const [hostModalOpen, setHostModalOpen] = useState(false);
+  const [editingHost, setEditingHost] = useState<SshHostProfile | null>(null);
+  const [hostKeyChallenge, setHostKeyChallenge] = useState<SshHostKeyChallenge | null>(null);
+  const [authPrompt, setAuthPrompt] = useState<SshAuthPrompt | null>(null);
+  const [authSecretInput, setAuthSecretInput] = useState('');
+  const [chmodEntry, setChmodEntry] = useState<RemoteDirEntry | null>(null);
+  const [namePrompt, setNamePrompt] = useState<NamePromptState | null>(null);
+  const [nameInput, setNameInput] = useState('');
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+
+  // Quick Look
+  const [qlOpen, setQlOpen] = useState(false);
+  const [qlPreview, setQlPreview] = useState<RemoteFilePreview | null>(null);
+  const [qlLoading, setQlLoading] = useState(false);
+  const [qlError, setQlError] = useState<string | null>(null);
+  const [qlSaving, setQlSaving] = useState(false);
+
+  // Transfers & Terminal
+  const [transfers, setTransfers] = useState<TransferItem[]>([]);
+  const [transferDrawerOpen, setTransferDrawerOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalHeight, setTerminalHeight] = useState(260);
+  const [resizingTerminal, setResizingTerminal] = useState(false);
+
+  const activeHost = useMemo(
+    () => hosts.find((h) => h.id === activeHostId) ?? null,
+    [hosts, activeHostId]
+  );
+  const activeConn = activeHostId ? connections[activeHostId] : undefined;
+  const isConnected = activeConn?.state === 'connected';
+
+  const sortedEntries = useMemo(
+    () => sortEntries(entries, sortColumn, sortDirection),
+    [entries, sortColumn, sortDirection]
+  );
+
+  const activeTransferCount = useMemo(
+    () => transfers.filter((t) => t.state === 'running' || t.state === 'queued').length,
+    [transfers]
+  );
+
+  const breadcrumbs = useMemo(() => buildBreadcrumbs(currentPath), [currentPath]);
+
+  // Keep selected host valid when hosts change
+  useEffect(() => {
+    if (!activeHostId && hosts.length > 0) {
+      setActiveHostId(hosts[0].id);
+    } else if (activeHostId && !hosts.some((h) => h.id === activeHostId)) {
+      setActiveHostId(hosts[0]?.id ?? null);
+    }
+  }, [hosts, activeHostId]);
+
+  // Initial sync of connections & transfers + live Tauri event listeners
+  useEffect(() => {
+    void api
+      .sshListConnections()
+      .then((list) => {
+        const map: Record<string, SshConnectionInfo> = {};
+        for (const info of list) map[info.host_id] = info;
+        setConnections(map);
+      })
+      .catch(() => {});
+    void api.sshListTransfers().then(setTransfers).catch(() => {});
+
+    const unlisteners: Array<() => void> = [];
+    void listen<SshConnectionInfo>('nooki:ssh-connection-changed', (ev) => {
+      setConnections((prev) => ({ ...prev, [ev.payload.host_id]: ev.payload }));
+    }).then((fn) => unlisteners.push(fn));
+
+    void listen<SshHostKeyChallenge>('nooki:ssh-host-key-challenge', (ev) => {
+      setHostKeyChallenge(ev.payload);
+    }).then((fn) => unlisteners.push(fn));
+
+    void listen<SshAuthPrompt>('nooki:ssh-auth-prompt', (ev) => {
+      setAuthSecretInput('');
+      setAuthPrompt(ev.payload);
+    }).then((fn) => unlisteners.push(fn));
+
+    void listen<TransferItem>('nooki:ssh-transfer-update', (ev) => {
+      setTransfers((prev) => {
+        const idx = prev.findIndex((t) => t.id === ev.payload.id);
+        if (idx === -1) return [ev.payload, ...prev];
+        const next = [...prev];
+        next[idx] = ev.payload;
+        return next;
+      });
+    }).then((fn) => unlisteners.push(fn));
+
+    return () => {
+      for (const fn of unlisteners) fn();
+    };
+  }, []);
+
+  // Dismiss context menu on click / escape
+  useEffect(() => {
+    if (!contextMenu) return;
+    const onDown = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [contextMenu]);
+
+  const loadDirectory = useCallback(
+    async (hostId: string, path: string, pushHistory = true) => {
+      setDirLoading(true);
+      setDirError(null);
+      try {
+        const res = await api.sshListDir(hostId, path, showHidden);
+        setCurrentPath(res.path);
+        setPathDraft(res.path);
+        setEntries(res.entries);
+        setSelectedPaths(new Set());
+        setInspectedFile(null);
+
+        if (pushHistory) {
+          setHistory((prev) => {
+            const base = prev.slice(0, historyIdx + 1);
+            if (base[base.length - 1] === res.path) return base;
+            const next = [...base, res.path];
+            setHistoryIdx(next.length - 1);
+            return next;
+          });
+        }
+
+        // Seed Miller columns with current root if empty or outside current chain
+        setMillerColumns((prev) => {
+          const existingIdx = prev.findIndex((c) => c.path === res.path);
+          if (existingIdx >= 0) {
+            const next = prev.slice(0, existingIdx + 1);
+            next[existingIdx] = {
+              path: res.path,
+              entries: res.entries,
+              loading: false,
+              error: null,
+              selectedPath: null,
+            };
+            return next;
+          }
+          return [
+            {
+              path: res.path,
+              entries: res.entries,
+              loading: false,
+              error: null,
+              selectedPath: null,
+            },
+          ];
+        });
+      } catch (e) {
+        setDirError(String(e));
+      } finally {
+        setDirLoading(false);
+      }
+    },
+    [showHidden, historyIdx]
+  );
+
+  // Reload active directory when switching to a connected host or toggling hidden files
+  useEffect(() => {
+    if (!activeHost || !isConnected) {
+      setEntries([]);
+      setMillerColumns([]);
+      setInspectedFile(null);
+      setDirError(null);
+      return;
+    }
+    const startPath = activeHost.default_path || activeConn?.remote_home || '.';
+    void loadDirectory(activeHost.id, currentPath === '/' && startPath !== '/' ? startPath : startPath, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeHost?.id, isConnected, showHidden]);
+
+  const handleConnect = async (host: SshHostProfile) => {
+    setActiveHostId(host.id);
+    try {
+      const info = await api.sshConnect(host.id);
+      setConnections((prev) => ({ ...prev, [host.id]: info }));
+      const target = host.default_path || info.remote_home || '.';
+      setHistory([]);
+      setHistoryIdx(-1);
+      await loadDirectory(host.id, target, true);
+      onConfigChanged();
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
+
+  const handleDisconnect = async (hostId: string) => {
+    try {
+      await api.sshDisconnect(hostId);
+      if (hostId === activeHostId) {
+        setEntries([]);
+        setMillerColumns([]);
+        setInspectedFile(null);
+      }
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
+
+  const handleDeleteHost = async (host: SshHostProfile) => {
+    const ok = await confirmDialog(`Supprimer le serveur « ${host.name} » ?`, {
+      title: 'Serveurs & SSH',
+      kind: 'warning',
+    });
+    if (!ok) return;
+    try {
+      await api.sshDeleteHost(host.id);
+      onConfigChanged();
+      onToast(`Serveur « ${host.name} » supprimé.`);
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
+
+  const openQuickLook = useCallback(
+    async (entry: RemoteDirEntry) => {
+      if (!activeHostId || isDirLike(entry)) return;
+      setQlOpen(true);
+      setQlLoading(true);
+      setQlError(null);
+      setQlPreview(null);
+      try {
+        const preview = await api.sshReadPreview(activeHostId, entry.path);
+        setQlPreview(preview);
+      } catch (e) {
+        setQlError(String(e));
+      } finally {
+        setQlLoading(false);
+      }
+    },
+    [activeHostId]
+  );
+
+  const handleSaveQuickLook = async (path: string, content: string) => {
+    if (!activeHostId) return;
+    setQlSaving(true);
+    try {
+      await api.sshWriteFile(activeHostId, path, content);
+      setQlPreview((prev) => (prev ? { ...prev, content } : prev));
+      onToast('Fichier enregistré sur le serveur ✨');
+      await loadDirectory(activeHostId, currentPath, false);
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setQlSaving(false);
+    }
+  };
+
+  const handleSelectMiller = async (colIdx: number, entry: RemoteDirEntry) => {
+    if (!activeHostId) return;
+    setSelectedPaths(new Set([entry.path]));
+
+    if (isDirLike(entry)) {
+      setInspectedFile(null);
+      setCurrentPath(entry.path);
+      setPathDraft(entry.path);
+      setMillerColumns((prev) => {
+        const next = prev.slice(0, colIdx + 1);
+        next[colIdx] = { ...next[colIdx], selectedPath: entry.path };
+        next.push({
+          path: entry.path,
+          entries: [],
+          loading: true,
+          error: null,
+          selectedPath: null,
+        });
+        return next;
+      });
+      try {
+        const res = await api.sshListDir(activeHostId, entry.path, showHidden);
+        setEntries(res.entries);
+        setMillerColumns((prev) => {
+          const next = [...prev];
+          if (next[colIdx + 1] && next[colIdx + 1].path === entry.path) {
+            next[colIdx + 1] = {
+              path: res.path,
+              entries: res.entries,
+              loading: false,
+              error: null,
+              selectedPath: null,
+            };
+          }
+          return next;
+        });
+      } catch (e) {
+        setMillerColumns((prev) => {
+          const next = [...prev];
+          if (next[colIdx + 1]) {
+            next[colIdx + 1] = { ...next[colIdx + 1], loading: false, error: String(e) };
+          }
+          return next;
+        });
+      }
+    } else {
+      setInspectedFile(entry);
+      setMillerColumns((prev) => {
+        const next = prev.slice(0, colIdx + 1);
+        next[colIdx] = { ...next[colIdx], selectedPath: entry.path };
+        return next;
+      });
+    }
+  };
+
+  const handleOpenEntry = (entry: RemoteDirEntry) => {
+    if (!activeHostId) return;
+    if (isDirLike(entry)) {
+      void loadDirectory(activeHostId, entry.path, true);
+    } else {
+      void openQuickLook(entry);
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!activeHostId || !isConnected) return;
+    const files = await pickFiles('Sélectionner des fichiers à envoyer');
+    if (files.length === 0) return;
+    try {
+      await api.sshUploadFiles(activeHostId, files, currentPath);
+      setTransferDrawerOpen(true);
+      onToast(`${files.length} upload(s) ajouté(s) à la file.`);
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
+
+  const handleDownload = async (paths: string[]) => {
+    if (!activeHostId || !isConnected || paths.length === 0) return;
+    const localDir = await pickDirectory('Choisir le dossier de destination');
+    if (!localDir) return;
+    try {
+      await api.sshDownloadFiles(activeHostId, paths, localDir);
+      setTransferDrawerOpen(true);
+      onToast(`${paths.length} téléchargement(s) ajouté(s) à la file.`);
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
+
+  const handleDeleteEntry = async (entry: RemoteDirEntry) => {
+    if (!activeHostId) return;
+    if (sshCfg.confirm_delete) {
+      const ok = await confirmDialog(
+        `Supprimer définitivement « ${entry.name} »${isDirLike(entry) ? ' et tout son contenu' : ''} sur le serveur ?`,
+        { title: 'Suppression SFTP', kind: 'warning' }
+      );
+      if (!ok) return;
+    }
+    try {
+      await api.sshDelete(activeHostId, entry.path, isDirLike(entry));
+      onToast(`« ${entry.name} » supprimé.`);
+      await loadDirectory(activeHostId, currentPath, false);
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
+
+  const handleNamePromptSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeHostId || !namePrompt || !nameInput.trim()) return;
+    const cleanName = nameInput.trim();
+    try {
+      if (namePrompt.kind === 'mkdir') {
+        await api.sshMkdir(activeHostId, joinPosix(namePrompt.parentPath, cleanName));
+        onToast(`Dossier « ${cleanName} » créé.`);
+      } else if (namePrompt.kind === 'touch') {
+        await api.sshCreateFile(activeHostId, joinPosix(namePrompt.parentPath, cleanName));
+        onToast(`Fichier « ${cleanName} » créé.`);
+      } else {
+        const target = joinPosix(dirnamePosix(namePrompt.entry.path), cleanName);
+        await api.sshRename(activeHostId, namePrompt.entry.path, target);
+        onToast(`Renommé en « ${cleanName} ».`);
+      }
+      setNamePrompt(null);
+      setNameInput('');
+      await loadDirectory(activeHostId, currentPath, false);
+    } catch (err) {
+      onToast(String(err));
+    }
+  };
+
+  const handleTogglePinPath = async (remotePath: string) => {
+    if (!activeHostId) return;
+    try {
+      await api.sshTogglePinnedPath(activeHostId, remotePath);
+      onConfigChanged();
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
+
+  const isCurrentPinned = Boolean(activeHost?.pinned_paths.includes(currentPath));
+
+  // Global keyboard shortcuts inside SSH workspace (Space = Quick Look, ⌘L = Path bar)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          Boolean(target.closest('.cm-editor')) ||
+          Boolean(target.closest('.xterm')));
+      if (inInput) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l' && isConnected) {
+        e.preventDefault();
+        setPathDraft(currentPath);
+        setEditingPath(true);
+        window.setTimeout(() => {
+          pathInputRef.current?.focus();
+          pathInputRef.current?.select();
+        }, 15);
+      } else if (e.code === 'Space' && !qlOpen && inspectedFile) {
+        e.preventDefault();
+        void openQuickLook(inspectedFile);
+      } else if (e.code === 'Space' && !qlOpen && selectedPaths.size === 1) {
+        const onlyPath = Array.from(selectedPaths)[0];
+        const found = entries.find((item) => item.path === onlyPath);
+        if (found && !isDirLike(found)) {
+          e.preventDefault();
+          void openQuickLook(found);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentPath, entries, inspectedFile, isConnected, openQuickLook, qlOpen, selectedPaths]);
+
+  const handleTerminalResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizingTerminal) return;
+    const next = Math.max(150, Math.min(520, window.innerHeight - e.clientY));
+    setTerminalHeight(next);
+  };
+
+  const canGoBack = historyIdx > 0;
+  const canGoForward = historyIdx >= 0 && historyIdx < history.length - 1;
+
+  return (
+    <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--bg-canvas)]">
+      {/* Uniform h-[52px] 3-column Header */}
+      <header
+        className="h-[52px] px-4 border-b grid items-center gap-3 shrink-0 select-none"
+        style={{
+          gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Server className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
+          <span className="font-semibold text-[13.5px] tracking-tight truncate">
+            {activeHost ? activeHost.name : 'Serveurs & SSH'}
+          </span>
+          {activeHost && (
+            <span
+              className="inline-flex items-center gap-1.5 text-[10.5px] px-2 py-0.5 rounded-full font-medium shrink-0"
+              style={{
+                backgroundColor: isConnected
+                  ? 'rgba(16, 185, 129, 0.14)'
+                  : activeConn?.state === 'connecting'
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-elevated)',
+                color: isConnected
+                  ? 'var(--status-success)'
+                  : activeConn?.state === 'error'
+                    ? 'var(--status-danger)'
+                    : 'var(--text-muted)',
+              }}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full"
+                style={{
+                  backgroundColor: isConnected
+                    ? 'var(--status-success)'
+                    : activeConn?.state === 'error'
+                      ? 'var(--status-danger)'
+                      : 'var(--text-muted)',
+                }}
+              />
+              {isConnected
+                ? 'Connecté'
+                : activeConn?.state === 'connecting'
+                  ? 'Connexion…'
+                  : activeConn?.state === 'error'
+                    ? 'Erreur'
+                    : 'Déconnecté'}
+            </span>
+          )}
+        </div>
+
+        {/* Center Finder View Switcher */}
+        <nav
+          aria-label="Mode d’affichage Finder SSH"
+          className="inline-flex p-1 rounded-xl border text-xs justify-self-center"
+          style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+        >
+          {(
+            [
+              ['list', 'Liste', List],
+              ['columns', 'Colonnes', Columns3],
+              ['grid', 'Grille', LayoutGrid],
+            ] as const
+          ).map(([mode, label, Icon]) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={viewMode === mode}
+              onClick={() => setViewMode(mode)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                viewMode === mode
+                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="flex items-center justify-end gap-1.5 justify-self-end">
+          <button
+            type="button"
+            onClick={() => setShowHidden((h) => !h)}
+            title={showHidden ? 'Masquer les fichiers cachés' : 'Afficher les fichiers cachés'}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+              showHidden
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+            }`}
+          >
+            {showHidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTransferDrawerOpen((o) => !o)}
+            title="File de transferts SFTP"
+            className={`relative w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+              transferDrawerOpen
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+            }`}
+          >
+            <ArrowUpDown className="w-4 h-4" />
+            {activeTransferCount > 0 && (
+              <span
+                className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold text-white flex items-center justify-center"
+                style={{ backgroundColor: 'var(--accent-strong)' }}
+              >
+                {activeTransferCount}
+              </span>
+            )}
+          </button>
+
+          {isConnected && (
+            <button
+              type="button"
+              onClick={() => setTerminalOpen((o) => !o)}
+              title="Terminal SSH synchronisé"
+              className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                terminalOpen
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+              }`}
+            >
+              <TerminalIcon className="w-4 h-4" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingHost(null);
+              setHostModalOpen(true);
+            }}
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold text-white cursor-pointer"
+            style={{ backgroundColor: 'var(--accent-strong)' }}
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            Serveur
+          </button>
+        </div>
+      </header>
+
+      {/* Main Split: Sidebar + Explorer */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        {/* Left Hosts & Bookmarks Sidebar */}
+        <aside
+          className="w-[244px] shrink-0 border-r flex flex-col overflow-y-auto scroller p-3 gap-4 select-none"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="flex flex-col gap-1">
+            <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              Serveurs ({hosts.length})
+            </div>
+            {hosts.length === 0 ? (
+              <div className="px-2 py-3 text-[11px] text-[var(--text-muted)] leading-relaxed">
+                Ajoute un serveur SSH ou importe ton fichier <code>~/.ssh/config</code>.
+              </div>
+            ) : (
+              hosts.map((h) => {
+                const conn = connections[h.id];
+                const online = conn?.state === 'connected';
+                const selected = h.id === activeHostId;
+                return (
+                  <div
+                    key={h.id}
+                    className={`group rounded-xl border px-2.5 py-2 flex flex-col gap-1 transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-transparent hover:bg-[var(--bg-elevated)]'
+                    }`}
+                    onClick={() => setActiveHostId(h.id)}
+                    onDoubleClick={() => {
+                      if (!online) void handleConnect(h);
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 min-w-0 text-xs font-semibold">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{
+                            backgroundColor: online
+                              ? 'var(--status-success)'
+                              : conn?.state === 'connecting'
+                                ? 'var(--accent)'
+                                : conn?.state === 'error'
+                                  ? 'var(--status-danger)'
+                                  : 'var(--text-muted)',
+                          }}
+                        />
+                        <span className="truncate">{h.name}</span>
+                      </span>
+                      <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingHost(h);
+                            setHostModalOpen(true);
+                          }}
+                          title="Modifier"
+                          className="p-1 rounded hover:bg-[var(--bg-surface)] text-[var(--text-muted)] cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDeleteHost(h);
+                          }}
+                          title="Supprimer"
+                          className="p-1 rounded hover:bg-[var(--bg-surface)] text-[var(--status-danger)] cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="text-[10.5px] font-mono text-[var(--text-muted)] truncate pl-4">
+                      {h.user ? `${h.user}@` : ''}
+                      {h.host}
+                      {h.port !== 22 ? `:${h.port}` : ''}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            {config.gitnook.ssh_host.trim() &&
+              !hosts.some((h) => h.host === config.gitnook.ssh_host.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingHost(null);
+                    setHostModalOpen(true);
+                  }}
+                  title="GitNook SSH (port 2222/2223) sert uniquement à Git. Utilise le port SSH système (22) de ton serveur pour parcourir les fichiers SFTP."
+                  className="mt-1 px-2.5 py-2 rounded-xl border border-dashed text-[10.5px] text-left hover:border-[var(--accent)] text-[var(--text-muted)] cursor-pointer leading-snug"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  Astuce : <code>{config.gitnook.ssh_host}:{config.gitnook.ssh_port}</code> est un port Git. Pour SFTP, ajoute l’hôte système (port 22).
+                </button>
+              )}
+          </div>
+
+          {activeHost && activeHost.pinned_paths.length > 0 && isConnected && (
+            <div className="flex flex-col gap-1 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                Favoris
+              </div>
+              {activeHost.pinned_paths.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => void loadDirectory(activeHost.id, p, true)}
+                  className={`px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-xs text-left truncate cursor-pointer ${
+                    currentPath === p
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
+                      : 'hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <Folder className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span className="truncate font-mono text-[11px]">{p}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </aside>
+
+        {/* Right Finder Pane */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
+          {!activeHost ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center">
+              <div
+                className="w-16 h-16 rounded-3xl flex items-center justify-center border"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <Server className="w-8 h-8 text-[var(--accent)]" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold tracking-tight">Explorateur SSH & SFTP</h2>
+                <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-md">
+                  Connecte-toi à un serveur distant avec une interface façon Finder (liste,
+                  colonnes de Miller, grille), Quick Look, éditeur CodeMirror et terminal intégré.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingHost(null);
+                  setHostModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--accent-strong)' }}
+              >
+                <Plus className="w-4 h-4" />
+                Ajouter ou importer un serveur
+              </button>
+            </div>
+          ) : !isConnected ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center">
+              <div
+                className="w-14 h-14 rounded-2xl flex items-center justify-center border"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+              >
+                <PlugZap className="w-7 h-7 text-[var(--accent)]" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold">{activeHost.name}</h2>
+                <p className="text-xs font-mono text-[var(--text-muted)] mt-0.5">
+                  {activeHost.user ? `${activeHost.user}@` : ''}
+                  {activeHost.host}:{activeHost.port}
+                  {activeHost.proxy_jump ? ` · via ${activeHost.proxy_jump}` : ''}
+                </p>
+                {activeConn?.last_error && (
+                  <div
+                    className="mt-3 max-w-lg px-3.5 py-2.5 rounded-xl border text-xs text-left leading-relaxed"
+                    style={{
+                      backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                      borderColor: 'var(--status-danger)',
+                      color: 'var(--status-danger)',
+                    }}
+                  >
+                    {activeConn.last_error}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={activeConn?.state === 'connecting'}
+                  onClick={() => void handleConnect(activeHost)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold text-white disabled:opacity-60 cursor-pointer"
+                  style={{ backgroundColor: 'var(--accent-strong)' }}
+                >
+                  {activeConn?.state === 'connecting' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <PlugZap className="w-4 h-4" />
+                  )}
+                  {activeConn?.state === 'connecting' ? 'Connexion en cours…' : 'Se connecter'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingHost(activeHost);
+                    setHostModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-medium border hover:bg-[var(--bg-elevated)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Modifier la config
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Finder Path / Action Toolbar */}
+              <div
+                className="h-11 px-3 border-b flex items-center gap-2 shrink-0 text-xs"
+                style={{
+                  backgroundColor: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={!canGoBack}
+                    onClick={() => {
+                      const nextIdx = historyIdx - 1;
+                      setHistoryIdx(nextIdx);
+                      void loadDirectory(activeHost.id, history[nextIdx], false);
+                    }}
+                    className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] disabled:opacity-35 cursor-pointer"
+                    title="Précédent"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!canGoForward}
+                    onClick={() => {
+                      const nextIdx = historyIdx + 1;
+                      setHistoryIdx(nextIdx);
+                      void loadDirectory(activeHost.id, history[nextIdx], false);
+                    }}
+                    className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] disabled:opacity-35 cursor-pointer"
+                    title="Suivant"
+                  >
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={currentPath === '/'}
+                    onClick={() =>
+                      void loadDirectory(activeHost.id, dirnamePosix(currentPath), true)
+                    }
+                    className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] disabled:opacity-35 cursor-pointer"
+                    title="Dossier parent"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Clickable Breadcrumb / Editable Path (⌘L) */}
+                {editingPath ? (
+                  <form
+                    className="flex-1 min-w-0"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setEditingPath(false);
+                      void loadDirectory(activeHost.id, normalizePosixPath(pathDraft), true);
+                    }}
+                  >
+                    <input
+                      ref={pathInputRef}
+                      type="text"
+                      value={pathDraft}
+                      onChange={(e) => setPathDraft(e.target.value)}
+                      onBlur={() => setEditingPath(false)}
+                      className="w-full px-2.5 py-1 rounded-lg border font-mono text-[11.5px] bg-[var(--bg-surface)] outline-none"
+                      style={{ borderColor: 'var(--accent)' }}
+                    />
+                  </form>
+                ) : (
+                  <div
+                    className="flex-1 min-w-0 flex items-center gap-0.5 overflow-x-auto px-2 py-1 rounded-lg border bg-[var(--bg-surface)] cursor-text"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                    onDoubleClick={() => {
+                      setPathDraft(currentPath);
+                      setEditingPath(true);
+                      window.setTimeout(() => {
+                        pathInputRef.current?.focus();
+                        pathInputRef.current?.select();
+                      }, 15);
+                    }}
+                  >
+                    {breadcrumbs.map((crumb, idx) => (
+                      <span key={crumb.path} className="inline-flex items-center shrink-0">
+                        {idx > 0 && (
+                          <ChevronRight className="w-3 h-3 text-[var(--text-muted)] mx-0.5" />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void loadDirectory(activeHost.id, crumb.path, true)}
+                          className={`px-1.5 py-0.5 rounded font-mono text-[11px] hover:bg-[var(--bg-elevated)] cursor-pointer ${
+                            idx === breadcrumbs.length - 1
+                              ? 'font-semibold text-[var(--accent)]'
+                              : 'text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {crumb.label}
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleTogglePinPath(currentPath)}
+                    title={isCurrentPinned ? 'Retirer des favoris' : 'Épingler ce dossier'}
+                    className={`p-1.5 rounded-lg hover:bg-[var(--bg-surface)] cursor-pointer ${
+                      isCurrentPinned ? 'text-[#f59e0b]' : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    <Star className={`w-3.5 h-3.5 ${isCurrentPinned ? 'fill-current' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNameInput('');
+                      setNamePrompt({ kind: 'mkdir', parentPath: currentPath });
+                    }}
+                    title="Nouveau dossier"
+                    className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] cursor-pointer"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNameInput('');
+                      setNamePrompt({ kind: 'touch', parentPath: currentPath });
+                    }}
+                    title="Nouveau fichier"
+                    className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] cursor-pointer"
+                  >
+                    <FilePlus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleUpload()}
+                    title="Envoyer des fichiers (Upload)"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border bg-[var(--bg-surface)] hover:border-[var(--accent)] text-[11px] font-medium cursor-pointer"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span className="hidden md:inline">Upload</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void loadDirectory(activeHost.id, currentPath, false)}
+                    title="Actualiser"
+                    className="p-1.5 rounded-lg hover:bg-[var(--bg-surface)] text-[var(--text-secondary)] cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${dirLoading ? 'animate-spin' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDisconnect(activeHost.id)}
+                    title="Déconnecter"
+                    className="px-2 py-1 rounded-lg hover:bg-[var(--bg-surface)] text-[11px] text-[var(--text-muted)] hover:text-[var(--status-danger)] cursor-pointer"
+                  >
+                    Quitter
+                  </button>
+                </div>
+              </div>
+
+              {/* Directory Error */}
+              {dirError && (
+                <div
+                  className="px-4 py-2 text-xs border-b text-[var(--status-danger)]"
+                  style={{ backgroundColor: 'rgba(239,68,68,0.08)', borderColor: 'var(--border-subtle)' }}
+                >
+                  {dirError}
+                </div>
+              )}
+
+              {/* Active Finder View */}
+              <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
+                {viewMode === 'columns' ? (
+                  <SshMillerColumns
+                    columns={millerColumns}
+                    inspectedFile={inspectedFile}
+                    onSelectInColumn={(colIdx, entry) => void handleSelectMiller(colIdx, entry)}
+                    onOpenEntry={handleOpenEntry}
+                    onQuickLook={(entry) => void openQuickLook(entry)}
+                    onDownload={(entry) => void handleDownload([entry.path])}
+                    onRename={(entry) => {
+                      setNameInput(entry.name);
+                      setNamePrompt({ kind: 'rename', entry });
+                    }}
+                    onChmod={(entry) => setChmodEntry(entry)}
+                    onDelete={(entry) => void handleDeleteEntry(entry)}
+                    onContextMenu={(entry, x, y) => setContextMenu({ entry, x, y })}
+                  />
+                ) : viewMode === 'grid' ? (
+                  <SshGridView
+                    entries={sortedEntries}
+                    selectedPaths={selectedPaths}
+                    onSelect={(entry, multi) => {
+                      setSelectedPaths((prev) => {
+                        const next = multi ? new Set(prev) : new Set<string>();
+                        if (next.has(entry.path) && multi) next.delete(entry.path);
+                        else next.add(entry.path);
+                        return next;
+                      });
+                    }}
+                    onOpen={handleOpenEntry}
+                    onContextMenu={(entry, x, y) => setContextMenu({ entry, x, y })}
+                  />
+                ) : (
+                  <SshListView
+                    entries={sortedEntries}
+                    selectedPaths={selectedPaths}
+                    sortColumn={sortColumn}
+                    sortDirection={sortDirection}
+                    onToggleSort={(col) => {
+                      if (sortColumn === col) {
+                        setSortDirection((d) => (d === 'asc' ? 'desc' : 'asc'));
+                      } else {
+                        setSortColumn(col);
+                        setSortDirection('asc');
+                      }
+                    }}
+                    onSelect={(entry, multi) => {
+                      setSelectedPaths((prev) => {
+                        const next = multi ? new Set(prev) : new Set<string>();
+                        if (next.has(entry.path) && multi) next.delete(entry.path);
+                        else next.add(entry.path);
+                        return next;
+                      });
+                    }}
+                    onOpen={handleOpenEntry}
+                    onContextMenu={(entry, x, y) => setContextMenu({ entry, x, y })}
+                  />
+                )}
+              </div>
+
+              {/* Resizable SSH Terminal Drawer */}
+              {terminalOpen && (
+                <>
+                  <div
+                    role="separator"
+                    aria-orientation="horizontal"
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setResizingTerminal(true);
+                    }}
+                    onPointerMove={handleTerminalResizeMove}
+                    onPointerUp={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                      setResizingTerminal(false);
+                    }}
+                    className="h-1 cursor-row-resize hover:bg-[var(--accent)] transition-colors shrink-0"
+                  />
+                  <SshTerminalDrawer
+                    hostId={activeHost.id}
+                    hostName={activeHost.name}
+                    currentPath={currentPath}
+                    syncCwd={syncTerminalCwd}
+                    config={config}
+                    height={terminalHeight}
+                    onToggleSyncCwd={() => setSyncTerminalCwd((s) => !s)}
+                    onClose={() => setTerminalOpen(false)}
+                    onToast={onToast}
+                  />
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Entry Context Menu */}
+      {contextMenu && (
+        <div
+          className="fixed z-50 min-w-[180px] rounded-xl border shadow-xl p-1 text-xs"
+          style={{
+            top: Math.min(contextMenu.y, window.innerHeight - 240),
+            left: Math.min(contextMenu.x, window.innerWidth - 200),
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-strong)',
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          {!isDirLike(contextMenu.entry) && (
+            <button
+              type="button"
+              onClick={() => {
+                const entry = contextMenu.entry;
+                setContextMenu(null);
+                void openQuickLook(entry);
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
+              Aperçu / Éditer
+            </button>
+          )}
+          {!isDirLike(contextMenu.entry) && (
+            <button
+              type="button"
+              onClick={() => {
+                const p = contextMenu.entry.path;
+                setContextMenu(null);
+                void handleDownload([p]);
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Télécharger
+            </button>
+          )}
+          {isDirLike(contextMenu.entry) && (
+            <button
+              type="button"
+              onClick={() => {
+                const p = contextMenu.entry.path;
+                setContextMenu(null);
+                void handleTogglePinPath(p);
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
+            >
+              <Star className="w-3.5 h-3.5" />
+              Épingler en favori
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const entry = contextMenu.entry;
+              setContextMenu(null);
+              setNameInput(entry.name);
+              setNamePrompt({ kind: 'rename', entry });
+            }}
+            className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            Renommer
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const entry = contextMenu.entry;
+              setContextMenu(null);
+              setChmodEntry(entry);
+            }}
+            className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
+          >
+            <Shield className="w-3.5 h-3.5" />
+            Permissions (chmod)
+          </button>
+          <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+          <button
+            type="button"
+            onClick={() => {
+              const entry = contextMenu.entry;
+              setContextMenu(null);
+              void handleDeleteEntry(entry);
+            }}
+            className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left text-[var(--status-danger)] cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Supprimer
+          </button>
+        </div>
+      )}
+
+      {/* Modals & Drawers */}
+      <SshHostModal
+        open={hostModalOpen}
+        editing={editingHost}
+        onClose={() => setHostModalOpen(false)}
+        onSaved={(profile) => {
+          onConfigChanged();
+          setActiveHostId(profile.id);
+          onToast(`Serveur « ${profile.name} » enregistré ✨`);
+        }}
+        onToast={onToast}
+      />
+
+      <SshHostKeyModal
+        challenge={hostKeyChallenge}
+        onResolve={(challengeId, approved) => {
+          setHostKeyChallenge(null);
+          void api.sshResolveHostKeyChallenge(challengeId, approved);
+        }}
+      />
+
+      {/* Interactive Password / Passphrase Prompt */}
+      <Modal
+        open={Boolean(authPrompt)}
+        onClose={() => {
+          if (authPrompt) void api.sshSubmitAuthPrompt(authPrompt.prompt_id, null);
+          setAuthPrompt(null);
+        }}
+        title={
+          authPrompt?.kind === 'key_passphrase'
+            ? 'Passphrase de clé SSH'
+            : 'Authentification SSH'
+        }
+        maxWidth="max-w-sm"
+      >
+        <form
+          className="p-5 flex flex-col gap-3 text-xs"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!authPrompt) return;
+            const id = authPrompt.prompt_id;
+            const val = authSecretInput;
+            setAuthPrompt(null);
+            setAuthSecretInput('');
+            void api.sshSubmitAuthPrompt(id, val);
+          }}
+        >
+          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+            <KeyRound className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            <span className="truncate font-mono">{authPrompt?.target_label}</span>
+          </div>
+          {authPrompt?.message && (
+            <p className="text-[11px] text-[var(--text-muted)]">{authPrompt.message}</p>
+          )}
+          <input
+            type="password"
+            autoFocus
+            value={authSecretInput}
+            onChange={(e) => setAuthSecretInput(e.target.value)}
+            placeholder="Saisir le secret (en mémoire uniquement)"
+            className="px-3 py-2 rounded-xl border bg-[var(--bg-elevated)] outline-none"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (authPrompt) void api.sshSubmitAuthPrompt(authPrompt.prompt_id, null);
+                setAuthPrompt(null);
+              }}
+              className="px-3 py-1.5 rounded-lg border hover:bg-[var(--bg-elevated)] cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-1.5 rounded-lg font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: 'var(--accent-strong)' }}
+            >
+              Valider
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(namePrompt)}
+        onClose={() => setNamePrompt(null)}
+        title={
+          namePrompt?.kind === 'mkdir'
+            ? 'Nouveau dossier'
+            : namePrompt?.kind === 'touch'
+              ? 'Nouveau fichier'
+              : 'Renommer'
+        }
+        maxWidth="max-w-sm"
+      >
+        <form className="p-5 flex flex-col gap-3 text-xs" onSubmit={handleNamePromptSubmit}>
+          <input
+            type="text"
+            autoFocus
+            value={nameInput}
+            onChange={(e) => setNameInput(e.target.value)}
+            placeholder="Nom…"
+            className="px-3 py-2 rounded-xl border bg-[var(--bg-elevated)] font-mono outline-none"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setNamePrompt(null)}
+              className="px-3 py-1.5 rounded-lg border hover:bg-[var(--bg-elevated)] cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              disabled={!nameInput.trim()}
+              className="px-4 py-1.5 rounded-lg font-semibold text-white disabled:opacity-40 cursor-pointer"
+              style={{ backgroundColor: 'var(--accent-strong)' }}
+            >
+              Confirmer
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <SshChmodModal
+        open={Boolean(chmodEntry)}
+        entry={chmodEntry}
+        onClose={() => setChmodEntry(null)}
+        onApply={async (path, mode) => {
+          if (!activeHostId) return;
+          try {
+            await api.sshChmod(activeHostId, path, mode);
+            onToast('Permissions mises à jour.');
+            await loadDirectory(activeHostId, currentPath, false);
+          } catch (e) {
+            onToast(String(e));
+          }
+        }}
+      />
+
+      <SshQuickLook
+        open={qlOpen}
+        hostId={activeHostId ?? ''}
+        preview={qlPreview}
+        loading={qlLoading}
+        error={qlError}
+        saving={qlSaving}
+        onClose={() => setQlOpen(false)}
+        onSave={handleSaveQuickLook}
+        onDownload={(path) => void handleDownload([path])}
+      />
+
+      <SshTransferDrawer
+        open={transferDrawerOpen}
+        items={transfers}
+        onClose={() => setTransferDrawerOpen(false)}
+        onCancel={(id) => void api.sshCancelTransfer(id)}
+        onClearFinished={() => {
+          void api
+            .sshClearFinishedTransfers()
+            .then(() => api.sshListTransfers().then(setTransfers))
+            .catch(() => {});
+        }}
+      />
+    </div>
+  );
+}

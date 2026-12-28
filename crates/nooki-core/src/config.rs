@@ -4,9 +4,38 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::fsutil::{ensure_private_dir, write_atomic};
 use crate::migrate::{migrate_from_legacy_sources, LegacySources};
-use crate::models::{NookiConfig, SpaceEntry, SpaceKind, CURRENT_CONFIG_VERSION};
+use crate::models::{NookiConfig, SpaceEntry, SpaceKind, SshConfig, CURRENT_CONFIG_VERSION};
 
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
+
+fn sanitize_ssh_config(ssh: &mut SshConfig) {
+    for h in &mut ssh.hosts {
+        h.name = h.name.trim().to_string();
+        h.host = h.host.trim().to_string();
+        h.user = h.user.trim().to_string();
+        if h.port == 0 {
+            h.port = 22;
+        }
+        h.key_path = h
+            .key_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        h.proxy_jump = h
+            .proxy_jump
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        h.default_path = h
+            .default_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+    }
+}
 
 pub fn config_guard() -> Result<MutexGuard<'static, ()>, String> {
     CONFIG_LOCK
@@ -76,6 +105,7 @@ pub fn load_nooki_config() -> Result<NookiConfig, String> {
         }
     }
     cfg.terminal.font_size = cfg.terminal.font_size.clamp(10, 24);
+    sanitize_ssh_config(&mut cfg.ssh);
     Ok(cfg)
 }
 
@@ -89,6 +119,7 @@ pub fn save_nooki_config(cfg: &NookiConfig) -> Result<(), String> {
     }
     sanitized.terminal.font_size = sanitized.terminal.font_size.clamp(10, 24);
     sanitized.terminal.shell = sanitized.terminal.shell.trim().to_string();
+    sanitize_ssh_config(&mut sanitized.ssh);
     let path = config_file_path()?;
     let json = serde_json::to_string_pretty(&sanitized)
         .map_err(|e| format!("Sérialisation config Nooki impossible: {e}"))?;

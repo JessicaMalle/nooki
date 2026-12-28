@@ -6,6 +6,7 @@ import {
   Moon,
   RefreshCw,
   Search,
+  Server,
   Zap,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
@@ -19,7 +20,7 @@ interface UniversalCommandPaletteProps {
   onClose: () => void;
   onSelectHit: (hit: UniversalSearchHit) => void;
   onSelectSpace: (spaceId: string) => void;
-  onAction: (action: 'sanctuary_zen' | 'quick_capture' | 'tasks' | 'forge' | 'reindex') => void;
+  onAction: (action: 'sanctuary_zen' | 'quick_capture' | 'tasks' | 'forge' | 'ssh' | 'reindex') => void;
 }
 
 export function UniversalCommandPalette({
@@ -134,6 +135,19 @@ export function UniversalCommandPalette({
                 >
                   <CheckSquare className="w-3.5 h-3.5 text-[var(--accent)]" />
                   Afficher toutes mes tâches
+                </button>
+              )}
+              {modules.ssh && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAction('ssh');
+                    onClose();
+                  }}
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
+                >
+                  <Server className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  Ouvrir Serveurs & SSH (SFTP Finder)
                 </button>
               )}
               {modules.forge && (
