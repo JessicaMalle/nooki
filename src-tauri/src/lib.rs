@@ -59,6 +59,8 @@ pub fn run() {
             let ssh_tx_handle = app.handle().clone();
             let ssh_pty_out_handle = app.handle().clone();
             let ssh_pty_chg_handle = app.handle().clone();
+            let ssh_log_chunk_handle = app.handle().clone();
+            let ssh_log_closed_handle = app.handle().clone();
             ssh_for_setup.set_callbacks(SshCallbacks {
                 on_connection_changed: Some(Arc::new(move |info| {
                     let _ = ssh_conn_handle.emit("nooki:ssh-connection-changed", info);
@@ -82,6 +84,12 @@ pub fn run() {
                             host_id: host_id.to_string(),
                         },
                     );
+                })),
+                on_log_chunk: Some(Arc::new(move |ev| {
+                    let _ = ssh_log_chunk_handle.emit("nooki:ssh-log-chunk", ev);
+                })),
+                on_log_closed: Some(Arc::new(move |ev| {
+                    let _ = ssh_log_closed_handle.emit("nooki:ssh-log-closed", ev);
                 })),
             });
 
@@ -354,6 +362,14 @@ pub fn run() {
             commands::ssh::ssh_terminal_cd,
             commands::ssh::ssh_terminal_clear_scrollback,
             commands::ssh::ssh_terminal_close_session,
+            commands::ssh::ssh_search_remote,
+            commands::ssh::ssh_fetch_metrics,
+            commands::ssh::ssh_list_systemd_units,
+            commands::ssh::ssh_control_systemd_unit,
+            commands::ssh::ssh_list_docker_containers,
+            commands::ssh::ssh_control_docker_container,
+            commands::ssh::ssh_start_log_stream,
+            commands::ssh::ssh_stop_log_stream,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Nooki application");

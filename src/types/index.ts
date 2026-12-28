@@ -261,6 +261,72 @@ export interface SshPtySessionsChangedEvent {
   host_id: string;
 }
 
+export type RemoteSearchMode = 'filename' | 'content';
+
+export interface RemoteSearchHit {
+  path: string;
+  line_number: number | null;
+  snippet: string | null;
+}
+
+export interface RemoteDiskMetric {
+  filesystem: string;
+  mount: string;
+  total_bytes: number;
+  used_bytes: number;
+  avail_bytes: number;
+}
+
+export interface RemoteSystemMetrics {
+  hostname: string;
+  kernel: string;
+  uptime_secs: number | null;
+  cpu_cores: number;
+  load_1: number | null;
+  load_5: number | null;
+  load_15: number | null;
+  mem_total_bytes: number;
+  mem_used_bytes: number;
+  swap_total_bytes: number;
+  swap_used_bytes: number;
+  disks: RemoteDiskMetric[];
+  has_systemctl: boolean;
+  has_docker: boolean;
+  has_rg: boolean;
+  collected_at: number;
+}
+
+export interface SystemdUnitInfo {
+  unit: string;
+  load_state: string;
+  active_state: string;
+  sub_state: string;
+  description: string;
+}
+
+export interface DockerContainerInfo {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: string;
+}
+
+export type SshLogSourceKind = 'file' | 'systemd' | 'docker';
+
+export interface SshLogChunkEvent {
+  stream_id: string;
+  host_id: string;
+  data: string;
+}
+
+export interface SshLogClosedEvent {
+  stream_id: string;
+  host_id: string;
+  reason: string | null;
+}
+
 export interface TerminalConfig {
   shell: string;
   font_size: number;

@@ -6,10 +6,13 @@ use russh::client::Handle;
 use russh_sftp::client::SftpSession;
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
+use crate::exec::{self, LogChunkCallback, LogClosedCallback, SshLogStreamManager};
 use crate::host_config::validate_host_profile;
 use crate::models::{
-    RemoteDirEntry, RemoteFilePreview, RemoteFileStat, SshAuthPrompt, SshConnectionInfo,
-    SshConnectionState, SshHostKeyChallenge, SshPtyAttachPayload, SshPtySessionInfo, TransferItem,
+    DockerContainerInfo, RemoteDirEntry, RemoteFilePreview, RemoteFileStat, RemoteSearchHit,
+    RemoteSearchMode, RemoteSystemMetrics, SshAuthPrompt, SshConnectionInfo, SshConnectionState,
+    SshHostKeyChallenge, SshLogSourceKind, SshPtyAttachPayload, SshPtySessionInfo, SystemdUnitInfo,
+    TransferItem,
 };
 use crate::pty::{PtyChangedCallback, PtyOutputCallback, SshPtyManager};
 use crate::secrets::{default_secret_store, host_passphrase_key, host_password_key, SecretStore};
@@ -25,6 +28,8 @@ pub struct SshCallbacks {
     pub on_transfer_update: Option<Arc<dyn Fn(TransferItem) + Send + Sync>>,
     pub on_pty_output: Option<PtyOutputCallback>,
     pub on_pty_sessions_changed: Option<PtyChangedCallback>,
+    pub on_log_chunk: Option<LogChunkCallback>,
+    pub on_log_closed: Option<LogClosedCallback>,
 }
 
 struct ActiveSession {
@@ -42,6 +47,7 @@ pub struct SshManager {
     secrets: Arc<dyn SecretStore>,
     transfers: TransferQueue,
     pty: SshPtyManager,
+    logs: SshLogStreamManager,
 }
 
 impl Default for SshManager {
@@ -61,6 +67,7 @@ impl SshManager {
             secrets,
             transfers: TransferQueue::default(),
             pty: SshPtyManager::default(),
+            logs: SshLogStreamManager::default(),
         }
     }
 
@@ -70,6 +77,10 @@ impl SshManager {
         self.pty.set_callbacks(
             callbacks.on_pty_output.clone(),
             callbacks.on_pty_sessions_changed.clone(),
+        );
+        self.logs.set_callbacks(
+            callbacks.on_log_chunk.clone(),
+            callbacks.on_log_closed.clone(),
         );
         *self.callbacks.lock().unwrap_or_else(|e| e.into_inner()) = callbacks;
     }
@@ -308,6 +319,7 @@ impl SshManager {
     }
 
     pub async fn disconnect(&self, host_id: &str) {
+        self.logs.stop_host_streams(host_id);
         self.pty.close_host_sessions(host_id);
         let removed = self.sessions.lock().await.remove(host_id);
         if let Some(sess) = removed {
@@ -329,6 +341,7 @@ impl SshManager {
     }
 
     pub fn disconnect_all_blocking_safe(&self) {
+        self.logs.stop_all();
         self.pty.close_all();
         // Cancel any pending prompts
         for (_, tx) in self
@@ -582,5 +595,73 @@ impl SshManager {
 
     pub fn close_pty_session(&self, session_id: &str) -> Result<(), String> {
         self.pty.close_session(session_id)
+    }
+
+    // ── Phase 3: Search, Metrics, Systemd, Docker & Live Logs ────────
+
+    pub async fn search_remote(
+        &self,
+        host_id: &str,
+        base_path: &str,
+        query: &str,
+        mode: RemoteSearchMode,
+    ) -> Result<Vec<RemoteSearchHit>, String> {
+        let handle = self.get_handle(host_id).await?;
+        exec::remote_search(&handle, base_path, query, mode).await
+    }
+
+    pub async fn fetch_metrics(&self, host_id: &str) -> Result<RemoteSystemMetrics, String> {
+        let handle = self.get_handle(host_id).await?;
+        exec::fetch_system_metrics(&handle).await
+    }
+
+    pub async fn list_systemd_units(&self, host_id: &str) -> Result<Vec<SystemdUnitInfo>, String> {
+        let handle = self.get_handle(host_id).await?;
+        exec::list_systemd_units(&handle).await
+    }
+
+    pub async fn control_systemd_unit(
+        &self,
+        host_id: &str,
+        unit: &str,
+        action: &str,
+    ) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        exec::control_systemd_unit(&handle, unit, action).await
+    }
+
+    pub async fn list_docker_containers(
+        &self,
+        host_id: &str,
+    ) -> Result<Vec<DockerContainerInfo>, String> {
+        let handle = self.get_handle(host_id).await?;
+        exec::list_docker_containers(&handle).await
+    }
+
+    pub async fn control_docker_container(
+        &self,
+        host_id: &str,
+        target: &str,
+        action: &str,
+    ) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        exec::control_docker_container(&handle, target, action).await
+    }
+
+    pub async fn start_log_stream(
+        &self,
+        host_id: &str,
+        source_kind: SshLogSourceKind,
+        target: &str,
+        tail_lines: u32,
+    ) -> Result<String, String> {
+        let handle = self.get_handle(host_id).await?;
+        self.logs
+            .start_stream(host_id, &handle, source_kind, target, tail_lines)
+            .await
+    }
+
+    pub fn stop_log_stream(&self, stream_id: &str) -> bool {
+        self.logs.stop_stream(stream_id)
     }
 }

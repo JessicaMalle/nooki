@@ -75,15 +75,21 @@ import type {
   VaultGitStatusInfo,
   VaultSyncResult,
   DiscoveredSshHost,
+  DockerContainerInfo,
   LocalSshKeyInfo,
   RemoteFilePreview,
   RemoteFileStat,
+  RemoteSearchHit,
+  RemoteSearchMode,
+  RemoteSystemMetrics,
   SshConfig,
   SshConnectionInfo,
   SshHostProfile,
   SshListDirResponse,
+  SshLogSourceKind,
   SshPtyAttachPayload,
   SshPtySessionInfo,
+  SystemdUnitInfo,
   TransferItem,
 } from '@/types';
 
@@ -919,6 +925,22 @@ export const api = {
     invoke<void>('ssh_terminal_clear_scrollback', { sessionId }),
   sshTerminalCloseSession: (sessionId: string) =>
     invoke<void>('ssh_terminal_close_session', { sessionId }),
+  sshSearchRemote: (hostId: string, basePath: string, query: string, mode: RemoteSearchMode) =>
+    invoke<RemoteSearchHit[]>('ssh_search_remote', { hostId, basePath, query, mode }),
+  sshFetchMetrics: (hostId: string) =>
+    invoke<RemoteSystemMetrics>('ssh_fetch_metrics', { hostId }),
+  sshListSystemdUnits: (hostId: string) =>
+    invoke<SystemdUnitInfo[]>('ssh_list_systemd_units', { hostId }),
+  sshControlSystemdUnit: (hostId: string, unit: string, action: 'start' | 'stop' | 'restart' | 'reload') =>
+    invoke<string>('ssh_control_systemd_unit', { hostId, unit, action }),
+  sshListDockerContainers: (hostId: string) =>
+    invoke<DockerContainerInfo[]>('ssh_list_docker_containers', { hostId }),
+  sshControlDockerContainer: (hostId: string, target: string, action: 'start' | 'stop' | 'restart') =>
+    invoke<string>('ssh_control_docker_container', { hostId, target, action }),
+  sshStartLogStream: (hostId: string, sourceKind: SshLogSourceKind, target: string, tailLines = 100) =>
+    invoke<string>('ssh_start_log_stream', { hostId, sourceKind, target, tailLines }),
+  sshStopLogStream: (streamId: string) =>
+    invoke<boolean>('ssh_stop_log_stream', { streamId }),
 };
 
 export async function pickFiles(title = 'Choisir des fichiers'): Promise<string[]> {

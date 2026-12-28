@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -22,6 +23,8 @@ import {
   PlugZap,
   Plus,
   RefreshCw,
+  ScrollText,
+  Search,
   Server,
   Shield,
   Star,
@@ -29,6 +32,11 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import {
+  SshAdminPanel,
+  type AdminSubTab,
+  type LogStreamTarget,
+} from '@/components/ssh/SshAdminPanel';
 import { SshChmodModal } from '@/components/ssh/SshChmodModal';
 import { SshGridView } from '@/components/ssh/SshGridView';
 import { SshHostKeyModal } from '@/components/ssh/SshHostKeyModal';
@@ -39,6 +47,7 @@ import {
   type MillerColumnData,
 } from '@/components/ssh/SshMillerColumns';
 import { SshQuickLook } from '@/components/ssh/SshQuickLook';
+import { SshSearchModal } from '@/components/ssh/SshSearchModal';
 import { SshTerminalDrawer } from '@/components/ssh/SshTerminalDrawer';
 import { SshTransferDrawer } from '@/components/ssh/SshTransferDrawer';
 import {
@@ -140,6 +149,12 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalHeight, setTerminalHeight] = useState(260);
   const [resizingTerminal, setResizingTerminal] = useState(false);
+
+  // Phase 3: Admin & Remote Search
+  const [workspaceSection, setWorkspaceSection] = useState<'finder' | 'admin'>('finder');
+  const [adminInitialTab, setAdminInitialTab] = useState<AdminSubTab>('metrics');
+  const [pendingLogTarget, setPendingLogTarget] = useState<LogStreamTarget | null>(null);
+  const [searchModalOpen, setSearchModalOpen] = useState(false);
 
   const activeHost = useMemo(
     () => hosts.find((h) => h.id === activeHostId) ?? null,
@@ -631,10 +646,13 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
             <button
               key={mode}
               type="button"
-              aria-pressed={viewMode === mode}
-              onClick={() => setViewMode(mode)}
+              aria-pressed={workspaceSection === 'finder' && viewMode === mode}
+              onClick={() => {
+                setWorkspaceSection('finder');
+                setViewMode(mode);
+              }}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                viewMode === mode
+                workspaceSection === 'finder' && viewMode === mode
                   ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
@@ -646,6 +664,34 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
         </nav>
 
         <div className="flex items-center justify-end gap-1.5 justify-self-end">
+          {isConnected && (
+            <>
+              <button
+                type="button"
+                onClick={() => setSearchModalOpen(true)}
+                title="Recherche distante (rg / find)"
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminInitialTab('metrics');
+                  setWorkspaceSection((s) => (s === 'admin' ? 'finder' : 'admin'));
+                }}
+                title="Administration serveur (Monitoring, systemd, Docker, Logs)"
+                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+                  workspaceSection === 'admin'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
+                }`}
+              >
+                <Activity className="w-4 h-4" />
+              </button>
+            </>
+          )}
+
           <button
             type="button"
             onClick={() => setShowHidden((h) => !h)}
@@ -928,6 +974,16 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
             </div>
           ) : (
             <>
+              {workspaceSection === 'admin' ? (
+                <SshAdminPanel
+                  hostId={activeHost.id}
+                  initialSubTab={adminInitialTab}
+                  initialLogTarget={pendingLogTarget}
+                  onConsumeInitialLogTarget={() => setPendingLogTarget(null)}
+                  onToast={onToast}
+                />
+              ) : (
+                <>
               {/* Finder Path / Action Toolbar */}
               <div
                 className="h-11 px-3 border-b flex items-center gap-2 shrink-0 text-xs"
@@ -1162,6 +1218,8 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
                   />
                 )}
               </div>
+                </>
+              )}
 
               {/* Resizable SSH Terminal Drawer */}
               {terminalOpen && (
@@ -1224,6 +1282,22 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
             >
               <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
               Aperçu / Éditer
+            </button>
+          )}
+          {!isDirLike(contextMenu.entry) && (
+            <button
+              type="button"
+              onClick={() => {
+                const entry = contextMenu.entry;
+                setContextMenu(null);
+                setPendingLogTarget({ sourceKind: 'file', target: entry.path });
+                setAdminInitialTab('logs');
+                setWorkspaceSection('admin');
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
+            >
+              <ScrollText className="w-3.5 h-3.5 text-[var(--status-info)]" />
+              Suivre les logs (tail -f)
             </button>
           )}
           {!isDirLike(contextMenu.entry) && (
@@ -1450,6 +1524,35 @@ export function SshWorkspace({ config, onConfigChanged, onToast }: SshWorkspaceP
         onClose={() => setQlOpen(false)}
         onSave={handleSaveQuickLook}
         onDownload={(path) => void handleDownload([path])}
+      />
+
+      <SshSearchModal
+        open={searchModalOpen}
+        hostId={activeHostId ?? ''}
+        defaultBasePath={currentPath}
+        onClose={() => setSearchModalOpen(false)}
+        onOpenFile={(path) => {
+          void openQuickLook({
+            name: path.split('/').pop() ?? path,
+            path,
+            kind: 'file',
+            symlink_is_dir: false,
+            symlink_target: null,
+            size: 0,
+            modified_at: null,
+            permissions_octal: null,
+            permissions_display: '----------',
+            uid: null,
+            gid: null,
+            is_hidden: false,
+          });
+        }}
+        onNavigateDir={(dirPath) => {
+          if (activeHostId) {
+            setWorkspaceSection('finder');
+            void loadDirectory(activeHostId, dirPath, true);
+          }
+        }}
       />
 
       <SshTransferDrawer

@@ -171,3 +171,89 @@ pub struct SshPtyOutputEvent {
 pub struct SshPtySessionsChangedEvent {
     pub host_id: String,
 }
+
+// ── Phase 3: Remote Search, Metrics, Systemd, Docker & Live Logs ─────
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RemoteSearchMode {
+    Filename,
+    Content,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteSearchHit {
+    pub path: String,
+    pub line_number: Option<u32>,
+    pub snippet: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteDiskMetric {
+    pub filesystem: String,
+    pub mount: String,
+    pub total_bytes: u64,
+    pub used_bytes: u64,
+    pub avail_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteSystemMetrics {
+    pub hostname: String,
+    pub kernel: String,
+    pub uptime_secs: Option<u64>,
+    pub cpu_cores: u32,
+    pub load_1: Option<f64>,
+    pub load_5: Option<f64>,
+    pub load_15: Option<f64>,
+    pub mem_total_bytes: u64,
+    pub mem_used_bytes: u64,
+    pub swap_total_bytes: u64,
+    pub swap_used_bytes: u64,
+    pub disks: Vec<RemoteDiskMetric>,
+    pub has_systemctl: bool,
+    pub has_docker: bool,
+    pub has_rg: bool,
+    pub collected_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SystemdUnitInfo {
+    pub unit: String,
+    pub load_state: String,
+    pub active_state: String,
+    pub sub_state: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DockerContainerInfo {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub status: String,
+    pub ports: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SshLogSourceKind {
+    File,
+    Systemd,
+    Docker,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SshLogChunkEvent {
+    pub stream_id: String,
+    pub host_id: String,
+    pub data: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SshLogClosedEvent {
+    pub stream_id: String,
+    pub host_id: String,
+    pub reason: Option<String>,
+}

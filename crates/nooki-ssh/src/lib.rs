@@ -1,3 +1,4 @@
+pub mod exec;
 pub mod host_config;
 pub mod known_hosts;
 pub mod manager;
@@ -18,9 +19,10 @@ pub use known_hosts::{
 };
 pub use manager::{SshCallbacks, SshManager};
 pub use models::{
-    RemoteDirEntry, RemoteEntryKind, RemoteFilePreview, RemoteFileStat, SshAuthPrompt,
+    DockerContainerInfo, RemoteDirEntry, RemoteDiskMetric, RemoteEntryKind, RemoteFilePreview,
+    RemoteFileStat, RemoteSearchHit, RemoteSearchMode, RemoteSystemMetrics, SshAuthPrompt,
     SshAuthPromptKind, SshConnectionInfo, SshConnectionState, SshHostKeyChallenge,
-    SshPtyAttachPayload, SshPtyOutputEvent, SshPtySessionInfo, TransferDirection, TransferItem,
-    TransferState,
+    SshLogChunkEvent, SshLogClosedEvent, SshLogSourceKind, SshPtyAttachPayload, SshPtyOutputEvent,
+    SshPtySessionInfo, SystemdUnitInfo, TransferDirection, TransferItem, TransferState,
 };
 pub use secrets::{default_secret_store, InMemorySecretStore, SecretStore};

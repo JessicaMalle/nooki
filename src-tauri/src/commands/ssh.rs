@@ -4,8 +4,9 @@ use nooki_core::config::{config_guard, load_nooki_config, save_nooki_config};
 use nooki_core::models::{SshConfig, SshHostProfile};
 use nooki_ssh::{
     discover_local_ssh_keys, parse_ssh_config_default, validate_host_profile, DiscoveredSshHost,
-    LocalSshKeyInfo, RemoteDirEntry, RemoteFilePreview, RemoteFileStat, SshConnectionInfo,
-    SshManager, SshPtyAttachPayload, SshPtySessionInfo, TransferItem,
+    DockerContainerInfo, LocalSshKeyInfo, RemoteDirEntry, RemoteFilePreview, RemoteFileStat,
+    RemoteSearchHit, RemoteSearchMode, RemoteSystemMetrics, SshConnectionInfo, SshLogSourceKind,
+    SshManager, SshPtyAttachPayload, SshPtySessionInfo, SystemdUnitInfo, TransferItem,
 };
 use tauri::{AppHandle, State};
 use uuid::Uuid;
@@ -462,4 +463,90 @@ pub fn ssh_terminal_close_session(
     session_id: String,
 ) -> Result<(), String> {
     manager.close_pty_session(&session_id)
+}
+
+// ── Phase 3: Remote Search, Metrics, Systemd, Docker & Live Logs ─────
+
+#[tauri::command]
+pub async fn ssh_search_remote(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    base_path: String,
+    query: String,
+    mode: RemoteSearchMode,
+) -> Result<Vec<RemoteSearchHit>, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .search_remote(&host_id, &base_path, &query, mode)
+        .await
+}
+
+#[tauri::command]
+pub async fn ssh_fetch_metrics(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+) -> Result<RemoteSystemMetrics, String> {
+    ensure_ssh_enabled()?;
+    manager.fetch_metrics(&host_id).await
+}
+
+#[tauri::command]
+pub async fn ssh_list_systemd_units(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+) -> Result<Vec<SystemdUnitInfo>, String> {
+    ensure_ssh_enabled()?;
+    manager.list_systemd_units(&host_id).await
+}
+
+#[tauri::command]
+pub async fn ssh_control_systemd_unit(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    unit: String,
+    action: String,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager.control_systemd_unit(&host_id, &unit, &action).await
+}
+
+#[tauri::command]
+pub async fn ssh_list_docker_containers(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+) -> Result<Vec<DockerContainerInfo>, String> {
+    ensure_ssh_enabled()?;
+    manager.list_docker_containers(&host_id).await
+}
+
+#[tauri::command]
+pub async fn ssh_control_docker_container(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    target: String,
+    action: String,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .control_docker_container(&host_id, &target, &action)
+        .await
+}
+
+#[tauri::command]
+pub async fn ssh_start_log_stream(
+    manager: State<'_, Arc<SshManager>>,
+    host_id: String,
+    source_kind: SshLogSourceKind,
+    target: String,
+    tail_lines: Option<u32>,
+) -> Result<String, String> {
+    ensure_ssh_enabled()?;
+    manager
+        .start_log_stream(&host_id, source_kind, &target, tail_lines.unwrap_or(100))
+        .await
+}
+
+#[tauri::command]
+pub fn ssh_stop_log_stream(manager: State<'_, Arc<SshManager>>, stream_id: String) -> bool {
+    manager.stop_log_stream(&stream_id)
 }
