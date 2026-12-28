@@ -1,6 +1,6 @@
 [package]
 name = "docnook-cli"
-version = "0.4.1"
+version = "0.5.0"
 description = "Headless CLI and MCP server for Nooki (DocNook Harness, Tasks, Sanctuary & Git)"
 authors = ["Jessica"]
 edition = "2021"
