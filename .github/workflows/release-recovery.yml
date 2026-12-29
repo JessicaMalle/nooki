@@ -1,0 +1,52 @@
+name: Recover unassigned release builds
+
+on:
+  workflow_run:
+    workflows: ["Release Nooki"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry-unassigned:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.run_attempt < 4 &&
+      contains(fromJSON('["cancelled","failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      # No checkout, dependencies, artifacts or signing secrets in this job.
+      - name: Retry a build only when GitHub reports that no runner acquired it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          ROOT="repos/$GITHUB_REPOSITORY"
+          RUN="$ROOT/actions/runs/$RUN_ID"
+          CURRENT=$(gh api "$RUN")
+          jq -e --arg sha "$HEAD_SHA" --argjson attempt "$ATTEMPT" '
+            .status == "completed" and .run_attempt == $attempt and .head_sha == $sha
+            and .path == ".github/workflows/release.yml"
+          ' <<< "$CURRENT" >/dev/null || exit 0
+          JOBS=$(gh api "$RUN/jobs?filter=latest&per_page=100")
+          # Never restart manual cancellations or runs containing a failed check.
+          JOB=$(jq -r '
+            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+            | select(length == 1) | .[0]
+            | select(.conclusion == "cancelled" and (.runner_name // "") == "")
+            | select(.name | startswith("Build Nooki (")) | .id
+          ' <<< "$JOBS")
+          [[ "$JOB" =~ ^[0-9]+$ ]] || exit 0
+          ANNOTATIONS=$(gh api "$ROOT/check-runs/$JOB/annotations")
+          jq -e 'any(.[]; .message | contains("The job was not acquired by Runner of type hosted"))' \
+            <<< "$ANNOTATIONS" >/dev/null || exit 0
+          echo "Retrying unassigned build $JOB for release run $RUN_ID."
+          gh api --method POST "$ROOT/actions/jobs/$JOB/rerun"
