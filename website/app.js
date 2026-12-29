@@ -115,6 +115,9 @@
       galleryPrev: "Capture précédente",
       galleryNext: "Capture suivante",
       galleryClose: "Fermer l'aperçu",
+      galleryPause: "Mettre en pause le défilement",
+      galleryPlay: "Reprendre le défilement",
+      galleryCarouselAria: "Galerie de captures Nooki",
       pillarsKicker: "Conçu pour durer",
       pillarsTitle: "Tout ce qu'il faut, rien de superflu",
       pillarsIntro:
@@ -286,6 +289,9 @@
       galleryPrev: "Previous screenshot",
       galleryNext: "Next screenshot",
       galleryClose: "Close preview",
+      galleryPause: "Pause slideshow",
+      galleryPlay: "Resume slideshow",
+      galleryCarouselAria: "Nooki screenshot carousel",
       pillarsKicker: "Built to last",
       pillarsTitle: "Everything you need, nothing you don't",
       pillarsIntro:
@@ -505,14 +511,37 @@
       const rendered = getStoredScheme() ?? getSystemScheme();
       const target = rendered === "dark" ? "light" : "dark";
       const matchesSystem = target === getSystemScheme();
-      try {
-        if (matchesSystem) {
-          localStorage.removeItem(STORAGE_THEME);
-        } else {
-          localStorage.setItem(STORAGE_THEME, target);
-        }
-      } catch {}
-      applyScheme(matchesSystem ? null : target);
+      const commit = () => {
+        try {
+          if (matchesSystem) {
+            localStorage.removeItem(STORAGE_THEME);
+          } else {
+            localStorage.setItem(STORAGE_THEME, target);
+          }
+        } catch {}
+        applyScheme(matchesSystem ? null : target);
+      };
+
+      if (typeof document.startViewTransition === "function" && prefersMotion()) {
+        const rect = themeBtn.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const radius = Math.hypot(
+          Math.max(x, window.innerWidth - x),
+          Math.max(y, window.innerHeight - y)
+        );
+        const root = document.documentElement;
+        root.style.setProperty("--vt-x", `${x.toFixed(1)}px`);
+        root.style.setProperty("--vt-y", `${y.toFixed(1)}px`);
+        root.style.setProperty("--vt-r", `${radius.toFixed(1)}px`);
+        root.setAttribute("data-vt", "theme");
+        const vt = document.startViewTransition(commit);
+        vt.finished.finally(() => {
+          root.removeAttribute("data-vt");
+        });
+      } else {
+        commit();
+      }
     });
   }
 
@@ -1330,11 +1359,15 @@
     } catch {}
   });
 
-  /* ---------------- Real App Screenshot Gallery & Lightbox ---------------- */
+  /* ---------------- Real App 3D Coverflow Gallery & Animated Lightbox ---------------- */
+  const AUTOPLAY_MS = 5500;
   const GALLERY_SLIDES = [
     {
       id: "git",
       src: "assets/screenshots/git.png",
+      webp: "assets/screenshots/git.webp",
+      glow: "rgba(124, 58, 237, 0.36)",
+      glow2: "rgba(236, 72, 153, 0.22)",
       fr: {
         label: "Git",
         title: "Git & multi-remotes",
@@ -1351,6 +1384,9 @@
     {
       id: "tickets",
       src: "assets/screenshots/tickets.png",
+      webp: "assets/screenshots/tickets.webp",
+      glow: "rgba(245, 158, 11, 0.30)",
+      glow2: "rgba(124, 58, 237, 0.24)",
       fr: {
         label: "Tickets Kanban",
         title: "Tickets Kanban & verrou agent MCP (⌘3)",
@@ -1367,6 +1403,9 @@
     {
       id: "docs",
       src: "assets/screenshots/docs.png",
+      webp: "assets/screenshots/docs.webp",
+      glow: "rgba(99, 102, 241, 0.26)",
+      glow2: "rgba(20, 184, 166, 0.22)",
       fr: {
         label: "Docs (clair)",
         title: "Documentation vivante (mode clair)",
@@ -1383,6 +1422,9 @@
     {
       id: "terminal",
       src: "assets/screenshots/terminal.png",
+      webp: "assets/screenshots/terminal.webp",
+      glow: "rgba(56, 189, 248, 0.30)",
+      glow2: "rgba(139, 92, 246, 0.24)",
       fr: {
         label: "Terminal",
         title: "Terminal PTY scindé (Tokyo Night · ⌘5)",
@@ -1399,6 +1441,9 @@
     {
       id: "ssh",
       src: "assets/screenshots/ssh.png",
+      webp: "assets/screenshots/ssh.webp",
+      glow: "rgba(168, 85, 247, 0.32)",
+      glow2: "rgba(14, 165, 233, 0.20)",
       fr: {
         label: "SSH / SFTP",
         title: "Explorateur SSH/SFTP façon Finder",
@@ -1415,6 +1460,9 @@
     {
       id: "grimoire",
       src: "assets/screenshots/grimoire.png",
+      webp: "assets/screenshots/grimoire.webp",
+      glow: "rgba(132, 204, 22, 0.26)",
+      glow2: "rgba(16, 185, 129, 0.24)",
       fr: {
         label: "Grimoire",
         title: "Grimoire Markdown & tâches (Everforest)",
@@ -1431,6 +1479,9 @@
     {
       id: "themes",
       src: "assets/screenshots/themes.png",
+      webp: "assets/screenshots/themes.webp",
+      glow: "rgba(236, 72, 153, 0.30)",
+      glow2: "rgba(56, 189, 248, 0.22)",
       fr: {
         label: "24 thèmes",
         title: "24 thèmes clair/sombre & icônes",
@@ -1447,37 +1498,275 @@
   ];
 
   let activeSlideIndex = 0;
+  let userPaused = false;
+  let galleryHovered = false;
+  let galleryFocused = false;
+  let galleryInView = false;
+  let isDragging = false;
+  let dragSuppressedClick = false;
+  let autoplayTimer = null;
+  let slideEls = [];
+  let tabEls = [];
+  let thumbEls = [];
+  const preloadedWebp = new Set();
+
+  const galleryShell = document.getElementById("gallery-shell");
   const galleryTabsEl = document.getElementById("gallery-tabs");
   const galleryThumbsEl = document.getElementById("gallery-thumbs");
-  const galleryMainImg = document.getElementById("gallery-main-img");
+  const coverflowViewport = document.getElementById("coverflow-viewport");
+  const coverflowTrack = document.getElementById("coverflow-track");
+  const galleryPlayBtn = document.getElementById("gallery-play-btn");
+  const galleryCaptionText = document.getElementById("gallery-caption-text");
   const galleryCaptionTitle = document.getElementById("gallery-caption-title");
   const galleryCaptionDesc = document.getElementById("gallery-caption-desc");
   const galleryCounter = document.getElementById("gallery-counter");
-  const galleryZoomBtn = document.getElementById("gallery-zoom-btn");
-  const galleryShell = document.getElementById("gallery-shell");
   const lightboxDialog = document.getElementById("gallery-lightbox");
+  const lightboxWebp = document.getElementById("lightbox-webp");
   const lightboxImg = document.getElementById("lightbox-img");
   const lightboxTitle = document.getElementById("lightbox-title");
   const lightboxDesc = document.getElementById("lightbox-desc");
   const lightboxCounter = document.getElementById("lightbox-counter");
 
-  function setGallerySlide(idx) {
-    activeSlideIndex = ((idx % GALLERY_SLIDES.length) + GALLERY_SLIDES.length) % GALLERY_SLIDES.length;
-    renderGallery();
+  // Top-layer exit animation detection (per Modern Web Guidance)
+  let supportsDisplayTransition;
+  function canTransitionDisplay() {
+    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+    if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
+      return false;
+    }
+    const probe = document.createElement("div");
+    probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
+    document.body.appendChild(probe);
+    getComputedStyle(probe).display;
+    probe.style.display = "none";
+    supportsDisplayTransition = getComputedStyle(probe).display === "block";
+    probe.remove();
+    return supportsDisplayTransition;
   }
 
-  function renderGallery() {
-    if (!galleryMainImg || !galleryTabsEl || !galleryThumbsEl) return;
+  function supportsTopLayerExit() {
+    return Boolean(window.CSS?.supports?.("overlay", "auto") && canTransitionDisplay());
+  }
+
+  async function closeTopLayer(dialog) {
+    if (!dialog || !dialog.open) return;
+    if (!supportsTopLayerExit()) {
+      dialog.setAttribute("data-closing", "");
+      const animations = typeof dialog.getAnimations === "function"
+        ? dialog.getAnimations({ subtree: true })
+        : [];
+      if (animations.length > 0) {
+        await Promise.race([
+          Promise.allSettled(animations.map((a) => a.finished)),
+          new Promise((r) => setTimeout(r, 420))
+        ]);
+      }
+      if (!dialog.hasAttribute("data-closing")) return;
+      dialog.removeAttribute("data-closing");
+    }
+    dialog.close();
+    syncAutoplay();
+  }
+
+  function getRelativePos(idx) {
+    const len = GALLERY_SLIDES.length;
+    let delta = (idx - activeSlideIndex) % len;
+    if (delta > len / 2) delta -= len;
+    if (delta < -len / 2) delta += len;
+    if (delta >= -2 && delta <= 2) return String(delta);
+    return "hidden";
+  }
+
+  function preloadNeighborSlide() {
+    if (!galleryInView || typeof Image !== "function") return;
+    const nextIdx = (activeSlideIndex + 1) % GALLERY_SLIDES.length;
+    const url = GALLERY_SLIDES[nextIdx].webp;
+    if (preloadedWebp.has(url)) return;
+    preloadedWebp.add(url);
+    const img = new Image();
+    img.src = url;
+  }
+
+  function isAutoplayPaused() {
+    return (
+      userPaused ||
+      galleryHovered ||
+      galleryFocused ||
+      isDragging ||
+      !galleryInView ||
+      document.hidden ||
+      Boolean(lightboxDialog?.open) ||
+      !prefersMotion()
+    );
+  }
+
+  function restartProgressBar() {
+    tabEls.forEach((tab, idx) => {
+      const bar = tab.querySelector(".gallery-tab-progress");
+      if (!bar) return;
+      bar.classList.remove("is-running");
+      if (idx === activeSlideIndex && !userPaused && prefersMotion()) {
+        void bar.offsetWidth;
+        bar.classList.add("is-running");
+      }
+    });
+  }
+
+  function syncAutoplay() {
+    if (autoplayTimer) {
+      clearTimeout(autoplayTimer);
+      autoplayTimer = null;
+    }
+    const paused = isAutoplayPaused();
+    galleryShell?.classList.toggle("is-paused", paused);
+    if (galleryPlayBtn) {
+      galleryPlayBtn.setAttribute("aria-pressed", String(userPaused));
+      galleryPlayBtn.setAttribute(
+        "aria-label",
+        userPaused ? I18N[currentLang].galleryPlay : I18N[currentLang].galleryPause
+      );
+    }
+    if (!paused) {
+      autoplayTimer = setTimeout(() => {
+        setGallerySlide(activeSlideIndex + 1, { animateCaption: true });
+      }, AUTOPLAY_MS);
+    }
+  }
+
+  function mountGalleryOnce() {
+    if (!coverflowTrack || !galleryTabsEl || !galleryThumbsEl || slideEls.length > 0) return;
+
+    GALLERY_SLIDES.forEach((item, idx) => {
+      // Coverflow slide card
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "coverflow-slide";
+      card.dataset.index = String(idx);
+
+      const chrome = document.createElement("span");
+      chrome.className = "coverflow-chrome";
+      chrome.setAttribute("aria-hidden", "true");
+      const dots = document.createElement("span");
+      dots.className = "coverflow-dots";
+      dots.innerHTML = "<span></span><span></span><span></span>";
+      const chromeLabel = document.createElement("span");
+      chromeLabel.className = "coverflow-chrome-label";
+      chrome.append(dots, chromeLabel);
+
+      const media = document.createElement("span");
+      media.className = "coverflow-media";
+      const picture = document.createElement("picture");
+      const source = document.createElement("source");
+      source.srcset = item.webp;
+      source.type = "image/webp";
+      const img = document.createElement("img");
+      img.src = item.src;
+      img.width = 1680;
+      img.height = 1050;
+      img.decoding = "async";
+      img.loading = idx <= 1 || idx === GALLERY_SLIDES.length - 1 ? "eager" : "lazy";
+      picture.append(source, img);
+
+      const zoomPill = document.createElement("span");
+      zoomPill.className = "gallery-zoom-pill";
+      zoomPill.setAttribute("aria-hidden", "true");
+      zoomPill.innerHTML =
+        '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path><path d="M11 8v6"></path><path d="M8 11h6"></path></svg><span class="zoom-label"></span>';
+      media.append(picture, zoomPill);
+
+      card.append(chrome, media);
+      card.addEventListener("click", () => {
+        if (dragSuppressedClick) {
+          dragSuppressedClick = false;
+          return;
+        }
+        if (idx === activeSlideIndex) {
+          openLightbox();
+        } else {
+          setGallerySlide(idx, { animateCaption: true });
+        }
+      });
+      coverflowTrack.append(card);
+      slideEls.push(card);
+
+      // Tab pill with embedded progress bar
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "gallery-tab";
+      tab.setAttribute("role", "tab");
+      const labelSpan = document.createElement("span");
+      labelSpan.className = "gallery-tab-label";
+      const progress = document.createElement("span");
+      progress.className = "gallery-tab-progress";
+      progress.setAttribute("aria-hidden", "true");
+      tab.append(labelSpan, progress);
+      tab.addEventListener("click", () => setGallerySlide(idx, { animateCaption: true }));
+      galleryTabsEl.append(tab);
+      tabEls.push(tab);
+
+      // Thumbnail
+      const thumb = document.createElement("button");
+      thumb.type = "button";
+      thumb.className = "gallery-thumb";
+      const tPic = document.createElement("picture");
+      const tSrc = document.createElement("source");
+      tSrc.srcset = item.webp;
+      tSrc.type = "image/webp";
+      const tImg = document.createElement("img");
+      tImg.src = item.src;
+      tImg.alt = "";
+      tImg.width = 1680;
+      tImg.height = 1050;
+      tImg.loading = "lazy";
+      tImg.decoding = "async";
+      tPic.append(tSrc, tImg);
+      thumb.append(tPic);
+      thumb.addEventListener("click", () => setGallerySlide(idx, { animateCaption: true }));
+      galleryThumbsEl.append(thumb);
+      thumbEls.push(thumb);
+    });
+  }
+
+  function openLightbox() {
+    renderGallery();
+    if (lightboxDialog && typeof lightboxDialog.showModal === "function") {
+      lightboxDialog.removeAttribute("data-closing");
+      lightboxDialog.showModal();
+      syncAutoplay();
+    }
+  }
+
+  function setGallerySlide(idx, { animateCaption = false } = {}) {
+    activeSlideIndex = ((idx % GALLERY_SLIDES.length) + GALLERY_SLIDES.length) % GALLERY_SLIDES.length;
+    renderGallery({ animateCaption });
+    restartProgressBar();
+    syncAutoplay();
+    preloadNeighborSlide();
+  }
+
+  function renderGallery({ animateCaption = false } = {}) {
+    mountGalleryOnce();
+    if (!coverflowTrack) return;
+
     const slide = GALLERY_SLIDES[activeSlideIndex];
     const copy = slide[currentLang];
     const counterText = `${activeSlideIndex + 1} / ${GALLERY_SLIDES.length}`;
 
-    galleryMainImg.src = slide.src;
-    galleryMainImg.alt = copy.alt;
+    if (galleryShell) {
+      galleryShell.style.setProperty("--slide-glow", slide.glow);
+      galleryShell.style.setProperty("--slide-glow-2", slide.glow2);
+    }
+
     if (galleryCaptionTitle) galleryCaptionTitle.textContent = copy.title;
     if (galleryCaptionDesc) galleryCaptionDesc.textContent = copy.desc;
     if (galleryCounter) galleryCounter.textContent = counterText;
+    if (animateCaption && galleryCaptionText && prefersMotion()) {
+      galleryCaptionText.classList.remove("is-switching");
+      void galleryCaptionText.offsetWidth;
+      galleryCaptionText.classList.add("is-switching");
+    }
 
+    if (lightboxWebp) lightboxWebp.setAttribute("srcset", slide.webp);
     if (lightboxImg) {
       lightboxImg.src = slide.src;
       lightboxImg.alt = copy.alt;
@@ -1486,68 +1775,277 @@
     if (lightboxDesc) lightboxDesc.textContent = copy.desc;
     if (lightboxCounter) lightboxCounter.textContent = counterText;
 
-    galleryTabsEl.innerHTML = "";
-    galleryThumbsEl.innerHTML = "";
-
     GALLERY_SLIDES.forEach((item, idx) => {
       const itemCopy = item[currentLang];
       const isActive = idx === activeSlideIndex;
 
-      const tab = document.createElement("button");
-      tab.type = "button";
-      tab.className = "gallery-tab";
-      tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-selected", String(isActive));
-      tab.textContent = itemCopy.label;
-      tab.addEventListener("click", () => setGallerySlide(idx));
-      galleryTabsEl.append(tab);
+      const card = slideEls[idx];
+      if (card) {
+        const pos = getRelativePos(idx);
+        card.setAttribute("data-pos", pos);
+        card.setAttribute(
+          "aria-label",
+          isActive ? `${I18N[currentLang].galleryZoom}: ${itemCopy.title}` : itemCopy.title
+        );
+        card.tabIndex = pos === "0" || pos === "-1" || pos === "1" ? 0 : -1;
+        const chromeLabel = card.querySelector(".coverflow-chrome-label");
+        if (chromeLabel) chromeLabel.textContent = itemCopy.title;
+        const img = card.querySelector("img");
+        if (img) img.alt = isActive ? itemCopy.alt : "";
+        const zoomLabel = card.querySelector(".zoom-label");
+        if (zoomLabel) zoomLabel.textContent = I18N[currentLang].galleryZoomShort;
+      }
 
-      const thumb = document.createElement("button");
-      thumb.type = "button";
-      thumb.className = "gallery-thumb";
-      thumb.setAttribute("aria-label", itemCopy.title);
-      if (isActive) thumb.setAttribute("aria-current", "true");
-      const img = document.createElement("img");
-      img.src = item.src;
-      img.alt = "";
-      img.width = 1680;
-      img.height = 1050;
-      img.loading = "lazy";
-      img.decoding = "async";
-      thumb.append(img);
-      thumb.addEventListener("click", () => setGallerySlide(idx));
-      galleryThumbsEl.append(thumb);
+      const tab = tabEls[idx];
+      if (tab) {
+        tab.setAttribute("aria-selected", String(isActive));
+        const labelSpan = tab.querySelector(".gallery-tab-label");
+        if (labelSpan) labelSpan.textContent = itemCopy.label;
+      }
+
+      const thumb = thumbEls[idx];
+      if (thumb) {
+        thumb.setAttribute("aria-label", itemCopy.title);
+        if (isActive) thumb.setAttribute("aria-current", "true");
+        else thumb.removeAttribute("aria-current");
+      }
     });
+
+    if (galleryPlayBtn) {
+      galleryPlayBtn.setAttribute("aria-pressed", String(userPaused));
+      galleryPlayBtn.setAttribute(
+        "aria-label",
+        userPaused ? I18N[currentLang].galleryPlay : I18N[currentLang].galleryPause
+      );
+    }
   }
 
-  document.getElementById("gallery-prev-btn")?.addEventListener("click", () => setGallerySlide(activeSlideIndex - 1));
-  document.getElementById("gallery-next-btn")?.addEventListener("click", () => setGallerySlide(activeSlideIndex + 1));
-  document.getElementById("lightbox-prev")?.addEventListener("click", () => setGallerySlide(activeSlideIndex - 1));
-  document.getElementById("lightbox-next")?.addEventListener("click", () => setGallerySlide(activeSlideIndex + 1));
-  document.getElementById("lightbox-close")?.addEventListener("click", () => lightboxDialog?.close());
+  document.getElementById("gallery-prev-btn")?.addEventListener("click", () => setGallerySlide(activeSlideIndex - 1, { animateCaption: true }));
+  document.getElementById("gallery-next-btn")?.addEventListener("click", () => setGallerySlide(activeSlideIndex + 1, { animateCaption: true }));
+  document.getElementById("lightbox-prev")?.addEventListener("click", () => setGallerySlide(activeSlideIndex - 1, { animateCaption: true }));
+  document.getElementById("lightbox-next")?.addEventListener("click", () => setGallerySlide(activeSlideIndex + 1, { animateCaption: true }));
+  document.getElementById("lightbox-close")?.addEventListener("click", () => void closeTopLayer(lightboxDialog));
 
-  galleryZoomBtn?.addEventListener("click", () => {
-    renderGallery();
-    if (lightboxDialog && typeof lightboxDialog.showModal === "function") {
-      lightboxDialog.showModal();
+  galleryPlayBtn?.addEventListener("click", () => {
+    userPaused = !userPaused;
+    restartProgressBar();
+    syncAutoplay();
+  });
+
+  galleryShell?.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse") {
+      galleryHovered = true;
+      syncAutoplay();
+    }
+  });
+  galleryShell?.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse") {
+      galleryHovered = false;
+      syncAutoplay();
+    }
+  });
+  galleryShell?.addEventListener("focusin", () => {
+    galleryFocused = true;
+    syncAutoplay();
+  });
+  galleryShell?.addEventListener("focusout", (event) => {
+    if (!galleryShell.contains(event.relatedTarget)) {
+      galleryFocused = false;
+      syncAutoplay();
     }
   });
 
-  lightboxDialog?.addEventListener("click", (event) => {
-    if (event.target === lightboxDialog) lightboxDialog.close();
+  document.addEventListener("visibilitychange", syncAutoplay);
+
+  if (galleryShell && "IntersectionObserver" in window) {
+    const galleryObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          galleryInView = entry.isIntersecting;
+          if (galleryInView) {
+            preloadNeighborSlide();
+            restartProgressBar();
+          }
+          syncAutoplay();
+        }
+      },
+      { threshold: 0.25 }
+    );
+    galleryObserver.observe(galleryShell);
+  } else {
+    galleryInView = true;
+  }
+
+  // Pointer drag / swipe for 3D Coverflow
+  if (coverflowViewport) {
+    let startX = 0;
+    let startY = 0;
+    let deltaX = 0;
+    let startTime = 0;
+    let axisLocked = false;
+    let activePointerId = null;
+    let rafDrag = 0;
+
+    const flushDrag = () => {
+      rafDrag = 0;
+      coverflowViewport.style.setProperty("--drag-x", `${deltaX.toFixed(1)}px`);
+    };
+
+    const endDrag = () => {
+      if (activePointerId === null) return;
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = Math.abs(deltaX) / elapsed;
+      const moved = axisLocked;
+      const finalDx = deltaX;
+
+      activePointerId = null;
+      isDragging = false;
+      axisLocked = false;
+      deltaX = 0;
+      if (rafDrag) {
+        cancelAnimationFrame(rafDrag);
+        rafDrag = 0;
+      }
+      coverflowViewport.classList.remove("is-dragging");
+      coverflowViewport.style.setProperty("--drag-x", "0px");
+
+      if (moved && (Math.abs(finalDx) > 52 || velocity > 0.45)) {
+        dragSuppressedClick = true;
+        setGallerySlide(finalDx < 0 ? activeSlideIndex + 1 : activeSlideIndex - 1, {
+          animateCaption: true
+        });
+      } else {
+        if (moved) dragSuppressedClick = true;
+        syncAutoplay();
+      }
+    };
+
+    coverflowViewport.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 && event.pointerType === "mouse") return;
+      startX = event.clientX;
+      startY = event.clientY;
+      deltaX = 0;
+      startTime = Date.now();
+      axisLocked = false;
+      dragSuppressedClick = false;
+      activePointerId = event.pointerId;
+      isDragging = true;
+      syncAutoplay();
+    });
+
+    coverflowViewport.addEventListener("pointermove", (event) => {
+      if (event.pointerId !== activePointerId) return;
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+      if (!axisLocked) {
+        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+          axisLocked = true;
+          coverflowViewport.classList.add("is-dragging");
+          try { coverflowViewport.setPointerCapture(event.pointerId); } catch {}
+        } else if (Math.abs(dy) > 12) {
+          endDrag();
+          return;
+        }
+      }
+      if (axisLocked) {
+        deltaX = Math.max(-240, Math.min(240, dx));
+        if (!rafDrag) rafDrag = requestAnimationFrame(flushDrag);
+      }
+    });
+
+    coverflowViewport.addEventListener("pointerup", endDrag);
+    coverflowViewport.addEventListener("pointercancel", endDrag);
+  }
+
+  // Lightbox top-layer cancel, backdrop dismiss, and touch swipe
+  lightboxDialog?.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    void closeTopLayer(lightboxDialog);
   });
+
+  lightboxDialog?.addEventListener("click", (event) => {
+    if (event.target === lightboxDialog) void closeTopLayer(lightboxDialog);
+  });
+
+  lightboxDialog?.addEventListener("close", syncAutoplay);
+
+  const lightboxBody = lightboxDialog?.querySelector(".lightbox-body");
+  if (lightboxBody) {
+    let lbStartX = 0;
+    lightboxBody.addEventListener("pointerdown", (event) => {
+      lbStartX = event.clientX;
+    });
+    lightboxBody.addEventListener("pointerup", (event) => {
+      const dx = event.clientX - lbStartX;
+      if (Math.abs(dx) > 54) {
+        setGallerySlide(dx < 0 ? activeSlideIndex + 1 : activeSlideIndex - 1, {
+          animateCaption: true
+        });
+      }
+    });
+  }
 
   const handleGalleryKeys = (event) => {
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      setGallerySlide(activeSlideIndex - 1);
+      setGallerySlide(activeSlideIndex - 1, { animateCaption: true });
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      setGallerySlide(activeSlideIndex + 1);
+      setGallerySlide(activeSlideIndex + 1, { animateCaption: true });
     }
   };
   galleryShell?.addEventListener("keydown", handleGalleryKeys);
   lightboxDialog?.addEventListener("keydown", handleGalleryKeys);
+
+  /* ---------------- Desktop-only Tactile Bento Spotlight, Micro-Tilt & Magnetic CTAs ---------------- */
+  document.querySelectorAll(".bento-card").forEach((card, idx) => {
+    card.style.setProperty("--stagger", String(idx % 6));
+  });
+
+  const hasFinePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (hasFinePointer && prefersMotion()) {
+    document.querySelectorAll(".bento-card").forEach((card) => {
+      let rafId = 0;
+      let lastEvent = null;
+      const update = () => {
+        rafId = 0;
+        if (!lastEvent) return;
+        const rect = card.getBoundingClientRect();
+        const x = lastEvent.clientX - rect.left;
+        const y = lastEvent.clientY - rect.top;
+        const nx = (x / Math.max(1, rect.width)) - 0.5;
+        const ny = (y / Math.max(1, rect.height)) - 0.5;
+        card.style.setProperty("--mx", `${x.toFixed(1)}px`);
+        card.style.setProperty("--my", `${y.toFixed(1)}px`);
+        card.style.setProperty("--ty", `${(nx * 4.5).toFixed(2)}deg`);
+        card.style.setProperty("--tx", `${(-ny * 4.5).toFixed(2)}deg`);
+      };
+      card.addEventListener("pointermove", (event) => {
+        lastEvent = event;
+        if (!rafId) rafId = requestAnimationFrame(update);
+      });
+      card.addEventListener("pointerleave", () => {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        card.style.setProperty("--tx", "0deg");
+        card.style.setProperty("--ty", "0deg");
+      });
+    });
+
+    document.querySelectorAll("[data-magnetic]").forEach((btn) => {
+      btn.addEventListener("pointermove", (event) => {
+        const rect = btn.getBoundingClientRect();
+        const dx = ((event.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 12;
+        const dy = ((event.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 9;
+        btn.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      });
+      btn.addEventListener("pointerleave", () => {
+        btn.style.transform = "";
+      });
+    });
+  }
 
   const initialLang = resolveInitialLanguage();
   if (initialLang !== currentLang) {
@@ -1558,6 +2056,8 @@
     renderMcpState();
     renderGallery();
   }
+  restartProgressBar();
+  syncAutoplay();
 
   /* ---------------- Dynamic GitHub Latest Release CTA ---------------- */
   async function fetchLatestRelease() {
