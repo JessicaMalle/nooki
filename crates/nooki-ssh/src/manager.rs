@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use tokio_util::sync::CancellationToken;
 
+use crate::sftp::SftpSession;
 use nooki_core::models::SshHostProfile;
 use russh::client::Handle;
-use russh_sftp::client::SftpSession;
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
 
 use crate::exec::{self, LogChunkCallback, LogClosedCallback, SshLogStreamManager};
@@ -38,10 +39,12 @@ struct ActiveSession {
     handle: Arc<AsyncMutex<Handle<NookiSshHandler>>>,
     sftp: Arc<SftpSession>,
     info: SshConnectionInfo,
+    identity: String,
 }
 
 pub struct SshManager {
-    sessions: Arc<AsyncMutex<HashMap<String, ActiveSession>>>,
+    sessions: Mutex<HashMap<String, ActiveSession>>,
+    attempts: Mutex<HashMap<String, CancellationToken>>,
     states: Arc<Mutex<HashMap<String, SshConnectionInfo>>>,
     pending_host_keys: Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>,
     pending_auth: Arc<Mutex<HashMap<String, oneshot::Sender<Option<String>>>>>,
@@ -62,7 +65,8 @@ impl Default for SshManager {
 impl SshManager {
     pub fn new(secrets: Arc<dyn SecretStore>) -> Self {
         Self {
-            sessions: Arc::new(AsyncMutex::new(HashMap::new())),
+            sessions: Mutex::default(),
+            attempts: Mutex::default(),
             states: Arc::new(Mutex::new(HashMap::new())),
             pending_host_keys: Arc::new(Mutex::new(HashMap::new())),
             pending_auth: Arc::new(Mutex::new(HashMap::new())),
@@ -116,39 +120,37 @@ impl SshManager {
 
     // ── Secrets (OS Keyring only) ────────────────────────────────────
 
-    pub fn set_host_secret(&self, host_id: &str, kind: &str, value: &str) -> Result<(), String> {
-        let key = match kind {
-            "password" => host_password_key(host_id),
-            "passphrase" => host_passphrase_key(host_id),
-            _ => return Err("Type de secret inconnu.".to_string()),
-        };
-        if value.is_empty() {
-            self.secrets.delete_secret(&key)
-        } else {
-            self.secrets.set_secret(&key, value)
+    fn secret_key(profile: &SshHostProfile, kind: &str) -> Result<String, String> {
+        match kind {
+            "password" => Ok(host_password_key(profile)),
+            "passphrase" => Ok(host_passphrase_key(profile)),
+            _ => Err("Type de secret inconnu.".into()),
         }
     }
-
-    pub fn delete_host_secret(&self, host_id: &str, kind: &str) -> Result<(), String> {
-        let key = match kind {
-            "password" => host_password_key(host_id),
-            "passphrase" => host_passphrase_key(host_id),
-            _ => return Err("Type de secret inconnu.".to_string()),
-        };
-        self.secrets.delete_secret(&key)
+    pub fn set_host_secret(
+        &self,
+        profile: &SshHostProfile,
+        kind: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        let key = Self::secret_key(profile, kind)?;
+        if value.is_empty() {
+            return self.delete_host_secret(profile, kind);
+        }
+        self.secrets.set_secret(&key, value)
     }
-
-    pub fn has_host_secret(&self, host_id: &str, kind: &str) -> bool {
-        let key = match kind {
-            "password" => host_password_key(host_id),
-            "passphrase" => host_passphrase_key(host_id),
-            _ => return false,
-        };
+    pub fn delete_host_secret(&self, profile: &SshHostProfile, kind: &str) -> Result<(), String> {
         self.secrets
-            .get_secret(&key)
-            .ok()
-            .flatten()
-            .is_some_and(|v| !v.is_empty())
+            .delete_secret(&Self::secret_key(profile, kind)?)?;
+        // Never read legacy, unscoped entries.
+        self.secrets
+            .delete_secret(&format!("host:{}:{kind}", profile.id))
+    }
+    pub fn has_host_secret(&self, profile: &SshHostProfile, kind: &str) -> Result<bool, String> {
+        Ok(self
+            .secrets
+            .get_secret(&Self::secret_key(profile, kind)?)?
+            .is_some_and(|s| !s.is_empty()))
     }
 
     // ── Interactive prompts resolution ───────────────────────────────
@@ -183,24 +185,53 @@ impl SshManager {
 
     // ── Connection Lifecycle ─────────────────────────────────────────
 
-    pub async fn connect(&self, profile: &SshHostProfile) -> Result<SshConnectionInfo, String> {
+    pub fn busy(&self, host_id: &str) -> bool {
+        let attempts = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
+        attempts.contains_key(host_id)
+            || self
+                .sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(host_id)
+    }
+
+    pub async fn connect(
+        &self,
+        profile: &SshHostProfile,
+        still_current: impl FnOnce() -> Result<(), String>,
+    ) -> Result<SshConnectionInfo, String> {
         validate_host_profile(profile)?;
-
-        // Return existing active session if already connected
-        if let Some(existing) = self.sessions.lock().await.get(&profile.id) {
-            return Ok(existing.info.clone());
+        let identity = crate::secrets::identity(profile);
+        let token = CancellationToken::new();
+        {
+            let _guard = nooki_core::config::config_guard()?;
+            let mut attempts = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
+            still_current()?;
+            if let Some(existing) = self
+                .sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&profile.id)
+            {
+                if existing.identity != identity {
+                    return Err("Identité SSH modifiée. Déconnecte le serveur.".into());
+                }
+                return Ok(existing.info.clone());
+            }
+            if attempts.contains_key(&profile.id) {
+                return Err("Connexion déjà en cours.".into());
+            }
+            attempts.insert(profile.id.clone(), token.clone());
+            self.emit_state(SshConnectionInfo {
+                host_id: profile.id.clone(),
+                state: SshConnectionState::Connecting,
+                remote_home: None,
+                server_banner: None,
+                last_error: None,
+                connected_at: None,
+                sftp_ready: false,
+            });
         }
-
-        self.emit_state(SshConnectionInfo {
-            host_id: profile.id.clone(),
-            state: SshConnectionState::Connecting,
-            remote_home: None,
-            server_banner: None,
-            last_error: None,
-            connected_at: None,
-            sftp_ready: false,
-        });
-
         let pending_hk = Arc::clone(&self.pending_host_keys);
         let cbs_hk = Arc::clone(&self.callbacks);
         let states_hk = Arc::clone(&self.states);
@@ -285,7 +316,25 @@ impl SshManager {
             rx
         });
 
-        match connect_and_authenticate(profile, &self.secrets, on_host_key, on_auth_prompt).await {
+        let result = tokio::select! {
+            biased;
+            _=token.cancelled()=>Err("Connexion annulée.".into()),
+            v=connect_and_authenticate(profile,&self.secrets,on_host_key,on_auth_prompt)=>v
+        };
+        let mut attempts = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
+        self.pending_auth
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|_, s| !s.is_closed());
+        self.pending_host_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|_, s| !s.is_closed());
+        if token.is_cancelled() {
+            return Err("Connexion annulée.".into());
+        }
+        attempts.remove(&profile.id);
+        match result {
             Ok((handle, sftp, remote_home)) => {
                 let info = SshConnectionInfo {
                     host_id: profile.id.clone(),
@@ -296,14 +345,23 @@ impl SshManager {
                     connected_at: Some(chrono::Utc::now().timestamp()),
                     sftp_ready: true,
                 };
-                self.sessions.lock().await.insert(
-                    profile.id.clone(),
-                    ActiveSession {
-                        handle: Arc::new(AsyncMutex::new(handle)),
-                        sftp,
-                        info: info.clone(),
-                    },
-                );
+                let handle = Arc::new(AsyncMutex::new(handle));
+                let sftp = Arc::new(SftpSession {
+                    inner: sftp,
+                    handle: handle.clone(),
+                });
+                self.sessions
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(
+                        profile.id.clone(),
+                        ActiveSession {
+                            identity,
+                            handle,
+                            sftp,
+                            info: info.clone(),
+                        },
+                    );
                 self.emit_state(info.clone());
                 Ok(info)
             }
@@ -322,17 +380,26 @@ impl SshManager {
         }
     }
 
-    pub async fn disconnect(&self, host_id: &str) {
+    fn revoke(&self, host_id: &str) -> Option<ActiveSession> {
+        let mut attempts = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(token) = attempts.remove(host_id) {
+            token.cancel();
+        }
+        let removed = self
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(host_id);
         self.tunnels.stop_host(host_id);
         self.logs.stop_host_streams(host_id);
         self.pty.close_host_sessions(host_id);
-        let removed = self.sessions.lock().await.remove(host_id);
-        if let Some(sess) = removed {
-            let _ = sess.sftp.close().await;
-            let guard = sess.handle.lock().await;
-            let _ = guard
-                .disconnect(russh::Disconnect::ByApplication, "", "")
-                .await;
+        for item in self
+            .transfers
+            .list()
+            .into_iter()
+            .filter(|i| i.host_id == host_id)
+        {
+            self.transfers.cancel(&item.id);
         }
         self.emit_state(SshConnectionInfo {
             host_id: host_id.to_string(),
@@ -343,75 +410,84 @@ impl SshManager {
             connected_at: None,
             sftp_ready: false,
         });
+        removed
+    }
+
+    async fn shutdown(sess: ActiveSession) {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            let guard = sess.handle.lock().await;
+            let _ = guard
+                .disconnect(russh::Disconnect::ByApplication, "", "")
+                .await;
+        })
+        .await;
+    }
+
+    pub async fn disconnect(&self, host_id: &str) {
+        if let Some(sess) = self.revoke(host_id) {
+            Self::shutdown(sess).await;
+        }
     }
 
     pub fn disconnect_all_blocking_safe(&self) {
+        let mut attempts = self.attempts.lock().unwrap_or_else(|e| e.into_inner());
+        for (_, t) in attempts.drain() {
+            t.cancel();
+        }
+        let sessions: Vec<_> = self
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain()
+            .map(|(_, s)| s)
+            .collect();
+        self.pending_host_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.pending_auth
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         self.tunnels.stop_all();
         self.logs.stop_all();
         self.pty.close_all();
-        // Cancel any pending prompts
-        for (_, tx) in self
-            .pending_host_keys
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drain()
-        {
-            let _ = tx.send(false);
-        }
-        for (_, tx) in self
-            .pending_auth
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drain()
-        {
-            let _ = tx.send(None);
-        }
-        // Cancel running transfers
         for item in self.transfers.list() {
-            let _ = self.transfers.cancel(&item.id);
+            self.transfers.cancel(&item.id);
         }
-        let sessions = Arc::clone(&self.sessions);
-        let states = Arc::clone(&self.states);
-        let callbacks = Arc::clone(&self.callbacks);
+        let removed: Vec<_> = self
+            .states
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain()
+            .map(|(_, info)| info)
+            .collect();
+        let cb = self
+            .callbacks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .on_connection_changed
+            .clone();
+        if let Some(cb) = cb {
+            for mut info in removed {
+                info.state = SshConnectionState::Disconnected;
+                info.sftp_ready = false;
+                info.remote_home = None;
+                cb(info);
+            }
+        }
+        // Revoke synchronously even when called on the Tauri UI thread.
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            rt.spawn(async move {
-                let drained: Vec<(String, ActiveSession)> = sessions.lock().await.drain().collect();
-                for (host_id, sess) in drained {
-                    let _ = sess.sftp.close().await;
-                    let guard = sess.handle.lock().await;
-                    let _ = guard
-                        .disconnect(russh::Disconnect::ByApplication, "", "")
-                        .await;
-                    let info = SshConnectionInfo {
-                        host_id: host_id.clone(),
-                        state: SshConnectionState::Disconnected,
-                        remote_home: None,
-                        server_banner: None,
-                        last_error: None,
-                        connected_at: None,
-                        sftp_ready: false,
-                    };
-                    states
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .insert(host_id, info.clone());
-                    if let Some(cb) = callbacks
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .on_connection_changed
-                        .clone()
-                    {
-                        cb(info);
-                    }
-                }
-            });
+            for sess in sessions {
+                rt.spawn(Self::shutdown(sess));
+            }
         }
     }
 
     async fn get_sftp(&self, host_id: &str) -> Result<Arc<SftpSession>, String> {
         self.sessions
             .lock()
-            .await
+            .unwrap_or_else(|e| e.into_inner())
             .get(host_id)
             .map(|s| Arc::clone(&s.sftp))
             .ok_or_else(|| "Non connecté à ce serveur SSH.".to_string())
@@ -423,7 +499,7 @@ impl SshManager {
     ) -> Result<Arc<AsyncMutex<Handle<NookiSshHandler>>>, String> {
         self.sessions
             .lock()
-            .await
+            .unwrap_or_else(|e| e.into_inner())
             .get(host_id)
             .map(|s| Arc::clone(&s.handle))
             .ok_or_else(|| "Non connecté à ce serveur SSH.".to_string())
@@ -467,9 +543,17 @@ impl SshManager {
         path: &str,
         content: &str,
         expected_modified_at: Option<i64>,
+        original: &str,
     ) -> Result<Option<i64>, String> {
         let sftp = self.get_sftp(host_id).await?;
-        sftp::write_file_atomic(&sftp, path, content.as_bytes(), expected_modified_at).await
+        sftp::write_file_atomic(
+            &sftp,
+            path,
+            content.as_bytes(),
+            expected_modified_at,
+            original,
+        )
+        .await
     }
 
     pub async fn mkdir(&self, host_id: &str, path: &str) -> Result<(), String> {
@@ -504,6 +588,26 @@ impl SshManager {
 
     // ── Transfer Queue ───────────────────────────────────────────────
 
+    fn reserve_transfers(
+        &self,
+        host_id: &str,
+        sftp: &Arc<SftpSession>,
+        count: usize,
+    ) -> Result<std::sync::MutexGuard<'_, HashMap<String, ActiveSession>>, String> {
+        let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        if !sessions
+            .get(host_id)
+            .is_some_and(|s| Arc::ptr_eq(&s.sftp, sftp))
+        {
+            return Err("Session expirée.".into());
+        }
+        if self.transfers.list().len().saturating_add(count) > crate::transfers::MAX_RECURSIVE_FILES
+        {
+            return Err("File pleine. Efface les transferts terminés.".into());
+        }
+        Ok(sessions)
+    }
+
     pub async fn enqueue_upload(
         &self,
         host_id: &str,
@@ -520,6 +624,7 @@ impl SshManager {
             &mut pairs,
         )
         .await?;
+        let _reservation = self.reserve_transfers(host_id, &sftp, pairs.len())?;
         let mut queued = Vec::with_capacity(pairs.len());
         for (lp, rp) in pairs {
             queued.push(self.transfers.enqueue_upload(
@@ -540,15 +645,24 @@ impl SshManager {
         local_dir: &str,
     ) -> Result<Vec<TransferItem>, String> {
         let sftp = self.get_sftp(host_id).await?;
+        let local_dir = std::path::Path::new(local_dir)
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
         let mut entries = Vec::new();
         crate::transfers::collect_recursive_download(
             &sftp,
             &remote_path,
-            std::path::Path::new(local_dir),
+            &local_dir,
             0,
             &mut entries,
         )
         .await?;
+        let total = entries
+            .iter()
+            .try_fold(0u64, |sum, (_, _, size, _)| sum.checked_add(*size))
+            .ok_or("Taille cumulée excessive.")?;
+        crate::transfers::check_space(&local_dir, total)?;
+        let _reservation = self.reserve_transfers(host_id, &sftp, entries.len())?;
         let mut queued = Vec::with_capacity(entries.len());
         for (rp, lp, size, mode) in entries {
             queued.push(self.transfers.enqueue_download(
@@ -569,7 +683,14 @@ impl SshManager {
             .transfers
             .get(transfer_id)
             .ok_or_else(|| "Transfert introuvable.".to_string())?;
+        if !matches!(
+            prev.state,
+            crate::models::TransferState::Failed | crate::models::TransferState::Cancelled
+        ) {
+            return Err("Transfert non relançable.".into());
+        }
         let sftp = self.get_sftp(&prev.host_id).await?;
+        let _reservation = self.reserve_transfers(&prev.host_id, &sftp, 1)?;
         match prev.direction {
             crate::models::TransferDirection::Upload => Ok(self.transfers.enqueue_upload(
                 prev.host_id,
@@ -624,9 +745,19 @@ impl SshManager {
                 .await
                 .map_err(|e| format!("Impossible d'ouvrir le canal terminal SSH : {e}"))?
         };
-        self.pty
+        let value = self
+            .pty
             .create_session(host_id, channel, initial_cwd, title, cols, rows)
+            .await?;
+        if !self
+            .get_handle(host_id)
             .await
+            .is_ok_and(|h| Arc::ptr_eq(&h, &handle_arc))
+        {
+            let _ = self.pty.close_session(&value.id);
+            return Err("Session expirée.".into());
+        }
+        Ok(value)
     }
 
     pub fn attach_pty_session(&self, session_id: &str) -> Result<SshPtyAttachPayload, String> {
@@ -712,9 +843,19 @@ impl SshManager {
         tail_lines: u32,
     ) -> Result<String, String> {
         let handle = self.get_handle(host_id).await?;
-        self.logs
+        let value = self
+            .logs
             .start_stream(host_id, &handle, source_kind, target, tail_lines)
+            .await?;
+        if !self
+            .get_handle(host_id)
             .await
+            .is_ok_and(|h| Arc::ptr_eq(&h, &handle))
+        {
+            self.logs.stop_stream(&value);
+            return Err("Session expirée.".into());
+        }
+        Ok(value)
     }
 
     pub fn stop_log_stream(&self, stream_id: &str) -> bool {
@@ -736,9 +877,26 @@ impl SshManager {
         remote_port: u16,
     ) -> Result<SshActiveTunnel, String> {
         let handle = self.get_handle(host_id).await?;
-        self.tunnels
-            .start_local_forward(host_id, name, handle, local_port, remote_host, remote_port)
+        let value = self
+            .tunnels
+            .start_local_forward(
+                host_id,
+                name,
+                handle.clone(),
+                local_port,
+                remote_host,
+                remote_port,
+            )
+            .await?;
+        if !self
+            .get_handle(host_id)
             .await
+            .is_ok_and(|h| Arc::ptr_eq(&h, &handle))
+        {
+            self.tunnels.stop(&value.id);
+            return Err("Session expirée.".into());
+        }
+        Ok(value)
     }
 
     pub fn stop_tunnel(&self, tunnel_id: &str) -> bool {
@@ -863,5 +1021,42 @@ impl SshManager {
     ) -> Result<String, String> {
         let handle = self.get_handle(host_id).await?;
         git::remote_git_discard_file(&handle, repo_path, file_path, is_untracked).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn disabling_cancels_pending_auth_without_runtime() {
+        let m = SshManager::new(Arc::new(crate::InMemorySecretStore::default()));
+        let t = CancellationToken::new();
+        m.attempts.lock().unwrap().insert("test".into(), t.clone());
+        m.disconnect_all_blocking_safe();
+        assert!(t.is_cancelled());
+        assert!(m.list_connections().is_empty());
+    }
+
+    #[test]
+    fn legacy_credentials_are_never_loaded_or_reassigned() {
+        let store = Arc::new(crate::InMemorySecretStore::default());
+        let manager = SshManager::new(store.clone());
+        let mut profile = SshHostProfile {
+            id: "example".into(),
+            user: "alice".into(),
+            host: "a.example.org".into(),
+            ..Default::default()
+        };
+        store.set_secret("host:example:password", "legacy").unwrap();
+        assert!(!manager.has_host_secret(&profile, "password").unwrap());
+        manager
+            .set_host_secret(&profile, "password", "new")
+            .unwrap();
+        profile.name = "New display name".into();
+        assert!(manager.has_host_secret(&profile, "password").unwrap());
+        profile.port = 2200;
+        assert!(!manager.has_host_secret(&profile, "password").unwrap());
+        manager.delete_host_secret(&profile, "password").unwrap();
+        assert!(store.get_secret("host:example:password").unwrap().is_none());
     }
 }

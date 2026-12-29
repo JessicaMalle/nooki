@@ -42,7 +42,7 @@ struct PtySessionEntry {
     host_id: String,
     created_at: i64,
     state: Arc<Mutex<PtySessionState>>,
-    tx: mpsc::UnboundedSender<PtyCommand>,
+    tx: mpsc::Sender<PtyCommand>,
     closed: Arc<AtomicBool>,
 }
 
@@ -75,13 +75,9 @@ pub fn append_scrollback(buf: &mut VecDeque<u8>, data: &[u8]) {
 /// Builds the keystrokes used to `cd` the interactive remote shell into `path`.
 ///
 /// SECURITY:
-/// - only universally safe characters are allowed (see `interactive_cd_arg`), because the
-///   interactive shell may be bash, zsh, fish or csh with different quoting rules: a remote
-///   directory name like `x\';touch pwned;'` would otherwise execute code in fish;
-/// - `Ctrl-U` first clears any half-typed command line so we never append to e.g. `rm -rf `;
-/// - the leading space keeps the command out of history (HISTCONTROL=ignorespace / fish).
+/// Insert a suggestion only. The user must review it and press Enter.
 pub fn build_ssh_cd_command(path: &str) -> Option<String> {
-    interactive_cd_arg(path).map(|arg| format!("\u{15} cd {arg}\r"))
+    interactive_cd_arg(path).map(|arg| format!(" cd {arg}"))
 }
 
 #[derive(Default)]
@@ -127,26 +123,11 @@ impl SshPtyManager {
         &self,
         host_id: &str,
         channel: russh::Channel<russh::client::Msg>,
-        initial_cwd: Option<&str>,
+        _initial_cwd: Option<&str>,
         title: Option<&str>,
         cols: u16,
         rows: u16,
     ) -> Result<SshPtySessionInfo, String> {
-        {
-            let map = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-            if map.len() >= MAX_SSH_PTY_TOTAL {
-                return Err(format!(
-                    "Limite atteinte ({MAX_SSH_PTY_TOTAL} terminaux SSH actifs)."
-                ));
-            }
-            let per_host = map.values().filter(|s| s.host_id == host_id).count();
-            if per_host >= MAX_SSH_PTY_PER_HOST {
-                return Err(format!(
-                    "Limite atteinte ({MAX_SSH_PTY_PER_HOST} terminaux pour ce serveur)."
-                ));
-            }
-        }
-
         let safe_cols = cols.clamp(20, 400);
         let safe_rows = rows.clamp(5, 200);
         channel
@@ -167,7 +148,7 @@ impl SshPtyManager {
             .map_err(|e| format!("Impossible de démarrer le shell distant : {e}"))?;
 
         let session_id = Uuid::new_v4().to_string();
-        let cwd = initial_cwd.unwrap_or("~").to_string();
+        let cwd = "~".to_string();
         let session_title = title
             .map(str::trim)
             .filter(|t| !t.is_empty())
@@ -185,7 +166,7 @@ impl SshPtyManager {
             seq: 0,
         }));
         let closed = Arc::new(AtomicBool::new(false));
-        let (tx, mut rx) = mpsc::unbounded_channel::<PtyCommand>();
+        let (tx, mut rx) = mpsc::channel::<PtyCommand>(32);
 
         let entry = Arc::new(PtySessionEntry {
             id: session_id.clone(),
@@ -196,17 +177,20 @@ impl SshPtyManager {
             closed: Arc::clone(&closed),
         });
 
-        self.sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(session_id.clone(), Arc::clone(&entry));
-
-        if let Some(cmd) = initial_cwd
-            .map(str::trim)
-            .filter(|d| !d.is_empty() && *d != "~")
-            .and_then(build_ssh_cd_command)
         {
-            let _ = tx.send(PtyCommand::Write(cmd.into_bytes()));
+            let mut map = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            if map.len() >= MAX_SSH_PTY_TOTAL {
+                return Err(format!(
+                    "Limite atteinte ({MAX_SSH_PTY_TOTAL} terminaux SSH actifs)."
+                ));
+            }
+            let per_host = map.values().filter(|s| s.host_id == host_id).count();
+            if per_host >= MAX_SSH_PTY_PER_HOST {
+                return Err(format!(
+                    "Limite atteinte ({MAX_SSH_PTY_PER_HOST} terminaux pour ce serveur)."
+                ));
+            }
+            map.insert(session_id.clone(), Arc::clone(&entry));
         }
 
         let out_cb = self
@@ -250,11 +234,14 @@ impl SshPtyManager {
             };
 
             loop {
+                if closed.load(Ordering::SeqCst) {
+                    break;
+                }
                 tokio::select! {
                     cmd = rx.recv() => {
                         match cmd {
                             Some(PtyCommand::Write(bytes)) => {
-                                let _ = channel.data(&bytes[..]).await;
+                                if !matches!(tokio::time::timeout(Duration::from_secs(10),channel.data(&bytes[..])).await,Ok(Ok(()))){break;}
                             }
                             Some(PtyCommand::Resize { cols, rows }) => {
                                 let _ = channel.window_change(cols as u32, rows as u32, 0, 0).await;
@@ -347,8 +334,8 @@ impl SshPtyManager {
         }
         entry
             .tx
-            .send(PtyCommand::Write(data.as_bytes().to_vec()))
-            .map_err(|_| "Session PTY SSH fermée.".to_string())
+            .try_send(PtyCommand::Write(data.as_bytes().to_vec()))
+            .map_err(|_| "Session PTY SSH fermée ou saturée.".to_string())
     }
 
     pub fn resize_session(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), String> {
@@ -366,7 +353,7 @@ impl SshPtyManager {
             st.cols = safe_cols;
             st.rows = safe_rows;
         }
-        let _ = entry.tx.send(PtyCommand::Resize {
+        let _ = entry.tx.try_send(PtyCommand::Resize {
             cols: safe_cols,
             rows: safe_rows,
         });
@@ -374,22 +361,8 @@ impl SshPtyManager {
     }
 
     pub fn cd_session(&self, session_id: &str, remote_dir: &str) -> Result<(), String> {
-        let entry = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(session_id)
-            .cloned()
-            .ok_or_else(|| format!("Session PTY SSH introuvable : {session_id}"))?;
-        let cmd = build_ssh_cd_command(remote_dir).ok_or_else(|| {
-            "Ce dossier contient des caractères spéciaux : synchronisation automatique du terminal ignorée par sécurité.".to_string()
-        })?;
-        {
-            let mut st = entry.state.lock().unwrap_or_else(|e| e.into_inner());
-            st.cwd = remote_dir.to_string();
-        }
-        let _ = entry.tx.send(PtyCommand::Write(cmd.into_bytes()));
-        Ok(())
+        let cmd = build_ssh_cd_command(remote_dir).ok_or("Chemin incompatible avec le shell.")?;
+        self.write_input(session_id, &cmd)
     }
 
     pub fn clear_scrollback(&self, session_id: &str) -> Result<(), String> {
@@ -413,7 +386,7 @@ impl SshPtyManager {
             .remove(session_id);
         if let Some(entry) = removed {
             entry.closed.store(true, Ordering::SeqCst);
-            let _ = entry.tx.send(PtyCommand::Close);
+            let _ = entry.tx.try_send(PtyCommand::Close);
             self.emit_changed(&entry.host_id);
         }
         Ok(())
@@ -432,7 +405,7 @@ impl SshPtyManager {
         if !to_close.is_empty() {
             for entry in to_close {
                 entry.closed.store(true, Ordering::SeqCst);
-                let _ = entry.tx.send(PtyCommand::Close);
+                let _ = entry.tx.try_send(PtyCommand::Close);
             }
             self.emit_changed(host_id);
         }
@@ -446,7 +419,7 @@ impl SshPtyManager {
         let mut hosts = std::collections::HashSet::new();
         for entry in to_close {
             entry.closed.store(true, Ordering::SeqCst);
-            let _ = entry.tx.send(PtyCommand::Close);
+            let _ = entry.tx.try_send(PtyCommand::Close);
             hosts.insert(entry.host_id.clone());
         }
         for host_id in hosts {
@@ -468,10 +441,10 @@ mod tests {
     }
 
     #[test]
-    fn cd_command_clears_line_and_refuses_shell_specific_payloads() {
+    fn cd_suggestion_never_submits_or_clears_input() {
         assert_eq!(
             build_ssh_cd_command("/var/www/my app").as_deref(),
-            Some("\u{15} cd /var/www/my\\ app\r")
+            Some(" cd /var/www/my\\ app")
         );
         assert!(build_ssh_cd_command("/var/www/my app;whoami").is_none());
         assert!(build_ssh_cd_command("/tmp/x\\';touch pwned;'").is_none());

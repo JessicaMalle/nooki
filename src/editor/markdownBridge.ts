@@ -1,6 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
 import DOMPurify from 'dompurify';
-import { marked } from 'marked';
+import { marked, Marked } from 'marked';
 
 export { extractHeadingsFromMarkdown } from './headings';
 export type { TocHeading } from './headings';
@@ -66,11 +66,21 @@ function transformGithubCalloutsInHtml(html: string): string {
   );
 }
 
+// Never pass network or asset references from remote documents to a DOM parser.
+const remoteMarkdown = new Marked({
+  renderer: {
+    html: () => '',
+    image: ({ text }) => escapeHtmlAttr(text),
+    link: ({ text }) => escapeHtmlAttr(text),
+  },
+});
+
 export function markdownBodyToTiptapHtml(
   body: string,
-  resolveAssetSrc: (rel: string) => string
+  resolveAssetSrc: (rel: string) => string,
+  remote = false
 ): string {
-  const rawHtml = marked.parse(body, { gfm: true, breaks: false }) as string;
+  const rawHtml = remote ? remoteMarkdown.parse(body,{async:false}) : marked.parse(body, { async:false,gfm: true, breaks: false });
   const withCallouts = transformGithubCalloutsInHtml(rawHtml);
   const withTasks = transformTaskListsInHtml(withCallouts);
 
@@ -88,6 +98,13 @@ export function markdownBodyToTiptapHtml(
   });
 
   if (typeof (DOMPurify as unknown as { sanitize?: unknown })?.sanitize === 'function') {
+    if (remote) {
+      return DOMPurify.sanitize(rewrittenHtml, {
+        ALLOWED_TAGS: ['p','strong','em','del','code','pre','blockquote','ul','ol','li','table','thead','tbody','th','tr','td','h1','h2','h3','h4','h5','h6','hr','br','div'],
+        ALLOWED_ATTR: ['data-type','data-callout','data-checked'],
+        ALLOW_DATA_ATTR: false,
+      });
+    }
     return DOMPurify.sanitize(rewrittenHtml, {
       ADD_ATTR: ['data-type', 'data-checked', 'data-rel-src', 'data-callout', 'colspan', 'rowspan'],
       ALLOWED_URI_REGEXP:
@@ -96,11 +113,7 @@ export function markdownBodyToTiptapHtml(
     });
   }
 
-  return rewrittenHtml
-    .replace(/<(script|style|iframe|object|embed|form)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|iframe|object|embed)\b[^>]*\/?>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src)\s*=\s*(["'])\s*(?:javascript|vbscript):[^"']*\2/gi, '$1=$2#$2');
+  return escapeHtmlAttr(body);
 }
 
 function escapeLinkLabel(value: string): string {

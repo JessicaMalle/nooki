@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { listen } from '@/lib/windowEvents';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import {
@@ -107,14 +107,33 @@ type NamePromptState =
   | { kind: 'touch'; parentPath: string }
   | { kind: 'rename'; entry: RemoteDirEntry };
 
-export function SshWorkspace({
+// Keep file selections, tabs, dialogs, pending requests and PTY refs per connection.
+export function SshWorkspace(props: SshWorkspaceProps) {
+  const [selected, select] = useState<string | null>(null);
+  const [generation, reset] = useState(0);
+  const hosts = props.config.ssh?.hosts ?? [];
+  const active = props.onConsumeInitialJump ? (props.initialHostId ?? selected) : (selected ?? props.initialHostId);
+  const host = hosts.find((h) => h.id === active) ?? hosts[0];
+  return <ConnectionWorkspace key={JSON.stringify([host?.id, generation])}
+    {...props} activeHostId={host?.id ?? null} setActiveHostId={select}
+    resetConnection={() => reset((n) => n + 1)} />;
+}
+
+function ConnectionWorkspace({
+  activeHostId,
+  setActiveHostId,
+  resetConnection,
   config,
   initialHostId,
   initialRemotePath,
   onConsumeInitialJump,
   onConfigChanged,
   onToast,
-}: SshWorkspaceProps) {
+}: SshWorkspaceProps & {
+  activeHostId: string | null;
+  setActiveHostId: (id: string | null) => void;
+  resetConnection: () => void;
+}) {
   const sshCfg = config.ssh ?? {
     default_view: 'columns' as SshViewMode,
     show_hidden_files: false,
@@ -125,7 +144,13 @@ export function SshWorkspace({
   const hosts = sshCfg.hosts;
 
   const [connections, setConnections] = useState<Record<string, SshConnectionInfo>>({});
-  const [activeHostId, setActiveHostId] = useState<string | null>(hosts[0]?.id ?? null);
+  const pendingJump = useRef(initialRemotePath);
+  const requests = useRef({ directory: 0, preview: 0, disposed: false });
+  useEffect(() => {
+    const current = requests.current;
+    current.disposed = false;
+    return () => { current.disposed = true; current.directory++; current.preview++; };
+  }, []);
   const [viewMode, setViewMode] = useState<SshViewMode>(sshCfg.default_view);
   const [showHidden, setShowHidden] = useState<boolean>(sshCfg.show_hidden_files);
   const [syncTerminalCwd, setSyncTerminalCwd] = useState<boolean>(sshCfg.sync_terminal_cwd);
@@ -207,15 +232,6 @@ export function SshWorkspace({
 
   const breadcrumbs = useMemo(() => buildBreadcrumbs(currentPath), [currentPath]);
 
-  // Keep selected host valid when hosts change
-  useEffect(() => {
-    if (!activeHostId && hosts.length > 0) {
-      setActiveHostId(hosts[0].id);
-    } else if (activeHostId && !hosts.some((h) => h.id === activeHostId)) {
-      setActiveHostId(hosts[0]?.id ?? null);
-    }
-  }, [hosts, activeHostId]);
-
   const loadDirectoryRef = useRef<(hostId: string, path: string, pushHistory?: boolean) => Promise<void>>(
     async () => {}
   );
@@ -224,13 +240,17 @@ export function SshWorkspace({
   // Initial sync of connections & transfers + live Tauri event listeners (StrictMode-safe)
   useEffect(() => {
     let cancelled = false;
+    const updated = new Set<string>();
     void api
       .sshListConnections()
       .then((list) => {
         if (cancelled) return;
         const map: Record<string, SshConnectionInfo> = {};
         for (const info of list) map[info.host_id] = info;
-        setConnections(map);
+        setConnections((prev) => {
+          for (const id of updated) if (prev[id]) map[id] = prev[id];
+          return map;
+        });
       })
       .catch(() => {});
     void api
@@ -250,18 +270,35 @@ export function SshWorkspace({
 
     register(
       listen<SshConnectionInfo>('nooki:ssh-connection-changed', (ev) => {
+        if (cancelled) return;
+        updated.add(ev.payload.host_id);
+        if (ev.payload.host_id === activeHostId && ev.payload.state === 'disconnected') {
+          requests.current.disposed = true;
+          resetConnection();
+          return;
+        }
         setConnections((prev) => ({ ...prev, [ev.payload.host_id]: ev.payload }));
       })
     );
 
     register(
       listen<SshHostKeyChallenge>('nooki:ssh-host-key-challenge', (ev) => {
+        if (cancelled) return;
+        if (ev.payload.host_id !== activeHostId) {
+          void api.sshResolveHostKeyChallenge(ev.payload.challenge_id, false);
+          return;
+        }
         setHostKeyChallenge(ev.payload);
       })
     );
 
     register(
       listen<SshAuthPrompt>('nooki:ssh-auth-prompt', (ev) => {
+        if (cancelled) return;
+        if (ev.payload.host_id !== activeHostId) {
+          void api.sshSubmitAuthPrompt(ev.payload.prompt_id, null);
+          return;
+        }
         setAuthSecretInput('');
         setAuthPrompt(ev.payload);
       })
@@ -309,6 +346,8 @@ export function SshWorkspace({
       }
       for (const fn of unlisteners) fn();
     };
+    // The parent remounts this view for every new connection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Dismiss context menu on click / escape
@@ -328,10 +367,15 @@ export function SshWorkspace({
 
   const loadDirectory = useCallback(
     async (hostId: string, path: string, pushHistory = true) => {
+      if (hostId !== activeHostId || requests.current.disposed) return;
+      const request = ++requests.current.directory;
+      setEntries([]);
+      setSelectedPaths(new Set());
       setDirLoading(true);
       setDirError(null);
       try {
         const res = await api.sshListDir(hostId, path, showHidden);
+        if (request !== requests.current.directory) return;
         setCurrentPath(res.path);
         setPathDraft(res.path);
         setEntries(res.entries);
@@ -373,12 +417,12 @@ export function SshWorkspace({
           ];
         });
       } catch (e) {
-        setDirError(String(e));
+        if (request === requests.current.directory) setDirError(String(e));
       } finally {
-        setDirLoading(false);
+        if (request === requests.current.directory) setDirLoading(false);
       }
     },
-    [showHidden, historyIdx]
+    [showHidden, historyIdx, activeHostId]
   );
 
   loadDirectoryRef.current = loadDirectory;
@@ -392,8 +436,9 @@ export function SshWorkspace({
       setDirError(null);
       return;
     }
-    const startPath = activeHost.default_path || activeConn?.remote_home || '.';
-    void loadDirectory(activeHost.id, currentPath === '/' && startPath !== '/' ? startPath : startPath, true);
+    const startPath = pendingJump.current || activeHost.default_path || activeConn?.remote_home || '.';
+    pendingJump.current = null;
+    void loadDirectory(activeHost.id, startPath, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeHost?.id, isConnected, showHidden]);
 
@@ -430,7 +475,7 @@ export function SshWorkspace({
       title: 'Serveurs & SSH',
       kind: 'warning',
     });
-    if (!ok) return;
+    if (!ok || requests.current.disposed) return;
     try {
       await api.sshDeleteHost(host.id);
       onConfigChanged();
@@ -443,28 +488,32 @@ export function SshWorkspace({
   const openQuickLook = useCallback(
     async (entry: RemoteDirEntry) => {
       if (!activeHostId || isDirLike(entry)) return;
+      const request = ++requests.current.preview;
       setQlOpen(true);
       setQlLoading(true);
       setQlError(null);
       setQlPreview(null);
       try {
         const preview = await api.sshReadPreview(activeHostId, entry.path);
-        setQlPreview(preview);
+        if (request === requests.current.preview) setQlPreview(preview);
       } catch (e) {
-        setQlError(String(e));
+        if (request === requests.current.preview) setQlError(String(e));
       } finally {
-        setQlLoading(false);
+        if (request === requests.current.preview) setQlLoading(false);
       }
     },
     [activeHostId]
   );
 
   const handleSaveQuickLook = async (path: string, content: string) => {
-    if (!activeHostId) return;
+    if (!activeHostId || !isConnected || requests.current.disposed || qlPreview?.path !== path) return;
+    const request = requests.current.preview;
     setQlSaving(true);
     try {
-      const expected = qlPreview?.path === path ? qlPreview.modified_at : null;
-      const newModifiedAt = await api.sshWriteFile(activeHostId, path, content, expected);
+      const newModifiedAt = await api.sshWriteFile(
+        activeHostId, path, content, qlPreview.modified_at, qlPreview.content
+      );
+      if (request !== requests.current.preview) return;
       setQlPreview((prev) =>
         prev ? { ...prev, content, modified_at: newModifiedAt ?? prev.modified_at } : prev
       );
@@ -497,8 +546,10 @@ export function SshWorkspace({
         });
         return next;
       });
+      const request = ++requests.current.directory;
       try {
         const res = await api.sshListDir(activeHostId, entry.path, showHidden);
+        if (request !== requests.current.directory) return;
         setEntries(res.entries);
         setMillerColumns((prev) => {
           const next = [...prev];
@@ -514,6 +565,7 @@ export function SshWorkspace({
           return next;
         });
       } catch (e) {
+        if (request !== requests.current.directory) return;
         setMillerColumns((prev) => {
           const next = [...prev];
           if (next[colIdx + 1]) {
@@ -543,7 +595,7 @@ export function SshWorkspace({
 
   const handleUploadPaths = useCallback(
     async (localPaths: string[]) => {
-      if (!activeHostId || !isConnected || localPaths.length === 0) return;
+      if (requests.current.disposed || !activeHostId || !isConnected || localPaths.length === 0) return;
       try {
         const queued = await api.sshUploadFiles(activeHostId, localPaths, currentPath);
         setTransferDrawerOpen(true);
@@ -568,7 +620,7 @@ export function SshWorkspace({
       dualPaneOpen && localPanePath
         ? localPanePath
         : await pickDirectory('Choisir le dossier de destination');
-    if (!localDir) return;
+    if (!localDir || requests.current.disposed) return;
     try {
       const queued = await api.sshDownloadFiles(activeHostId, paths, localDir);
       setTransferDrawerOpen(true);
@@ -588,7 +640,7 @@ export function SshWorkspace({
         .onDragDropEvent((event) => {
           const { activeHostId: hid, isConnected: online, currentPath: dest } =
             dropContextRef.current;
-          if (!hid || !online) {
+          if (cancelled || !hid || !online) {
             setIsOsDragging(false);
             return;
           }
@@ -655,7 +707,9 @@ export function SshWorkspace({
     setActiveHostId(host.id);
     setWorkspaceSection('finder');
     const targetPath = initialRemotePath || host.default_path || '.';
+    pendingJump.current = initialRemotePath;
     if (connections[host.id]?.state === 'connected') {
+      pendingJump.current = null;
       void loadDirectory(host.id, targetPath, true);
     } else {
       void api
@@ -672,12 +726,12 @@ export function SshWorkspace({
 
   const handleDeleteEntry = async (entry: RemoteDirEntry) => {
     if (!activeHostId) return;
-    if (sshCfg.confirm_delete) {
+    if (sshCfg.confirm_delete || isDirLike(entry)) {
       const ok = await confirmDialog(
-        `Supprimer définitivement « ${entry.name} »${isDirLike(entry) ? ' et tout son contenu' : ''} sur le serveur ?`,
+        `Supprimer définitivement « ${entry.path} »${isDirLike(entry) ? ' et tout son contenu' : ''} sur ${activeHost?.user || 'utilisateur local'}@${activeHost?.host}:${activeHost?.port} ?`,
         { title: 'Suppression SFTP', kind: 'warning' }
       );
-      if (!ok) return;
+      if (!ok || requests.current.disposed) return;
     }
     try {
       await api.sshDelete(activeHostId, entry.path, isDirLike(entry));
@@ -1844,7 +1898,7 @@ export function SshWorkspace({
         loading={qlLoading}
         error={qlError}
         saving={qlSaving}
-        onClose={() => setQlOpen(false)}
+        onClose={() => { requests.current.preview++; setQlOpen(false); }}
         onSave={handleSaveQuickLook}
         onDownload={(path) => void handleDownload([path])}
       />

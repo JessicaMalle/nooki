@@ -552,6 +552,7 @@ export interface MigrationSummary {
 }
 
 export interface NookiConfig {
+  stored_secrets?: Partial<Record<"github" | "gitnook" | "ai", boolean>>;
   spaces: SpaceEntry[];
   active_space_id: string | null;
   sanctuary_space_id: string | null;

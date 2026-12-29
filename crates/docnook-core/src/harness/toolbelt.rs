@@ -10,6 +10,33 @@ use crate::harness::prompts::truncate_utf8;
 use crate::index::scanner::is_sensitive_path;
 use crate::index::RepoIndex;
 
+pub(super) fn read_project_text(root: &Path, target: &Path) -> Result<String, String> {
+    use std::io::Read;
+    const MAX: u64 = 1024 * 1024;
+    let root = root.canonicalize().map_err(|e| e.to_string())?;
+    let target = target.canonicalize().map_err(|e| e.to_string())?;
+    let rel = target.strip_prefix(root).map_err(|_| "Chemin hors dépôt")?;
+    if super::acp::is_blocked_secret_path(rel)
+        || is_sensitive_path(&rel.to_string_lossy())
+        || !target.is_file()
+    {
+        return Err("Lecture refusée".into());
+    }
+    let file = fs::File::open(target).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.len() > MAX {
+        return Err("Fichier refusé ou trop volumineux".into());
+    }
+    let mut data = String::new();
+    file.take(MAX + 1)
+        .read_to_string(&mut data)
+        .map_err(|e| e.to_string())?;
+    if data.len() as u64 > MAX {
+        return Err("Fichier trop volumineux".into());
+    }
+    Ok(data)
+}
+
 const MAX_READ_LINES: usize = 200;
 const MAX_SEARCH_MATCHES: usize = 25;
 const MAX_LIST_FILES: usize = 80;
@@ -70,11 +97,18 @@ pub fn parse_emit_doc_args(args: &Value) -> Result<StructuredDocOutput, String> 
 /// Executes a strictly sandboxed read-only tool call inside `repo_root`, blocking path escapes
 /// and sensitive files (`.env`, private keys, `.git/`).
 pub fn execute_readonly_tool(
+    allow_explore: bool,
     repo_root: &Path,
     index: &RepoIndex,
     name: &str,
     args: &Value,
 ) -> ToolExecutionOutcome {
+    if !allow_explore && name != "emit_doc_page" {
+        return ToolExecutionOutcome::TextResult {
+            output: "Error: tool access disabled".into(),
+            detail: None,
+        };
+    }
     if name == "emit_doc_page" {
         return match parse_emit_doc_args(args) {
             Ok(doc) => ToolExecutionOutcome::EmitDoc(doc),
@@ -94,7 +128,9 @@ pub fn execute_readonly_tool(
                     detail: None,
                 };
             }
-            if is_sensitive_path(rel_path) {
+            if is_sensitive_path(rel_path)
+                || super::acp::is_blocked_secret_path(Path::new(rel_path))
+            {
                 return ToolExecutionOutcome::TextResult {
                     output: format!("Error: access denied for sensitive file `{rel_path}`"),
                     detail: Some(rel_path.to_string()),
@@ -104,12 +140,12 @@ pub fn execute_readonly_tool(
             let requested_end = args["end_line"]
                 .as_u64()
                 .map(|v| v as usize)
-                .unwrap_or(start + 120);
-            let end = requested_end.clamp(start, start + MAX_READ_LINES - 1);
+                .unwrap_or(start.saturating_add(120));
+            let end = requested_end.clamp(start, start.saturating_add(MAX_READ_LINES - 1));
 
             let output = match resolve_safe_path(repo_root, rel_path) {
                 Err(e) => format!("Error: {e}"),
-                Ok(full) => match fs::read_to_string(&full) {
+                Ok(full) => match read_project_text(repo_root, &full) {
                     Err(e) => format!("Error reading `{rel_path}`: {e}"),
                     Ok(content) => {
                         let lines: Vec<&str> = content.lines().collect();
@@ -162,7 +198,7 @@ pub fn execute_readonly_tool(
                 let Ok(full) = resolve_safe_path(repo_root, &file.rel_path) else {
                     continue;
                 };
-                let Ok(content) = fs::read_to_string(&full) else {
+                let Ok(content) = read_project_text(repo_root, &full) else {
                     continue;
                 };
                 for (idx, line) in content.lines().enumerate() {
@@ -419,7 +455,32 @@ mod tests {
 
         let idx = index_repository_with_store(dir.path(), &[], None).unwrap();
 
+        let disabled = execute_readonly_tool(
+            false,
+            dir.path(),
+            &idx,
+            "read_file_lines",
+            &json!({"path":"src/main.rs"}),
+        );
+        assert!(
+            matches!(disabled,ToolExecutionOutcome::TextResult{output,..} if output.contains("disabled"))
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(".env", dir.path().join("alias")).unwrap();
+            let denied = execute_readonly_tool(
+                true,
+                dir.path(),
+                &idx,
+                "read_file_lines",
+                &json!({"path":"alias"}),
+            );
+            assert!(
+                matches!(denied,ToolExecutionOutcome::TextResult{output,..} if output.contains("Error")&&!output.contains("API_KEY"))
+            );
+        }
         let blocked_env = execute_readonly_tool(
+            true,
             dir.path(),
             &idx,
             "read_file_lines",
@@ -434,6 +495,7 @@ mod tests {
         }
 
         let blocked_escape = execute_readonly_tool(
+            true,
             dir.path(),
             &idx,
             "read_file_lines",
@@ -447,6 +509,7 @@ mod tests {
         }
 
         let ok_read = execute_readonly_tool(
+            true,
             dir.path(),
             &idx,
             "read_file_lines",
@@ -465,6 +528,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let idx = index_repository_with_store(dir.path(), &[], None).unwrap();
         let res = execute_readonly_tool(
+            true,
             dir.path(),
             &idx,
             "emit_doc_page",

@@ -61,6 +61,7 @@ pub fn ssh_list_local_keys() -> Result<Vec<LocalSshKeyInfo>, String> {
 #[tauri::command]
 pub fn ssh_save_host(
     app: AppHandle,
+    manager: State<'_, Arc<SshManager>>,
     mut profile: SshHostProfile,
 ) -> Result<SshHostProfile, String> {
     validate_host_profile(&profile)?;
@@ -69,16 +70,41 @@ pub fn ssh_save_host(
     if !cfg.modules.ssh {
         return Err("Le module Serveurs & SSH est désactivé.".to_string());
     }
+    if profile.name.trim().is_empty() {
+        profile.name = profile.host.trim().to_owned();
+    }
     if profile.id.trim().is_empty() {
         profile.id = Uuid::new_v4().to_string();
-    }
-    if profile.name.trim().is_empty() {
-        profile.name = profile.host.trim().to_string();
-    }
-    if let Some(existing) = cfg.ssh.hosts.iter_mut().find(|h| h.id == profile.id) {
-        *existing = profile.clone();
-    } else {
         cfg.ssh.hosts.push(profile.clone());
+    } else {
+        let old = find_host_profile(&cfg, &profile.id)?;
+        if nooki_ssh::secrets::identity(&old) != nooki_ssh::secrets::identity(&profile) {
+            if manager.busy(&old.id) {
+                return Err("Déconnecte le serveur avant de changer son identité.".into());
+            }
+            if cfg.ssh.project_links.values().any(|x| x.host_id == old.id)
+                || cfg.ssh.saved_tunnels.iter().any(|x| x.host_id == old.id)
+                || cfg
+                    .ssh
+                    .snippets
+                    .iter()
+                    .any(|x| x.host_id.as_deref() == Some(&old.id))
+            {
+                return Err("Ce profil a des projets, tunnels ou commandes associés. Crée un nouveau profil pour cette destination.".into());
+            }
+            manager.delete_host_secret(&old, "password")?;
+            manager.delete_host_secret(&old, "passphrase")?;
+            profile.id = Uuid::new_v4().to_string();
+            profile.pinned_paths.clear();
+            profile.last_connected_at = None;
+        }
+        let existing = cfg
+            .ssh
+            .hosts
+            .iter_mut()
+            .find(|h| h.id == old.id)
+            .ok_or("Profil introuvable")?;
+        *existing = profile.clone();
     }
     save_nooki_config(&cfg)?;
     broadcast_sync(&app, "nooki:config-updated", &cfg);
@@ -92,11 +118,15 @@ pub async fn ssh_delete_host(
     host_id: String,
 ) -> Result<(), String> {
     manager.disconnect(&host_id).await;
-    let _ = manager.delete_host_secret(&host_id, "password");
-    let _ = manager.delete_host_secret(&host_id, "passphrase");
 
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
+    if manager.busy(&host_id) {
+        return Err("Nouvelle connexion en cours.".into());
+    }
+    let profile = find_host_profile(&cfg, &host_id)?;
+    manager.delete_host_secret(&profile, "password")?;
+    manager.delete_host_secret(&profile, "passphrase")?;
     cfg.ssh.hosts.retain(|h| h.id != host_id);
     cfg.ssh
         .project_links
@@ -154,8 +184,12 @@ pub fn ssh_set_host_secret(
     kind: String,
     value: String,
 ) -> Result<(), String> {
-    ensure_ssh_enabled()?;
-    manager.set_host_secret(&host_id, &kind, &value)
+    let _guard = config_guard()?;
+    manager.set_host_secret(
+        &find_host_profile(&ensure_ssh_enabled()?, &host_id)?,
+        &kind,
+        &value,
+    )
 }
 
 #[tauri::command]
@@ -164,7 +198,7 @@ pub fn ssh_delete_host_secret(
     host_id: String,
     kind: String,
 ) -> Result<(), String> {
-    manager.delete_host_secret(&host_id, &kind)
+    manager.delete_host_secret(&find_host_profile(&ensure_ssh_enabled()?, &host_id)?, &kind)
 }
 
 #[tauri::command]
@@ -172,8 +206,8 @@ pub fn ssh_has_host_secret(
     manager: State<'_, Arc<SshManager>>,
     host_id: String,
     kind: String,
-) -> bool {
-    manager.has_host_secret(&host_id, &kind)
+) -> Result<bool, String> {
+    manager.has_host_secret(&find_host_profile(&ensure_ssh_enabled()?, &host_id)?, &kind)
 }
 
 // ── Connection Lifecycle & Challenges ────────────────────────────────
@@ -186,7 +220,15 @@ pub async fn ssh_connect(
 ) -> Result<SshConnectionInfo, String> {
     let cfg = ensure_ssh_enabled()?;
     let profile = find_host_profile(&cfg, &host_id)?;
-    let info = manager.connect(&profile).await?;
+    let info = manager
+        .connect(&profile, || {
+            let current = find_host_profile(&ensure_ssh_enabled()?, &host_id)?;
+            if nooki_ssh::secrets::identity(&current) != nooki_ssh::secrets::identity(&profile) {
+                return Err("Profil SSH modifié.".into());
+            }
+            Ok(())
+        })
+        .await?;
 
     if let Ok(_guard) = config_guard() {
         if let Ok(mut fresh) = load_nooki_config() {
@@ -283,10 +325,11 @@ pub async fn ssh_write_file(
     path: String,
     content: String,
     expected_modified_at: Option<i64>,
+    original: String,
 ) -> Result<Option<i64>, String> {
     ensure_ssh_enabled()?;
     manager
-        .write_file(&host_id, &path, &content, expected_modified_at)
+        .write_file(&host_id, &path, &content, expected_modified_at, &original)
         .await
 }
 

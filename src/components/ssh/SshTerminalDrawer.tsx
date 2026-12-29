@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { listen } from '@/lib/windowEvents';
 import { CornerDownRight, Link2, Plus, Terminal as TerminalIcon, X } from 'lucide-react';
 import {
   TerminalViewport,
@@ -41,7 +41,6 @@ export function SshTerminalDrawer({
   const [sessions, setSessions] = useState<SshPtySessionInfo[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const lastSyncedPathRef = useRef<string | null>(null);
   const dirtyLinesRef = useRef<Map<string, boolean>>(new Map());
 
   const transport = useMemo<TerminalTransport>(
@@ -66,16 +65,20 @@ export function SshTerminalDrawer({
     systemDark
   );
 
+  const revision = useRef(0);
   const refreshSessions = useCallback(async () => {
+    const current = ++revision.current;
     try {
-      const list = await api.sshTerminalListSessions(hostId);
+      const result = await api.sshTerminalListSessions(hostId);
+      if (current !== revision.current) return null;
+      const list = result.filter((session) => session.host_id === hostId);
       setSessions(list);
       setActiveId((prev) =>
         prev && list.some((s) => s.id === prev) ? prev : list[0]?.id ?? null
       );
       return list;
     } catch {
-      return [];
+      return null;
     }
   }, [hostId]);
 
@@ -89,8 +92,9 @@ export function SshTerminalDrawer({
         100,
         20
       );
-      lastSyncedPathRef.current = currentPath;
-      setSessions((prev) => [...prev, created]);
+      if (created.host_id !== hostId) return;
+      revision.current++;
+      setSessions((prev) => [...prev.filter((s) => s.id !== created.id), created]);
       setActiveId(created.id);
     } catch (e) {
       onToast(String(e));
@@ -102,7 +106,7 @@ export function SshTerminalDrawer({
   useEffect(() => {
     let cancelled = false;
     void refreshSessions().then((list) => {
-      if (!cancelled && list.length === 0) {
+      if (!cancelled && list?.length === 0) {
         void createSession();
       }
     });
@@ -126,7 +130,8 @@ export function SshTerminalDrawer({
     async (sessionId: string, path: string) => {
       try {
         await api.sshTerminalCd(sessionId, path);
-        dirtyLinesRef.current.set(sessionId, false);
+        dirtyLinesRef.current.set(sessionId, true);
+        onToast('Commande insérée sans validation. Vérifie la ligne avant Entrée.');
       } catch (e) {
         onToast(String(e));
       }
@@ -134,17 +139,7 @@ export function SshTerminalDrawer({
     [onToast]
   );
 
-  // Synchronize remote shell cwd with active Finder folder when enabled (opt-in).
-  // Skipped while the user has a half-typed command line, to never append the
-  // path to (and submit) an unfinished command.
-  useEffect(() => {
-    if (!syncCwd || !activeId || !currentPath) return;
-    if (lastSyncedPathRef.current === currentPath) return;
-    if (dirtyLinesRef.current.get(activeId)) return;
-    lastSyncedPathRef.current = currentPath;
-    void cdHere(activeId, currentPath);
-  }, [syncCwd, activeId, currentPath, cdHere]);
-
+  // Never send a synthetic Enter to an interactive PTY. Sync only the suggestion.
   const closeSession = async (id: string) => {
     try {
       await api.sshTerminalCloseSession(id);
@@ -213,21 +208,24 @@ export function SshTerminalDrawer({
             disabled={!activeId || !currentPath}
             onClick={() => {
               if (activeId && currentPath) {
-                lastSyncedPathRef.current = currentPath;
+                if (dirtyLinesRef.current.get(activeId)) {
+                  onToast('Termine la saisie en cours avant de changer de dossier.');
+                  return;
+                }
                 void cdHere(activeId, currentPath);
               }
             }}
-            title="Aller dans le dossier courant (cd)"
+            title="Insérer la commande cd sans la valider"
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium border cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
             <CornerDownRight className="w-3 h-3" />
-            cd ici
+            {syncCwd ? 'Insérer cd ' + currentPath : 'Insérer cd'}
           </button>
           <button
             type="button"
             onClick={onToggleSyncCwd}
-            title="Synchroniser automatiquement le dossier courant avec le terminal (ignoré si une commande est en cours de saisie)"
+            title="Afficher le dossier proposé sans écrire dans le terminal"
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium border cursor-pointer ${
               syncCwd ? 'text-[var(--accent)] border-[var(--accent)]' : 'text-[var(--text-muted)]'
             }`}
@@ -237,7 +235,7 @@ export function SshTerminalDrawer({
             }}
           >
             <Link2 className="w-3 h-3" />
-            Sync dossier
+            Afficher le chemin
           </button>
           <button
             type="button"

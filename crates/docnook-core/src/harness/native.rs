@@ -22,6 +22,7 @@ const MAX_OUTPUT_TOKENS: u32 = 8192;
 
 fn streaming_http_client() -> Result<reqwest::Client, HarnessError> {
     reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
         .build()
         .map_err(|e| {
@@ -330,6 +331,7 @@ where
 }
 
 pub struct NativeHarnessParams<'a> {
+    pub allow_tools: bool,
     pub repo_root: &'a Path,
     pub index: &'a RepoIndex,
     pub pack: &'a ContextPack,
@@ -357,7 +359,7 @@ pub async fn invoke_anthropic_harness(
     let mut last_text = String::new();
 
     for turn in 0..max_turns {
-        let allow_explore = turn + 1 < max_turns;
+        let allow_explore = params.allow_tools && turn + 1 < max_turns;
         let body = json!({
             "model": params.model,
             "max_tokens": MAX_OUTPUT_TOKENS,
@@ -428,7 +430,13 @@ pub async fn invoke_anthropic_harness(
                 "input": args
             }));
 
-            match execute_readonly_tool(params.repo_root, params.index, &tc.name, &args) {
+            match execute_readonly_tool(
+                allow_explore,
+                params.repo_root,
+                params.index,
+                &tc.name,
+                &args,
+            ) {
                 ToolExecutionOutcome::EmitDoc(doc) => {
                     return Ok(StreamingOutput {
                         text: doc.markdown_body.clone(),
@@ -503,7 +511,7 @@ pub async fn invoke_openai_harness(
     let mut last_text = String::new();
 
     for turn in 0..max_turns {
-        let allow_explore = turn + 1 < max_turns;
+        let allow_explore = params.allow_tools && turn + 1 < max_turns;
         let mut body = json!({
             "model": params.model,
             "temperature": 0.25,
@@ -602,7 +610,13 @@ pub async fn invoke_openai_harness(
                 tc.id.clone()
             };
             let args: Value = serde_json::from_str(&tc.args_json).unwrap_or_else(|_| json!({}));
-            match execute_readonly_tool(params.repo_root, params.index, &tc.name, &args) {
+            match execute_readonly_tool(
+                allow_explore,
+                params.repo_root,
+                params.index,
+                &tc.name,
+                &args,
+            ) {
                 ToolExecutionOutcome::EmitDoc(doc) => {
                     return Ok(StreamingOutput {
                         text: doc.markdown_body.clone(),
@@ -666,7 +680,7 @@ pub async fn invoke_gemini_harness(
     let mut last_text = String::new();
 
     for turn in 0..max_turns {
-        let allow_explore = turn + 1 < max_turns;
+        let allow_explore = params.allow_tools && turn + 1 < max_turns;
         let body = json!({
             "systemInstruction": {
                 "parts": [{ "text": params.pack.system_prefix }]
@@ -727,7 +741,7 @@ pub async fn invoke_gemini_harness(
 
         for (name, args) in &turn_state.function_calls {
             model_parts.push(json!({ "functionCall": { "name": name, "args": args } }));
-            match execute_readonly_tool(params.repo_root, params.index, name, args) {
+            match execute_readonly_tool(allow_explore, params.repo_root, params.index, name, args) {
                 ToolExecutionOutcome::EmitDoc(doc) => {
                     return Ok(StreamingOutput {
                         text: doc.markdown_body.clone(),

@@ -1,0 +1,12 @@
+{
+  "identifier": "capture",
+  "windows": [
+    "main",
+    "space-*",
+    "sanctuary",
+    "quick-capture"
+  ],
+  "permissions": [
+    "capture"
+  ]
+}

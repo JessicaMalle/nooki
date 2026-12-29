@@ -103,7 +103,7 @@ export function SshTransferDrawer({
                         <button
                           type="button"
                           onClick={() => onResume(item.id)}
-                          title="Reprendre / réessayer le transfert"
+                          title="Réessayer depuis le début avec un fichier temporaire neuf"
                           className="p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--accent)] cursor-pointer"
                         >
                           <RotateCw className="w-3.5 h-3.5" />

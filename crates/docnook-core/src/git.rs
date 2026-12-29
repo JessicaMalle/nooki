@@ -213,7 +213,10 @@ fn parse_http_origin(url: &str) -> Option<String> {
         ("http://", r)
     };
     let authority = rest.split(['/', '?', '#']).next()?.trim_end_matches('/');
-    let host_port = authority.rsplit('@').next()?;
+    if authority.contains('@') {
+        return None;
+    }
+    let host_port = authority;
     if host_port.is_empty() {
         return None;
     }
@@ -239,7 +242,10 @@ pub fn gitnook_auth_env(remote_url: &str, cfg: &GitNookConfig) -> Vec<(String, S
     let Some(remote_origin) = parse_http_origin(remote_url) else {
         return Vec::new();
     };
-    if remote_origin != server_origin {
+    if !remote_origin.starts_with("https://")
+        || remote_origin.contains('@')
+        || remote_origin != server_origin
+    {
         return Vec::new();
     }
     let user = if cfg.username.trim().is_empty() {
@@ -249,10 +255,12 @@ pub fn gitnook_auth_env(remote_url: &str, cfg: &GitNookConfig) -> Vec<(String, S
     };
     let cred = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{tok}"));
     vec![
-        ("GIT_CONFIG_COUNT".to_string(), "1".to_string()),
+        ("GIT_CONFIG_COUNT".to_string(), "2".to_string()),
+        ("GIT_CONFIG_KEY_1".into(), "http.followRedirects".into()),
+        ("GIT_CONFIG_VALUE_1".into(), "false".into()),
         (
             "GIT_CONFIG_KEY_0".to_string(),
-            "http.extraHeader".to_string(),
+            format!("http.{remote_origin}/.extraHeader"),
         ),
         (
             "GIT_CONFIG_VALUE_0".to_string(),

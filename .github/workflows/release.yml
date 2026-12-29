@@ -30,8 +30,7 @@ on:
         default: ""
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: release-nooki
@@ -50,17 +49,17 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       reason: ${{ steps.plan.outputs.reason }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
       - name: Determine whether to release and compute version
         id: plan
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
@@ -130,7 +129,7 @@ jobs:
     if: needs.plan-release.outputs.should_run == 'true'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
       - name: Install Linux Tauri dependencies
@@ -141,14 +140,15 @@ jobs:
             libappindicator3-dev \
             librsvg2-dev \
             libssl-dev
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
@@ -160,6 +160,9 @@ jobs:
         run: cargo run -q -p docnook-cli --bin nooki -- check
 
   prepare-version:
+    permissions:
+      contents: write
+      pull-requests: write
     name: Bump Version, CHANGELOG & Tag
     needs: [plan-release, quality-gate]
     if: needs.plan-release.outputs.should_run == 'true'
@@ -169,15 +172,17 @@ jobs:
       target_sha: ${{ steps.bump.outputs.target_sha }}
       version: ${{ steps.bump.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
           fetch-depth: 0
           token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
         if: needs.plan-release.outputs.needs_bump == 'true'
       - name: Prepare release commit and tag (or auto-merged PR if main is protected)
         id: bump
@@ -233,6 +238,8 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
   build-release:
+    permissions:
+      contents: write
     name: Build Nooki (${{ matrix.label }})
     needs: [plan-release, prepare-version]
     if: needs.prepare-version.outputs.ready_to_build == 'true'
@@ -255,10 +262,11 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare-version.outputs.target_sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Linux Tauri dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -271,16 +279,17 @@ jobs:
             patchelf \
             libssl-dev
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
 
@@ -327,9 +336,9 @@ jobs:
           SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
       - name: Build signed Tauri app & upload release assets
-        uses: tauri-apps/tauri-action@v1
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -342,20 +351,30 @@ jobs:
           args: ${{ matrix.args }}
 
   publish-release:
+    permissions:
+      contents: write
     name: Publish Multi-Platform Release
     needs: [plan-release, prepare-version, build-release]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare-version.outputs.target_sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - name: Test release gate and build the verifier
+        run: |
+          cargo test --locked -p nooki-core --example verify_release
+          cargo build --locked -p nooki-core --example verify_release
       - name: Publish draft GitHub release with auto-generated notes
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_SHA: ${{ needs.prepare-version.outputs.target_sha }}
           VERSION: ${{ needs.prepare-version.outputs.version }}
         run: |
@@ -364,11 +383,17 @@ jobs:
           RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
             --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .id" | head -n 1)
           if [ -n "$RELEASE_ID" ]; then
+            DRAFT=$(mktemp -d)
+            gh release download "$TAG" --dir "$DRAFT" --pattern 'latest.json' \
+              --pattern '*.app.tar.gz' --pattern '*.exe' --pattern '*.msi' \
+              --pattern '*.AppImage' --pattern '*.deb' --pattern '*.rpm'
+            env -u GH_TOKEN target/debug/examples/verify_release "$DRAFT"
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
               -f target_commitish="${TARGET_SHA}" \
               -f body="${BODY}" \
               -F draft=false
             echo "Published release ${TAG} (id=${RELEASE_ID}, commit=${TARGET_SHA})"
           else
-            echo "Release ${TAG} is already published or not found as draft."
+            echo "::error::No matching draft to verify"
+            exit 1
           fi

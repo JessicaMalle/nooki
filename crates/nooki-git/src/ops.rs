@@ -157,13 +157,48 @@ pub fn run_git(repo_path: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
+fn network_args<'a>(cmd: &'a mut Command, args: &[String]) -> &'a mut Command {
+    if let [flag, config, rest @ ..] = args {
+        if let Some((key, value)) = config.split_once("=Authorization: Basic ") {
+            if flag == "-c" && key.starts_with("http.https://") && key.ends_with("/.extraHeader") {
+                return cmd
+                    .env("GIT_CONFIG_COUNT", "2")
+                    .env("GIT_CONFIG_KEY_0", key)
+                    .env(
+                        "GIT_CONFIG_VALUE_0",
+                        format!("Authorization: Basic {value}"),
+                    )
+                    .env("GIT_CONFIG_KEY_1", "http.followRedirects")
+                    .env("GIT_CONFIG_VALUE_1", "false")
+                    .args(rest);
+            }
+        }
+    }
+    cmd.args(args)
+}
+#[test]
+fn git_credentials_stay_out_of_argv() {
+    let mut cmd = Command::new("git");
+    network_args(
+        &mut cmd,
+        &[
+            "-c".into(),
+            "http.https://github.com/.extraHeader=Authorization: Basic test-value".into(),
+            "fetch".into(),
+        ],
+    );
+    assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["fetch"]);
+    assert!(cmd.get_envs().any(|(key, _)| key == "GIT_CONFIG_VALUE_0"));
+}
+
 pub(crate) fn run_git_owned_combined(repo_path: &str, args: &[String]) -> Result<String, String> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .arg("-c")
         .arg("protocol.ext.allow=never")
         .arg("-C")
-        .arg(repo_path)
-        .args(args)
+        .arg(repo_path);
+    let output = network_args(&mut command, args)
         .env("PATH", enriched_path())
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()
@@ -179,7 +214,7 @@ pub(crate) fn run_git_owned_combined(repo_path: &str, args: &[String]) -> Result
     };
 
     if output.status.success() {
-        Ok(combined)
+        Ok(redact_secrets(&combined))
     } else if combined.is_empty() {
         let safe_args: Vec<&str> = args
             .iter()
@@ -1048,7 +1083,7 @@ pub fn clone_repo(
                         .encode(format!("x-access-token:{tok}"));
                     auth_args = vec![
                         "-c".to_string(),
-                        format!("http.extraHeader=Authorization: Basic {cred}"),
+                        format!("http.https://github.com/.extraHeader=Authorization: Basic {cred}"),
                     ];
                 }
             }
@@ -1061,10 +1096,9 @@ pub fn clone_repo(
     args.push(clean_url.to_string());
     args.push(target_str.clone());
 
-    let output = Command::new("git")
-        .arg("-c")
-        .arg("protocol.ext.allow=never")
-        .args(&args)
+    let mut command = Command::new("git");
+    command.arg("-c").arg("protocol.ext.allow=never");
+    let output = network_args(&mut command, &args)
         .env("PATH", enriched_path())
         .env("GIT_TERMINAL_PROMPT", "0")
         .output()

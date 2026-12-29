@@ -80,7 +80,7 @@ pub fn git_auth_args_for_url(remote_url: &str, server: &GitNookConfig) -> Vec<St
     let Some(remote_origin) = parse_http_origin(remote_url) else {
         return Vec::new();
     };
-    if remote_origin != server_origin {
+    if remote_origin.0 != "https" || remote_origin != server_origin {
         return Vec::new();
     }
     let user = if server.username.trim().is_empty() {
@@ -91,7 +91,10 @@ pub fn git_auth_args_for_url(remote_url: &str, server: &GitNookConfig) -> Vec<St
     let cred = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{tok}"));
     vec![
         "-c".to_string(),
-        format!("http.extraHeader=Authorization: Basic {cred}"),
+        format!(
+            "http.https://{}/.extraHeader=Authorization: Basic {cred}",
+            remote_origin.1
+        ),
     ]
 }
 
@@ -118,7 +121,10 @@ pub fn git_auth_args_for_remote(
     let cred = base64::engine::general_purpose::STANDARD.encode(format!("x-access-token:{gh_tok}"));
     vec![
         "-c".to_string(),
-        format!("http.extraHeader=Authorization: Basic {cred}"),
+        format!(
+            "http.https://{}/.extraHeader=Authorization: Basic {cred}",
+            remote_origin.1
+        ),
     ]
 }
 
@@ -186,6 +192,11 @@ mod tests {
                 .is_empty()
         );
         assert!(git_auth_args_for_url("https://github.com/a/b.git", &server).is_empty());
+        let insecure = GitNookConfig {
+            url: "http://example.org".into(),
+            ..server
+        };
+        assert!(git_auth_args_for_url("http://example.org/repo", &insecure).is_empty());
     }
 
     #[test]

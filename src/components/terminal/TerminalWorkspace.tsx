@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { listen } from '@/lib/windowEvents';
 import {
   AlertTriangle,
   Columns2,
@@ -494,18 +494,6 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
     setLayoutRoot((prev) => (prev ? updateSplitRatio(prev, splitId, ratio) : prev));
   }, []);
 
-  const handleReturnToProjectRoot = useCallback(
-    async (session: TerminalSessionInfo, paneId: string) => {
-      try {
-        await api.terminalReturnToRoot(session.id);
-        viewportRefs.current.get(paneId)?.focus();
-      } catch (err) {
-        onToast(String(err));
-      }
-    },
-    [onToast]
-  );
-
   const performCloseSession = useCallback(
     async (sessionId: string) => {
       try {
@@ -635,17 +623,13 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
             <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
-                disabled={!sess.alive || sess.has_running_child}
+                disabled={!sess.alive}
                 onClick={(e) => {
                   e.stopPropagation();
-                  void handleReturnToProjectRoot(sess, leaf.paneId);
+                  void handleCreateTab();
                 }}
-                title={
-                  sess.has_running_child
-                    ? "Arrête la commande en cours avant de revenir à la racine du projet"
-                    : `Retourner à la racine du projet (${space.name})`
-                }
-                aria-label={`Retourner à la racine du projet dans ${sess.title}`}
+                title={`Ouvrir un nouveau terminal à la racine du projet (${space.name})`}
+                aria-label={`Ouvrir un nouveau terminal à la racine du projet dans ${sess.title}`}
                 className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-40"
               >
                 <FolderRoot className="w-3 h-3" aria-hidden="true" />
@@ -1001,18 +985,14 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
 
               <button
                 type="button"
-                disabled={!activeSession.alive || activeSession.has_running_child}
+                disabled={!activeSession.alive}
                 onClick={() => {
                   if (focusedLeaf) {
-                    void handleReturnToProjectRoot(activeSession, focusedLeaf.paneId);
+                    void handleCreateTab();
                   }
                 }}
-                title={
-                  activeSession.has_running_child
-                    ? "Arrête la commande en cours avant de revenir à la racine du projet"
-                    : `Retourner au dossier racine du projet (${space.name})`
-                }
-                aria-label="Retourner au dossier racine du projet"
+                title={`Ouvrir un nouveau terminal à la racine du projet (${space.name})`}
+                aria-label="Ouvrir un nouveau terminal à la racine du projet"
                 className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer disabled:opacity-40"
               >
                 <FolderRoot className="w-3.5 h-3.5" aria-hidden="true" />

@@ -17,19 +17,44 @@ pub struct ResolvedShell {
     pub display_name: String,
 }
 
-/// Environment variable prefixes and names stripped from PTY child processes so Nooki's
-/// internal runtime or secrets never leak into user shells.
-const STRIPPED_ENV_PREFIXES: &[&str] = &["NOOKI_", "DOCNOOK_", "GITNOOK_", "TAURI_"];
-
+// An interactive child gets only login, OS and locale essentials. Shell startup
+// files are still under the user's control and can load their own credentials.
 fn is_stripped_env_key(key: &str) -> bool {
-    let upper = key.to_ascii_uppercase();
-    STRIPPED_ENV_PREFIXES
-        .iter()
-        .any(|prefix| upper.starts_with(prefix))
+    !matches!(
+        key.to_ascii_uppercase().as_str(),
+        "HOME"
+            | "USER"
+            | "LOGNAME"
+            | "PATH"
+            | "SHELL"
+            | "TMP"
+            | "TEMP"
+            | "TMPDIR"
+            | "LANG"
+            | "LC_ALL"
+            | "LC_CTYPE"
+            | "LC_MESSAGES"
+            | "LC_TIME"
+            | "TZ"
+            | "USERPROFILE"
+            | "LOCALAPPDATA"
+            | "APPDATA"
+            | "USERNAME"
+            | "SYSTEMDRIVE"
+            | "SYSTEMROOT"
+            | "WINDIR"
+            | "PATHEXT"
+            | "COMSPEC"
+            | "PROGRAMFILES"
+            | "PROGRAMFILES(X86)"
+            | "PROGRAMDATA"
+            | "HOMEDRIVE"
+            | "HOMEPATH"
+            | "PSMODULEPATH"
+    )
 }
 
-/// Builds a sanitized environment map from the parent process environment:
-/// - Strips internal Nooki/DocNook/GitNook/Tauri env vars.
+/// Builds a minimal environment map from the parent process.
 /// - Ensures terminal capability variables (`TERM`, `COLORTERM`, `TERM_PROGRAM`) are set.
 /// - Preserves UTF-8 locale (`LANG`) on Unix GUI launches where Finder/Dock may omit it.
 pub fn build_sanitized_env<I>(parent_env: I) -> Vec<(String, String)>
@@ -337,10 +362,13 @@ mod tests {
             ("GITNOOK_TOKEN".to_string(), "gnp_super_secret".to_string()),
             ("DOCNOOK_API_KEY".to_string(), "sk_secret".to_string()),
             ("TAURI_ENV_DEBUG".to_string(), "1".to_string()),
+            ("SSH_AUTH_SOCK".into(), "hidden".into()),
+            ("CLOUD_TOKEN".into(), "hidden".into()),
             ("TERM".to_string(), "dumb".to_string()),
         ];
 
         let out = build_sanitized_env(input);
+        assert!(!out.iter().any(|(_, v)| v == "hidden"));
         assert!(out.iter().any(|(k, v)| k == "PATH" && v == "/usr/bin:/bin"));
         assert!(out
             .iter()

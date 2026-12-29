@@ -37,9 +37,7 @@ function sanitizeSvg(svg: string): string {
       FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form'],
     });
   }
-  return svg
-    .replace(/<script\b[^>]*>[\s\S]*?<\/\s*script>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  throw new Error('Nettoyage SVG indisponible');
 }
 
 export function MermaidDiagram({ code }: MermaidDiagramProps) {

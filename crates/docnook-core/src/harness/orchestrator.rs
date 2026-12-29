@@ -1029,7 +1029,7 @@ pub async fn execute_multi_page_run(req: MultiPageRunRequest<'_>) -> Result<RunS
                 is_root_file: is_root,
                 instruction: &spec.instruction,
                 locale: &locale,
-                allow_tools: is_cli,
+                allow_tools: true,
                 rich_mode: !is_cli,
                 explicit_sources: &spec.sources,
                 targeted_diff: targeted_diff.as_deref(),
@@ -1056,7 +1056,7 @@ pub async fn execute_multi_page_run(req: MultiPageRunRequest<'_>) -> Result<RunS
                     pack: &pack,
                     index: &idx_clone,
                     repo_root: &repo_root,
-                    allow_tools: is_cli,
+                    allow_tools: true,
                 },
                 &ctx,
             )

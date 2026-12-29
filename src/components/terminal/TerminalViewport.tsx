@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { listen } from '@/lib/windowEvents';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -338,7 +338,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
 
       const dataDisposable = term.onData((data) => {
         if (!disposed) {
-          void transportRef.current.write(sessionId, data).catch(() => {});
+          void transportRef.current.write(sessionId, data).catch((e) => callbacksRef.current.onToast(String(e)));
         }
       });
 

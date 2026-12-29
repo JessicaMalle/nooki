@@ -24,7 +24,7 @@ use nooki_core::search::UniversalSearchIndex;
 use nooki_ssh::SshManager;
 use nooki_terminal::{validate_shell_path, TerminalManager};
 use serde::Serialize;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use uuid::Uuid;
 
 use crate::app_icon::apply_dock_icon;
@@ -37,8 +37,12 @@ use crate::windows::{
 };
 
 #[tauri::command]
-pub fn get_nooki_config() -> Result<NookiConfig, String> {
-    load_nooki_config()
+pub fn get_nooki_config(window: WebviewWindow) -> Result<NookiConfig, String> {
+    let mut config = load_nooki_config()?;
+    if window.label() != "main" {
+        config.ssh = Default::default();
+    }
+    Ok(config)
 }
 
 #[tauri::command]
@@ -52,12 +56,21 @@ pub fn save_nooki_config_cmd(
     app: AppHandle,
     terminal: State<'_, Arc<TerminalManager>>,
     ssh: State<'_, Arc<SshManager>>,
-    config: NookiConfig,
+    mut config: NookiConfig,
 ) -> Result<NookiConfig, String> {
     if !config.terminal.shell.trim().is_empty() {
         validate_shell_path(&config.terminal.shell)?;
     }
     let _guard = config_guard()?;
+    // A settings snapshot is never authoritative for SSH identities or project roots.
+    let previous = load_nooki_config()?;
+    nooki_core::credentials::prepare(
+        &mut config,
+        Some(&previous),
+        &nooki_core::secrets::OsKeyringSecretStore::new(),
+    )?;
+    config.ssh = previous.ssh;
+    config.spaces = previous.spaces;
     save_nooki_config(&config)?;
     if !config.modules.terminal {
         terminal.close_all();
@@ -225,6 +238,11 @@ pub fn remove_repo(
         .and_then(|s| s.icon_file.clone())
     {
         delete_icon_file(&icon);
+    }
+    if let Some(space) = cfg.spaces.iter().find(|s| s.id == repo_id) {
+        app.asset_protocol_scope()
+            .forbid_directory(&space.path, true)
+            .map_err(|e| e.to_string())?;
     }
     cfg.spaces.retain(|s| s.id != repo_id);
     for s in &mut cfg.spaces {
@@ -939,4 +957,14 @@ pub fn rename_space(
         new_path: final_path_str,
         folder_renamed,
     })
+}
+
+#[tauri::command]
+pub fn forget_credential(app: AppHandle, kind: String) -> Result<NookiConfig, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    nooki_core::credentials::forget(&mut cfg, &kind)?;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(cfg)
 }

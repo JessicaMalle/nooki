@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { marked } from 'marked';
 import { describe, expect, it } from 'vitest';
 import {
@@ -253,4 +254,12 @@ describe('DocNook markdownBridge', () => {
     expect(markdown).toContain('`a b`');
     expect(markdown).not.toContain('```');
   });
+});
+
+it('renders remote content without any active asset, HTML, link or style',()=>{
+ const html=markdownBodyToTiptapHtml(
+   '**ok** ![photo](asset://localhost/file) [lien](https://example.org)\n\n<img src="https://example.org"><svg></svg>',
+   ()=>{throw Error('Local resolver called');},true);
+ expect(html).toContain('<strong>ok</strong>');
+ expect(html).not.toMatch(/<img|<svg|href|src=|asset:|https:|style=/i);
 });

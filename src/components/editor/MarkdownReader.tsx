@@ -70,7 +70,7 @@ export function MarkdownReader({
         : resolveLocalAssetUrl(repoPath, relPath, rel);
     return segments.map((seg) => {
       if (seg.type === 'mermaid') return seg;
-      const tiptapHtml = markdownBodyToTiptapHtml(seg.content, resolveAsset);
+      const tiptapHtml = markdownBodyToTiptapHtml(seg.content, resolveAsset, disableLocalAssets);
       return {
         type: 'markdown' as const,
         html: enhanceCalloutsForReadMode(tiptapHtml),
@@ -83,6 +83,7 @@ export function MarkdownReader({
       const target = event.target as HTMLElement | null;
       const anchor = target?.closest('a');
       if (!anchor) return;
+      if (disableLocalAssets) {event.preventDefault();return;}
       const href = anchor.getAttribute('href');
       if (!href) return;
 
@@ -102,14 +103,14 @@ export function MarkdownReader({
         onNavigateMarkdown(targetDoc);
       }
     },
-    [relPath, onNavigateMarkdown]
+    [relPath, onNavigateMarkdown, disableLocalAssets]
   );
 
   return (
     <article className="dn-prose" onClick={handleClick}>
       {renderedSegments.map((seg, idx) =>
         seg.type === 'mermaid' ? (
-          <MermaidDiagram key={`mermaid-${idx}`} code={seg.code} />
+          disableLocalAssets ? <pre key={idx}>{seg.code}</pre> : <MermaidDiagram key={`mermaid-${idx}`} code={seg.code} />
         ) : (
           <div
             key={`md-${idx}`}

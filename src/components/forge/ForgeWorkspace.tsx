@@ -75,7 +75,7 @@ export function ForgeWorkspace({
   const [newRepoPrivate, setNewRepoPrivate] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const hasGitNook = Boolean(config.gitnook.url.trim() && config.gitnook.token.trim());
+  const hasGitNook = Boolean(config.gitnook.url.trim() && (config.stored_secrets?.gitnook || config.gitnook.token.trim()));
 
   const loadTab = useCallback(async () => {
     setLoading(true);
