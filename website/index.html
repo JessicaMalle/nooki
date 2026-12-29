@@ -6,9 +6,13 @@
   <meta name="color-scheme" content="light dark">
   <script>
     try {
-      const saved = localStorage.getItem("nooki-color-scheme");
-      if (saved === "light" || saved === "dark") {
-        document.querySelector('meta[name="color-scheme"]').content = saved;
+      const savedScheme = localStorage.getItem("nooki-color-scheme");
+      if (savedScheme === "light" || savedScheme === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      }
+      const savedPreset = localStorage.getItem("nooki-site-preset");
+      if (savedPreset && ["nooki", "tokyo", "everforest", "dracula", "sakura", "matcha"].includes(savedPreset)) {
+        document.documentElement.dataset.preset = savedPreset;
       }
     } catch {}
   </script>
@@ -30,8 +34,8 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Nooki — Local-first native desktop workspace for Git, Kanban Tickets, Terminal, SSH/SFTP, Docs, Notes, and MCP">
-  <meta property="og:locale" content="en_US">
-  <meta property="og:locale:alternate" content="fr_FR">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:locale:alternate" content="en_US">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Nooki — Git, Kanban Tickets, Terminal, SSH/SFTP, Docs &amp; Notes in one local studio">
   <meta
@@ -47,6 +51,7 @@
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
   >
   <link rel="icon" type="image/png" href="assets/nooki.png">
+  <link rel="preload" as="image" href="assets/screenshots/git.webp" type="image/webp">
   <link rel="stylesheet" href="styles.css?v=0.7.1">
   <script src="app.js?v=0.7.1" defer></script>
 </head>
@@ -64,16 +69,16 @@
     <div class="container header-inner">
       <a href="#main-content" class="brand">
         <span class="brand-icon-wrap">
-          <img src="assets/nooki.png" alt="" width="34" height="34" class="brand-icon">
+          <img src="assets/nooki.png" alt="" width="32" height="32" class="brand-icon">
         </span>
         <span class="brand-name">Nooki</span>
       </a>
 
       <nav class="nav-pill" aria-label="Navigation principale" data-i18n-aria="navLabel">
         <ul class="nav-links">
-          <li><a href="#playground" data-i18n="navPreview">Essayer</a></li>
-          <li><a href="#galerie" data-i18n="navGallery">Aperçus</a></li>
+          <li><a href="#vitrine" data-i18n="navShowcase">Aperçus</a></li>
           <li><a href="#piliers" data-i18n="navFeatures">Fonctionnalités</a></li>
+          <li><a href="#themes-card" data-i18n="navThemes">Thèmes</a></li>
           <li><a href="#faq" data-i18n="navFaq">FAQ</a></li>
         </ul>
       </nav>
@@ -87,7 +92,7 @@
           data-i18n-aria="cmdkOpenAria"
         >
           <span class="cmdk-btn-left">
-            <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"></circle>
               <path d="m21 21-4.3-4.3"></path>
             </svg>
@@ -111,11 +116,11 @@
           class="control-btn"
           aria-label="Changer de thème"
         >
-          <svg class="icon-sun" aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="icon-sun" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="4"></circle>
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
           </svg>
-          <svg class="icon-moon" aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg class="icon-moon" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
           </svg>
           <span class="visually-hidden theme-label-dark" data-i18n="themeToDark">Passer en mode sombre</span>
@@ -126,138 +131,46 @@
   </header>
 
   <main>
-    <!-- HERO -->
-    <section class="hero">
+    <!-- CENTERED MONUMENTAL HERO + GIANT REAL-APP CINEMA STAGE -->
+    <section class="hero" id="hero">
       <div class="hero-backdrop" aria-hidden="true">
+        <div class="hero-grid-mesh"></div>
+        <div class="hero-grid-spotlight"></div>
         <div class="aurora-blob blob-1"></div>
         <div class="aurora-blob blob-2"></div>
         <div class="aurora-blob blob-3"></div>
       </div>
 
-      <div class="container hero-grid">
-        <div class="hero-copy">
-          <p class="eyebrow">
-            <span class="eyebrow-dot" aria-hidden="true"></span>
-            <span data-i18n="heroEyebrow">macOS · Windows · Linux · Open-source</span>
-          </p>
-
-          <h1 id="main-content" tabindex="-1">
-            <span data-i18n="heroTitleStart">Arrête de jongler entre</span>
-            <span class="gradient-word" data-i18n="heroTitleAccent">7 outils</span>
-            <span data-i18n="heroTitleEnd">pour tes projets.</span>
-          </h1>
-
-          <p class="hero-lead" data-i18n="heroLead">
-            <strong>Nooki</strong> réunit client Git, tableau Kanban, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, 24 thèmes et serveur MCP local dans une seule application native rapide — 100&nbsp;% en local, sans compte ni abonnement.
-          </p>
-
-          <div class="hero-actions">
-            <a
-              id="download-cta"
-              class="btn btn-primary btn-shimmer"
-              data-magnetic
-              href="https://github.com/JessicaMalle/nooki/releases/latest"
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                <polyline points="7 10 12 15 17 10"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3"></line>
-              </svg>
-              <span id="download-cta-text">Télécharger pour macOS</span>
-            </a>
-
-            <a class="btn btn-secondary" data-magnetic href="#playground">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="6 3 20 12 6 21 6 3"></polygon>
-              </svg>
-              <span data-i18n="ctaTry">Essayer la démo interactive</span>
-            </a>
-          </div>
-
-          <p class="hero-meta" id="release-meta" data-i18n="releaseMetaDefault">
-            Gratuit · Open-source · Local-first
-          </p>
-
-          <div class="platform-links" aria-label="Téléchargements par plateforme" data-i18n-aria="platformLinksAria">
-            <a id="dl-macos" href="https://github.com/JessicaMalle/nooki/releases/latest">macOS (.dmg)</a>
-            <span aria-hidden="true">·</span>
-            <a id="dl-windows" href="https://github.com/JessicaMalle/nooki/releases/latest">Windows (.exe)</a>
-            <span aria-hidden="true">·</span>
-            <a id="dl-linux" href="https://github.com/JessicaMalle/nooki/releases/latest">Linux (.AppImage)</a>
-          </div>
-        </div>
-
-        <!-- Clean Editorial Mascot Stage -->
-        <div class="mascot-stage" id="mascot-stage">
-          <div class="mascot-orbit" aria-hidden="true"></div>
-
-          <div class="mascot-speech" id="mascot-speech-wrap">
-            <p class="mascot-speech-text" id="mascot-speech" data-i18n="mascotQuote0">
-              Repos Git, tickets Kanban, terminal, SSH et notes au même endroit.
-            </p>
-            <svg class="comic-tail" viewBox="0 0 36 26" width="34" height="24" aria-hidden="true">
-              <!-- Extruded 2.5D comic shadow of the tail -->
-              <path
-                class="comic-tail-shadow"
-                d="M6 2 C7 13, 13 20, 25 23 C19 16, 20 9, 28 2 Z"
-                transform="translate(0, 4.5)"
-              />
-              <!-- Main filled tail overlapping bottom border cleanly -->
-              <path
-                class="comic-tail-fill"
-                d="M6 -2 C7 11, 13 18, 25 21 C19 14, 20 7, 28 -2 Z"
-              />
-              <path
-                class="comic-tail-stroke"
-                d="M6.8 1.2 C7.8 11.2, 13.4 18, 25 21 C19.2 14, 20.2 7.2, 27.6 1.2"
-                fill="none"
-                stroke-width="2.6"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-          </div>
-
+      <div class="container hero-centered">
+        <div class="hero-companion">
           <button
             type="button"
             id="mascot-boop"
-            class="mascot-button"
-            aria-label="Interagir avec Nooki pour afficher une astuce"
+            class="mascot-badge-btn"
+            aria-label="Cliquer sur Nooki pour afficher une astuce"
             data-i18n-aria="mascotBoopAria"
           >
             <svg
               id="nooki-svg"
               class="nooki-avatar-svg"
               viewBox="62 56 388 398"
-              width="275"
-              height="282"
+              width="72"
+              height="74"
               aria-hidden="true"
             >
               <defs>
                 <radialGradient id="nk-star-glow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="#fef08a" stop-opacity="0.85" />
+                  <stop offset="0%" stop-color="#fef08a" stop-opacity="0.9" />
                   <stop offset="60%" stop-color="#facc15" stop-opacity="0.28" />
                   <stop offset="100%" stop-color="#facc15" stop-opacity="0" />
                 </radialGradient>
-                <filter id="nk-shadow" x="-12%" y="-10%" width="124%" height="126%">
-                  <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#5b21b6" flood-opacity="0.24" />
-                </filter>
               </defs>
-
-              <!-- Animated Vector Sparkles Around Nooki -->
-              <g class="nk-sparkles">
-                <path class="nk-spark nk-s1" d="M108 238 L112.5 224 L117 238 L131 242.5 L117 247 L112.5 261 L108 247 L94 242.5 Z" fill="#a78bfa" />
-                <path class="nk-spark nk-s2" d="M393 166 L398.5 148 L404 166 L422 171.5 L404 177 L398.5 195 L393 177 L375 171.5 Z" fill="#c4b5fd" />
-                <path class="nk-spark nk-s3" d="M415 206 L418.5 194 L422 206 L434 209.5 L422 213 L418.5 225 L415 213 L403 209.5 Z" fill="#f472b6" />
-              </g>
-
-              <g class="nk-body-whole" filter="url(#nk-shadow)">
+              <g class="nk-body-whole">
                 <image href="assets/nooki-full.png" x="0" y="0" width="512" height="512" />
                 <ellipse cx="210.5" cy="203" rx="17" ry="18.5" fill="#4d3463" />
                 <ellipse cx="300" cy="203" rx="17" ry="18.5" fill="#4d3463" />
                 <ellipse class="nk-blush-glow" cx="187" cy="226" rx="18" ry="10.5" fill="#f472b6" />
                 <ellipse class="nk-blush-glow" cx="324" cy="226" rx="18" ry="10.5" fill="#f472b6" />
-
                 <g class="nk-eyes-open">
                   <g class="nk-eye-track">
                     <ellipse cx="210.5" cy="203" rx="15" ry="16.5" fill="#1a1126" />
@@ -268,568 +181,411 @@
                     <circle cx="305" cy="209.5" r="2.1" fill="#ffffff" opacity="0.65" />
                   </g>
                 </g>
-
                 <g class="nk-eyes-happy" fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round">
                   <path d="M196 206 Q210.5 189 225 206" />
                   <path d="M285.5 206 Q300 189 314.5 206" />
                 </g>
-
                 <circle class="nk-book-glow" cx="261.6" cy="328.4" r="26" fill="url(#nk-star-glow)" />
               </g>
             </svg>
           </button>
 
-          <div class="stage-dock">
-            <a href="#playground" class="dock-item" data-jump-tab="tab-git">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>
-              <span data-i18n="dockGit">Git</span>
-            </a>
-            <a href="#piliers" class="dock-item" data-dock-key="terminal">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
-              <span data-i18n="dockTerminal">Terminal</span>
-            </a>
-            <a href="#piliers" class="dock-item" data-dock-key="ssh">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>
-              <span data-i18n="dockSsh">SSH</span>
-            </a>
-            <a href="#playground" class="dock-item" data-jump-tab="tab-docs">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>
-              <span data-i18n="dockDocs">Docs</span>
-            </a>
-            <a href="#playground" class="dock-item" data-jump-tab="tab-tickets">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v11"></path><path d="M12 5v6"></path><path d="M18 5v14"></path></svg>
-              <span data-i18n="dockTickets">Tickets</span>
-            </a>
-            <a href="#piliers" class="dock-item" data-dock-key="mcp">
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path></svg>
-              <span data-i18n="dockMcp">MCP</span>
-            </a>
+          <p class="eyebrow" id="mascot-speech-wrap">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span id="mascot-speech" data-i18n="heroEyebrow">macOS · Windows · Linux · Open-source · Rust + Tauri</span>
+          </p>
+        </div>
+
+        <h1 id="main-content" class="hero-title" tabindex="-1">
+          <span data-i18n="heroTitleStart">Arrête de jongler entre</span>
+          <span class="gradient-word" data-i18n="heroTitleAccent">7 outils</span><span data-i18n="heroTitleEnd">.</span>
+        </h1>
+
+        <p class="hero-lead" data-i18n="heroLead">
+          <strong>Nooki</strong> réunit Git, Kanban, terminal, SSH/SFTP, documentation, 24 thèmes et serveur MCP local dans une app native rapide — 100&nbsp;% sur disque, sans compte ni abonnement.
+        </p>
+
+        <div class="hero-actions">
+          <a
+            id="download-cta"
+            class="btn btn-primary btn-shimmer"
+            data-magnetic
+            href="https://github.com/JessicaMalle/nooki/releases/latest"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span id="download-cta-text">Télécharger pour macOS</span>
+          </a>
+
+          <a class="btn btn-secondary" data-magnetic href="#vitrine">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="6 3 20 12 6 21 6 3"></polygon>
+            </svg>
+            <span data-i18n="ctaExplore">Explorer les 7 vues</span>
+          </a>
+        </div>
+
+        <div class="hero-meta-row">
+          <span class="hero-meta" id="release-meta" data-i18n="releaseMetaDefault">Gratuit · Open-source · Local-first</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <div class="platform-links" aria-label="Téléchargements par plateforme" data-i18n-aria="platformLinksAria">
+            <a id="dl-macos" href="https://github.com/JessicaMalle/nooki/releases/latest">macOS (.dmg)</a>
+            <span aria-hidden="true">·</span>
+            <a id="dl-windows" href="https://github.com/JessicaMalle/nooki/releases/latest">Windows (.exe)</a>
+            <span aria-hidden="true">·</span>
+            <a id="dl-linux" href="https://github.com/JessicaMalle/nooki/releases/latest">Linux (.AppImage)</a>
           </div>
         </div>
       </div>
-    </section>
 
-    <!-- PLAYABLE MINI-NOOKI PLAYGROUND -->
-    <section id="playground" class="section section-tinted">
-      <div class="container">
-        <div class="section-head reveal">
-          <div>
-            <p class="section-kicker" data-i18n="previewKicker">Démo interactive</p>
-            <h2 data-i18n="previewTitle">Teste Nooki directement ici</h2>
-            <p class="section-intro" data-i18n="previewIntro">
-              Change de projet dans le rail de gauche, génère un commit IA, filtre les docs ou coche des tâches — tout réagit en direct (au clic comme au clavier).
-            </p>
-          </div>
-        </div>
+      <!-- GIANT REAL-APP CINEMA SHOWCASE -->
+      <div class="container cinema-container" id="vitrine">
+        <div class="cinema-shell" id="gallery-shell">
+          <div class="cinema-aura" aria-hidden="true"></div>
 
-        <div class="mockup-outer reveal">
-          <div class="mockup-glow" aria-hidden="true"></div>
-          <div class="mockup-window" id="nooki-playground">
-            <div class="mockup-titlebar">
-              <div class="traffic-lights" aria-hidden="true">
-                <span class="tl-red"></span>
-                <span class="tl-yellow"></span>
-                <span class="tl-green"></span>
+          <div class="cinema-frame-wrap">
+            <div class="border-beam" aria-hidden="true"></div>
+            <div class="cinema-window">
+              <div class="cinema-chrome">
+                <div class="traffic-lights" aria-hidden="true">
+                  <span class="tl-red"></span>
+                  <span class="tl-yellow"></span>
+                  <span class="tl-green"></span>
+                </div>
+
+                <div class="cinema-chrome-center">
+                  <span class="cinema-chrome-title" id="cinema-chrome-title">Git &amp; multi-remotes</span>
+                  <span class="cinema-shortcut-chip" id="cinema-shortcut-chip">⌘1</span>
+                </div>
+
+                <button
+                  type="button"
+                  id="cinema-zoom-btn"
+                  class="cinema-zoom-btn"
+                  aria-label="Agrandir la capture en plein écran"
+                  data-i18n-aria="galleryZoom"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <polyline points="9 21 3 21 3 15"></polyline>
+                    <line x1="21" y1="3" x2="14" y2="10"></line>
+                    <line x1="3" y1="21" x2="10" y2="14"></line>
+                  </svg>
+                  <span class="cinema-zoom-label" data-i18n="galleryZoomShort">Plein écran</span>
+                </button>
               </div>
 
-              <div class="mockup-project-path">
-                <strong id="pg-project-name">aetherloom</strong>
-                <span id="pg-project-path">~/Projects/godot/aetherloom</span>
-              </div>
+              <div
+                class="cinema-viewport"
+                id="cinema-viewport"
+                tabindex="0"
+                role="region"
+                aria-roledescription="carousel"
+                aria-label="Vues réelles de l'application Nooki"
+                data-i18n-aria="galleryCarouselAria"
+              >
+                <div class="cinema-layer is-outgoing" id="cinema-outgoing" aria-hidden="true">
+                  <picture>
+                    <source id="cinema-out-webp" srcset="assets/screenshots/git.webp" type="image/webp">
+                    <img id="cinema-out-img" src="assets/screenshots/git.png" alt="" width="1680" height="1050" decoding="async">
+                  </picture>
+                </div>
 
-              <div class="mockup-tabs" role="tablist" aria-label="Vues d'un projet Nooki" data-i18n-aria="tabsLabel">
-                <span class="tab-indicator" id="tab-indicator" aria-hidden="true"></span>
+                <div class="cinema-layer is-active" id="cinema-active">
+                  <picture>
+                    <source id="cinema-act-webp" srcset="assets/screenshots/git.webp" type="image/webp">
+                    <img
+                      id="cinema-act-img"
+                      src="assets/screenshots/git.png"
+                      alt="Interface Nooki — Client Git avec diff et push multi-remotes"
+                      width="1680"
+                      height="1050"
+                      fetchpriority="high"
+                      decoding="async"
+                    >
+                  </picture>
+                </div>
+
+                <div class="cinema-glint" id="cinema-glint" aria-hidden="true"></div>
+
                 <button
                   type="button"
-                  role="tab"
-                  id="tab-git"
-                  aria-selected="true"
-                  aria-controls="panel-git"
-                  tabindex="0"
-                  class="mockup-tab"
-                  data-i18n="tabGit"
+                  id="gallery-prev-btn"
+                  class="cinema-edge-btn cinema-prev"
+                  aria-label="Capture précédente"
+                  data-i18n-aria="galleryPrev"
                 >
-                  Git
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>
                 </button>
+
                 <button
                   type="button"
-                  role="tab"
-                  id="tab-docs"
-                  aria-selected="false"
-                  aria-controls="panel-docs"
-                  tabindex="-1"
-                  class="mockup-tab"
-                  data-i18n="tabDocs"
+                  id="gallery-next-btn"
+                  class="cinema-edge-btn cinema-next"
+                  aria-label="Capture suivante"
+                  data-i18n-aria="galleryNext"
                 >
-                  Docs
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="tab-tickets"
-                  aria-selected="false"
-                  aria-controls="panel-tickets"
-                  tabindex="-1"
-                  class="mockup-tab"
-                  data-i18n="tabTickets"
-                >
-                  Tickets
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="tab-tasks"
-                  aria-selected="false"
-                  aria-controls="panel-tasks"
-                  tabindex="-1"
-                  class="mockup-tab"
-                  data-i18n="tabTasks"
-                >
-                  Grimoire &amp; Tâches
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
                 </button>
               </div>
             </div>
-
-            <div class="mockup-body">
-              <div class="mockup-rail" role="group" aria-label="Projets de démonstration" data-i18n-aria="railAria">
-                <button
-                  type="button"
-                  class="rail-cmd-btn"
-                  id="rail-open-cmdk"
-                  aria-label="Recherche universelle ⌘K"
-                  data-i18n-aria="cmdkOpenAria"
-                >
-                  <img src="assets/nooki.png" alt="" width="36" height="36" class="rail-mascot">
-                  <span class="rail-kbd">⌘K</span>
-                </button>
-
-                <span class="rail-divider" aria-hidden="true"></span>
-
-                <button
-                  type="button"
-                  class="rail-project"
-                  data-project="aetherloom"
-                  aria-pressed="true"
-                  aria-label="Projet aetherloom"
-                >
-                  <span class="rail-dot rail-teal">AL</span>
-                  <span class="rail-badge" id="badge-aetherloom">3</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="rail-project"
-                  data-project="docnook"
-                  aria-pressed="false"
-                  aria-label="Projet docnook"
-                >
-                  <span class="rail-dot rail-purple">DN</span>
-                  <span class="rail-badge" id="badge-docnook">2</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="rail-project"
-                  data-project="kijewoku"
-                  aria-pressed="false"
-                  aria-label="Projet kijewoku"
-                >
-                  <span class="rail-dot rail-amber">KW</span>
-                  <span class="rail-badge" id="badge-kijewoku">1</span>
-                </button>
-              </div>
-
-              <div class="mockup-content">
-                <!-- GIT PANEL -->
-                <div id="panel-git" role="tabpanel" aria-labelledby="tab-git" class="mockup-panel">
-                  <div class="panel-toolbar">
-                    <div class="panel-chips">
-                      <span class="chip chip-purple" id="pg-branch">main</span>
-                      <span class="chip" id="pg-remote-origin">origin ↑3</span>
-                      <span class="chip" id="pg-remote-gitnook">gitnook ↑3</span>
-                    </div>
-
-                    <div class="panel-actions">
-                      <button type="button" id="btn-ai-commit" class="pg-btn pg-btn-soft" data-i18n="pgAiCommit">
-                        ✨ Commit IA
-                      </button>
-                      <button type="button" id="btn-push" class="pg-btn pg-btn-primary" data-i18n="pgPush">
-                        ↑ Tout pousser
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="commit-box" id="pg-commit-box">
-                    <span class="commit-label" data-i18n="pgCommitLabel">Message de commit :</span>
-                    <code id="pg-commit-msg">feat(movement): smooth diagonal jump arc</code>
-                  </div>
-
-                  <ul class="mock-list" id="pg-git-files" role="list"></ul>
-                </div>
-
-                <!-- DOCS PANEL -->
-                <div id="panel-docs" role="tabpanel" aria-labelledby="tab-docs" class="mockup-panel" hidden>
-                  <div class="docs-search-row">
-                    <label for="pg-doc-filter" class="visually-hidden" data-i18n="pgDocFilterLabel">
-                      Filtrer la documentation
-                    </label>
-                    <input
-                      id="pg-doc-filter"
-                      type="search"
-                      class="pg-input"
-                      placeholder="Filtrer les docs (ex: spec, archi, release)…"
-                      data-i18n-placeholder="pgDocFilterPlaceholder"
-                    >
-                    <span class="chip chip-ok" data-i18n="docsLint">✓ 0 lien cassé</span>
-                  </div>
-
-                  <div class="docs-split">
-                    <ul class="mock-list docs-list" id="pg-docs-list" role="list"></ul>
-                    <article class="doc-preview-card" id="pg-doc-preview">
-                      <h3 id="pg-doc-title">ARCHITECTURE.md</h3>
-                      <p id="pg-doc-excerpt"></p>
-                    </article>
-                  </div>
-                </div>
-
-                <!-- TICKETS KANBAN PANEL -->
-                <div id="panel-tickets" role="tabpanel" aria-labelledby="tab-tickets" class="mockup-panel" hidden>
-                  <div class="panel-toolbar">
-                    <div class="panel-chips">
-                      <span class="chip chip-purple" id="pg-tickets-storage" data-i18n="ticketsStorageChip">.nooki/ · Privé hors-Git</span>
-                      <span class="chip" id="pg-tickets-count">3 tickets</span>
-                    </div>
-                    <div class="panel-actions">
-                      <button type="button" id="btn-agent-claim" class="pg-btn pg-btn-soft" data-i18n="pgAgentClaim">
-                        🤖 Claim Agent (MCP)
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="mini-kanban" id="pg-kanban-board"></div>
-
-                  <form class="add-task-form" id="pg-add-ticket-form">
-                    <label for="pg-new-ticket" class="visually-hidden" data-i18n="pgNewTicketLabel">
-                      Créer un nouveau ticket dans le Backlog
-                    </label>
-                    <input
-                      id="pg-new-ticket"
-                      type="text"
-                      class="pg-input"
-                      placeholder="Nouveau ticket (ajouté automatiquement au Backlog)…"
-                      data-i18n-placeholder="pgNewTicketPlaceholder"
-                      maxlength="80"
-                    >
-                    <button type="submit" class="pg-btn pg-btn-primary" data-i18n="pgAddBacklogBtn">
-                      + Backlog
-                    </button>
-                  </form>
-                </div>
-
-                <!-- TASKS & GRIMOIRE PANEL -->
-                <div id="panel-tasks" role="tabpanel" aria-labelledby="tab-tasks" class="mockup-panel" hidden>
-                  <div class="panel-toolbar">
-                    <div class="panel-chips">
-                      <span class="chip chip-purple" data-i18n="tasksChip">Grimoire lié</span>
-                      <span class="chip" id="pg-tasks-count">2 / 3</span>
-                    </div>
-                  </div>
-
-                  <ul class="mock-list tasks-list" id="pg-tasks-list" role="list"></ul>
-
-                  <form class="add-task-form" id="pg-add-task-form">
-                    <label for="pg-new-task" class="visually-hidden" data-i18n="pgNewTaskLabel">
-                      Ajouter une tâche ou note rapide
-                    </label>
-                    <input
-                      id="pg-new-task"
-                      type="text"
-                      class="pg-input"
-                      placeholder="Ajouter une tâche rapide dans le Grimoire…"
-                      data-i18n-placeholder="pgNewTaskPlaceholder"
-                      maxlength="90"
-                    >
-                    <button type="submit" class="pg-btn pg-btn-primary" data-i18n="pgAddBtn">
-                      + Ajouter
-                    </button>
-                  </form>
-                </div>
-              </div>
-            </div>
           </div>
-        </div>
-      </div>
-    </section>
 
-    <!-- REAL APP SCREENSHOT GALLERY -->
-    <section id="galerie" class="section" aria-labelledby="gallery-heading">
-      <div class="container">
-        <div class="section-head reveal">
-          <div>
-            <p class="section-kicker" data-i18n="galleryKicker">Aperçus réels</p>
-            <h2 id="gallery-heading" data-i18n="galleryTitle">Tour complet de l'application</h2>
-            <p class="section-intro" data-i18n="galleryIntro">
-              Sept captures haute définition de l'interface native (avec des données de démonstration fictives) : Git, Kanban, documentation claire, terminal scindé, SSH/SFTP, Grimoire et 24 thèmes.
-            </p>
-          </div>
-        </div>
-
-        <div class="gallery-shell reveal" id="gallery-shell">
-          <div class="gallery-aura" aria-hidden="true"></div>
-
-          <div class="gallery-toolbar">
-            <div class="gallery-tabs" id="gallery-tabs" role="tablist" aria-label="Vues de l'application" data-i18n-aria="galleryTabsAria"></div>
+          <!-- Floating macOS-inspired switcher dock -->
+          <div class="cinema-dock-bar">
+            <div class="cinema-tabs" id="gallery-tabs" role="tablist" aria-label="Vues de l'application" data-i18n-aria="galleryTabsAria"></div>
             <button
               type="button"
               id="gallery-play-btn"
-              class="gallery-play-btn"
+              class="cinema-play-btn"
               aria-pressed="false"
               aria-label="Mettre en pause le défilement"
             >
-              <svg class="icon-pause" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.2"></rect><rect x="14" y="4" width="4" height="16" rx="1.2"></rect></svg>
-              <svg class="icon-play" aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+              <svg class="icon-pause" aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1.2"></rect><rect x="14" y="4" width="4" height="16" rx="1.2"></rect></svg>
+              <svg class="icon-play" aria-hidden="true" viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
             </button>
           </div>
 
-          <div class="coverflow-stage">
-            <button
-              type="button"
-              id="gallery-prev-btn"
-              class="gallery-nav-btn gallery-prev"
-              aria-label="Capture précédente"
-              data-i18n-aria="galleryPrev"
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>
-            </button>
-
-            <div
-              class="coverflow-viewport"
-              id="coverflow-viewport"
-              tabindex="0"
-              role="region"
-              aria-roledescription="carousel"
-              aria-label="Galerie de captures Nooki"
-              data-i18n-aria="galleryCarouselAria"
-            >
-              <div class="coverflow-track" id="coverflow-track"></div>
-            </div>
-
-            <button
-              type="button"
-              id="gallery-next-btn"
-              class="gallery-nav-btn gallery-next"
-              aria-label="Capture suivante"
-              data-i18n-aria="galleryNext"
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
-            </button>
-          </div>
-
-          <div class="gallery-caption" aria-live="polite">
-            <div class="gallery-caption-text" id="gallery-caption-text">
-              <h3 id="gallery-caption-title">Git &amp; multi-remotes</h3>
-              <p id="gallery-caption-desc">Diff lisible, commits IA, historique réorganisable et push simultané vers GitHub, GitLab et GitNook.</p>
+          <div class="cinema-caption" aria-live="polite">
+            <div class="cinema-caption-text" id="gallery-caption-text">
+              <strong id="gallery-caption-title">Git &amp; multi-remotes</strong>
+              <span class="caption-sep" aria-hidden="true">—</span>
+              <span id="gallery-caption-desc">Diff lisible, commits IA, historique réorganisable et push simultané vers GitHub, GitLab et GitNook.</span>
             </div>
             <span class="gallery-counter" id="gallery-counter">1 / 7</span>
           </div>
-
-          <div class="gallery-thumbs" id="gallery-thumbs" aria-label="Miniatures des captures" data-i18n-aria="galleryThumbsAria"></div>
         </div>
       </div>
     </section>
 
-    <!-- BENTO GRID: 8 PILLARS -->
+    <!-- KINETIC MARQUEE RIBBON -->
+    <section class="marquee-band" aria-hidden="true">
+      <div class="marquee-viewport">
+        <div class="marquee-track">
+          <span class="marquee-chip"><kbd>⌘1</kbd> Git multi-remotes</span>
+          <span class="marquee-chip"><kbd>⌘2</kbd> Docs &amp; Wikilinks</span>
+          <span class="marquee-chip"><kbd>⌘3</kbd> Tickets Kanban</span>
+          <span class="marquee-chip"><kbd>⌘5</kbd> Terminal PTY scindé</span>
+          <span class="marquee-chip"><kbd>⌘K</kbd> Recherche instantanée</span>
+          <span class="marquee-chip"><kbd>⌘P</kbd> Projets &amp; Groupes</span>
+          <span class="marquee-chip">SSH / SFTP Miller</span>
+          <span class="marquee-chip">17 outils MCP</span>
+          <span class="marquee-chip">24 thèmes clair/sombre</span>
+          <span class="marquee-chip">Rust + Tauri v2</span>
+          <span class="marquee-chip">100&nbsp;% local-first</span>
+        </div>
+        <div class="marquee-track" aria-hidden="true">
+          <span class="marquee-chip"><kbd>⌘1</kbd> Git multi-remotes</span>
+          <span class="marquee-chip"><kbd>⌘2</kbd> Docs &amp; Wikilinks</span>
+          <span class="marquee-chip"><kbd>⌘3</kbd> Tickets Kanban</span>
+          <span class="marquee-chip"><kbd>⌘5</kbd> Terminal PTY scindé</span>
+          <span class="marquee-chip"><kbd>⌘K</kbd> Recherche instantanée</span>
+          <span class="marquee-chip"><kbd>⌘P</kbd> Projets &amp; Groupes</span>
+          <span class="marquee-chip">SSH / SFTP Miller</span>
+          <span class="marquee-chip">17 outils MCP</span>
+          <span class="marquee-chip">24 thèmes clair/sombre</span>
+          <span class="marquee-chip">Rust + Tauri v2</span>
+          <span class="marquee-chip">100&nbsp;% local-first</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONCISE HIGH-CRAFT BENTO GRID (8 BALANCED CARDS: 7+5, 5+7, 7+5, 5+7) -->
     <section id="piliers" class="section">
       <div class="container">
         <div class="section-head reveal">
           <div>
             <p class="section-kicker" data-i18n="pillarsKicker">Conçu pour durer</p>
-            <h2 data-i18n="pillarsTitle">Tout ce qu'il faut, rien de superflu</h2>
+            <h2 data-i18n="pillarsTitle">Huit briques. Zéro superflu.</h2>
             <p class="section-intro" data-i18n="pillarsIntro">
-              Huit briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.
+              Pensées pour fonctionner ensemble — sur disque, sans format propriétaire.
             </p>
           </div>
         </div>
 
         <ul class="bento-grid" role="list">
+          <!-- 1. WIDE (7): Git -->
           <li class="bento-card bento-wide reveal">
             <div class="bento-top">
-              <span class="icon-squircle squircle-purple" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>
+              <span class="icon-squircle squircle-accent" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>
               </span>
-              <span class="bento-tag">GitNook</span>
+              <span class="bento-tag">GitNook · ⌘1</span>
             </div>
-            <h3 data-i18n="p1Title">Git avancé sans terminal &amp; multi-remotes</h3>
+            <h3 data-i18n="p1Title">Git visuel &amp; multi-remotes</h3>
             <p data-i18n="p1Desc">
-              Diff lisible, branches, stash, réorganisation visuelle d'historique (renommer, réordonner, fusionner), cherry-pick, bisect guidé, résolution de conflits et push simultané vers GitHub, GitLab et GitNook.
+              Diff clair, commits IA, historique réorganisable et push simultané vers GitHub, GitLab et GitNook.
             </p>
             <div class="bento-stage remotes-visual" aria-hidden="true">
               <span class="node-pill node-main">
-                <img src="assets/nooki.png" alt="" width="20" height="20" class="mini-avatar">
+                <img src="assets/nooki.png" alt="" width="18" height="18" class="mini-avatar">
                 Nooki
               </span>
               <span class="flow-line"><span class="flow-packet"></span></span>
               <div class="remote-targets">
                 <span class="node-pill node-ok">GitHub ✓</span>
+                <span class="node-pill node-ok">GitLab ✓</span>
                 <span class="node-pill node-ok">GitNook ✓</span>
               </div>
             </div>
           </li>
 
-          <li class="bento-card reveal">
+          <!-- 2. NARROW (5): Docs -->
+          <li class="bento-card bento-narrow reveal">
             <div class="bento-top">
               <span class="icon-squircle squircle-teal" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>
               </span>
-              <span class="bento-tag">DocNook</span>
+              <span class="bento-tag">DocNook · ⌘2</span>
             </div>
             <h3 data-i18n="p2Title">Docs &amp; recherche ⌘K</h3>
             <p data-i18n="p2Desc">
-              Édite la doc Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.
+              Markdown vivant, liens vérifiés et score de fraîcheur face au code.
             </p>
-            <div class="bento-stage search-bars" aria-hidden="true">
-              <div class="bar-row">
-                <span>ARCHITECTURE.md</span>
+            <button type="button" class="bento-stage search-bars bento-action-stage" id="bento-open-cmdk" aria-label="Ouvrir la recherche ⌘K">
+              <span class="bar-row">
+                <span>combat-loop.md</span>
                 <span class="bar-score">98%</span>
-              </div>
-              <div class="bar-row">
-                <span>API-DESIGN.md</span>
-                <span class="bar-score">91%</span>
-              </div>
+              </span>
+              <span class="bar-row">
+                <span>save-system.md</span>
+                <span class="bar-score">⌘K</span>
+              </span>
+            </button>
+          </li>
+
+          <!-- 3. NARROW (5): Terminal -->
+          <li class="bento-card bento-narrow reveal">
+            <div class="bento-top">
+              <span class="icon-squircle squircle-teal" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+              </span>
+              <span class="bento-tag">PTY · ⌘5</span>
+            </div>
+            <h3 data-i18n="pTerminalTitle">Terminal PTY scindé</h3>
+            <p data-i18n="pTerminalDesc">
+              Shell natif (⌘D / ⌘⇧D), isolé de l'IA, blocage OSC 52 et anti-pastejacking.
+            </p>
+            <div class="bento-stage mini-term" aria-hidden="true">
+              <div class="mini-term-line"><span class="term-prompt">$</span> cargo test --workspace <span class="bar-score">ok</span></div>
+              <div class="mini-term-line"><span class="term-prompt">›</span> <span class="term-muted">OSC 52 · secrets isolés</span><span class="term-cursor"></span></div>
             </div>
           </li>
 
+          <!-- 4. WIDE (7): Tickets Kanban -->
           <li class="bento-card bento-wide reveal">
             <div class="bento-top">
-              <span class="icon-squircle squircle-purple" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v11"></path><path d="M12 5v6"></path><path d="M18 5v14"></path></svg>
+              <span class="icon-squircle squircle-accent" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v11"></path><path d="M12 5v6"></path><path d="M18 5v14"></path></svg>
               </span>
-              <span class="bento-tag">Kanban · Skill IA</span>
+              <span class="bento-tag">Kanban · ⌘3</span>
             </div>
-            <h3 data-i18n="pTicketsTitle">Tickets Kanban &amp; Skill MCP (⌘3)</h3>
+            <h3 data-i18n="pTicketsTitle">Tickets Kanban &amp; Skill MCP</h3>
             <p data-i18n="pTicketsDesc">
-              Tableau Kanban par projet avec création obligatoire dans le Backlog, limites WIP, vue Sprints/Backlog, drag-and-drop fluide, création de branche Git en 1 clic et stockage hybride (.nooki/ versionné ou privé hors-Git). Livre 8 outils MCP avec verrou agent et installation en 1 clic du skill nooki-tickets (.agents/, .claude/, .cursor/).
+              Backlog obligatoire, limites WIP, stockage .nooki/ ou privé hors-Git et verrou agent (nooki-tickets).
             </p>
             <div class="bento-stage bento-kanban-preview" aria-hidden="true">
               <div class="bento-kb-col">
                 <span class="bento-kb-head">Backlog · 2</span>
-                <span class="bento-kb-pill"><strong>NOOKI-042</strong> Export CSV</span>
+                <span class="bento-kb-pill"><strong>AETH-021</strong> Halo opacité</span>
               </div>
               <div class="bento-kb-col">
-                <span class="bento-kb-head">En cours · 1/3</span>
-                <span class="bento-kb-pill is-locked"><span class="mini-ticket-lock"></span><strong>NOOKI-039</strong> Skill MCP</span>
+                <span class="bento-kb-head">En cours · 2/3</span>
+                <span class="bento-kb-pill is-locked"><span class="lock-pulse"></span><strong>AETH-017</strong> antigravity</span>
               </div>
               <div class="bento-kb-col">
                 <span class="bento-kb-head">En revue · 1/3</span>
-                <span class="bento-kb-pill is-done"><strong>NOOKI-038</strong> Backlog ✓</span>
+                <span class="bento-kb-pill is-done"><strong>AETH-016</strong> Save v2 ✓</span>
               </div>
             </div>
           </li>
 
-          <li class="bento-card reveal">
+          <!-- 5. WIDE (7): SSH / SFTP -->
+          <li class="bento-card bento-wide reveal">
             <div class="bento-top">
-              <span class="icon-squircle squircle-teal" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line></svg>
+              <span class="icon-squircle squircle-accent" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>
               </span>
-              <span class="bento-tag">Terminal</span>
+              <span class="bento-tag">SSH &amp; SFTP</span>
             </div>
-            <h3 data-i18n="pTerminalTitle">Terminal PTY intégré &amp; sécurisé (⌘5)</h3>
-            <p data-i18n="pTerminalDesc">
-              Un vrai shell natif multi-onglets scindable (⌘D / ⌘⇧D) dans chaque projet, isolé de l'IA et des secrets Nooki, avec blocage OSC 52, liens ⌘+clic http(s) et confirmation anti-pastejacking.
+            <h3 data-i18n="pSshTitle">Explorateur SSH/SFTP façon Finder</h3>
+            <p data-i18n="pSshDesc">
+              Colonnes Miller, édition atomique, transferts avec reprise, Docker, systemd, tunnels et Git distant durci.
             </p>
             <div class="bento-stage search-bars" aria-hidden="true">
               <div class="bar-row">
-                <span>$ cargo test --workspace</span>
-                <span class="bar-score">⌘D</span>
+                <span><span class="live-dot"></span>prod-eu-01:/srv/starlight/v2.4.0</span>
+                <span class="bar-score">TOFU ✓</span>
               </div>
               <div class="bar-row">
-                <span>OSC 52 · secrets isolés</span>
-                <span class="bar-score">✓</span>
+                <span>Docker · systemd · logs live · tunnels</span>
+                <span class="bar-score">Miller</span>
               </div>
             </div>
           </li>
 
-          <li class="bento-card reveal">
+          <!-- 6. NARROW (5): Grimoire -->
+          <li class="bento-card bento-narrow reveal">
             <div class="bento-top">
               <span class="icon-squircle squircle-amber" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
               </span>
               <span class="bento-tag">NoteNook</span>
             </div>
-            <h3 data-i18n="p3Title">Grimoire, tâches &amp; fenêtres</h3>
+            <h3 data-i18n="p3Title">Grimoire &amp; fenêtres</h3>
             <p data-i18n="p3Desc">
-              Capture notes et tâches liées à chaque dépôt (convertibles en ticket Kanban en 1 clic), organise les projets façon Discord et détache plusieurs fenêtres synchronisées.
+              Notes et tâches convertibles en tickets, groupes façon Discord et multi-fenêtres.
             </p>
             <div class="bento-stage folder-mosaic" aria-hidden="true">
               <div class="mosaic-box">
                 <span class="m-tile t1">AL</span>
-                <span class="m-tile t2">KW</span>
-                <span class="m-tile t3">DN</span>
-                <span class="m-tile t4">GN</span>
+                <span class="m-tile t2">SA</span>
+                <span class="m-tile t3">PF</span>
+                <span class="m-tile t4">SN</span>
               </div>
               <div class="mosaic-meta">
-                <span class="mosaic-label">Jeux &amp; Apps</span>
-                <span class="mosaic-sub">4 repos · 2 fenêtres</span>
+                <span class="mosaic-label">Open Source</span>
+                <span class="mosaic-sub">4 espaces · 2 fenêtres</span>
               </div>
             </div>
           </li>
 
-          <li class="bento-card bento-wide reveal">
-            <div class="bento-top">
-              <span class="icon-squircle squircle-purple" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect><rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect><line x1="6" y1="6" x2="6.01" y2="6"></line><line x1="6" y1="18" x2="6.01" y2="18"></line></svg>
-              </span>
-              <span class="bento-tag">SSH &amp; SFTP</span>
-            </div>
-            <h3 data-i18n="pSshTitle">Explorateur SSH/SFTP façon Finder &amp; Git distant</h3>
-            <p data-i18n="pSshDesc">
-              Connecte des serveurs avec secrets dans le trousseau macOS, navigue en colonnes Miller, transfère en double panneau avec reprise, ouvre un terminal distant, gère systemd/Docker/logs/tunnels et pilote Git directement sur le serveur — le tout durci (TOFU, @revoked, KEX post-quantique, écritures atomiques).
-            </p>
-            <div class="bento-stage search-bars" aria-hidden="true">
-              <div class="bar-row">
-                <span>sftp://prod-01/var/www/app</span>
-                <span class="bar-score">Quick Look</span>
-              </div>
-              <div class="bar-row">
-                <span>systemd · Docker · Logs live · Tunnels · Git</span>
-                <span class="bar-score">SSH ✓</span>
-              </div>
-            </div>
-          </li>
-
-          <li class="bento-card reveal">
+          <!-- 7. NARROW (5): LIVE 24 THEMES SWITCHER -->
+          <li class="bento-card bento-narrow reveal" id="themes-card">
             <div class="bento-top">
               <span class="icon-squircle squircle-pink" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
               </span>
-              <span class="bento-tag">24 thèmes</span>
+              <span class="bento-tag" id="active-preset-tag">Nooki Violet</span>
             </div>
-            <h3 data-i18n="pThemesTitle">24 thèmes clair/sombre &amp; icônes</h3>
+            <h3 data-i18n="pThemesTitle">24 thèmes — teste en direct</h3>
             <p data-i18n="pThemesDesc">
-              De Nooki Violet à Catppuccin, Dracula, Tokyo Night, Matcha ou Sunset Synth : palettes synchronisées avec xterm et Mermaid, typographie de lecture (Sans/Serif/Mono) et 6 icônes d'application dynamiques.
+              Clique une pastille pour recolorer tout le site instantanément.
             </p>
-            <div class="bento-stage bento-swatches" aria-hidden="true">
-              <span class="swatch-dot" style="--sw:#7c3aed" title="Nooki Violet"></span>
-              <span class="swatch-dot" style="--sw:#10b981" title="Sanctuary Forest"></span>
-              <span class="swatch-dot" style="--sw:#cba6f7" title="Catppuccin"></span>
-              <span class="swatch-dot" style="--sw:#7aa2f7" title="Tokyo Night"></span>
-              <span class="swatch-dot" style="--sw:#ff79c6" title="Dracula"></span>
-              <span class="swatch-dot" style="--sw:#f97316" title="Sunset Synth"></span>
-              <span class="swatch-dot" style="--sw:#84cc16" title="Matcha Latte"></span>
-              <span class="swatch-dot" style="--sw:#06b6d4" title="Aurora"></span>
+            <div class="bento-stage bento-swatches" role="group" aria-label="Tester un thème en direct" data-i18n-aria="liveThemesAria">
+              <button type="button" class="swatch-btn" data-site-preset="nooki" aria-pressed="true" aria-label="Nooki Violet" style="--sw:#8b5cf6"></button>
+              <button type="button" class="swatch-btn" data-site-preset="tokyo" aria-pressed="false" aria-label="Tokyo Night" style="--sw:#7aa2f7"></button>
+              <button type="button" class="swatch-btn" data-site-preset="everforest" aria-pressed="false" aria-label="Everforest" style="--sw:#a7c080"></button>
+              <button type="button" class="swatch-btn" data-site-preset="dracula" aria-pressed="false" aria-label="Dracula" style="--sw:#ff79c6"></button>
+              <button type="button" class="swatch-btn" data-site-preset="sakura" aria-pressed="false" aria-label="Sakura" style="--sw:#f472b6"></button>
+              <button type="button" class="swatch-btn" data-site-preset="matcha" aria-pressed="false" aria-label="Matcha" style="--sw:#84cc16"></button>
             </div>
           </li>
 
+          <!-- 8. WIDE (7): MCP Privacy Shield -->
           <li class="bento-card bento-wide reveal">
             <div class="bento-top">
               <span class="icon-squircle squircle-pink" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path><path d="m9 12 2 2 4-4"></path></svg>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path><path d="m9 12 2 2 4-4"></path></svg>
               </span>
               <span class="bento-tag">17 outils MCP</span>
             </div>
-            <h3 data-i18n="p4Title">Serveur MCP local avec garde-fou vie privée</h3>
+            <h3 data-i18n="p4Title">MCP local &amp; garde-fou vie privée</h3>
             <p data-i18n="p4Desc">
-              Connecte Claude, Cursor, Codex ou Antigravity au RepoMap AST, à la doc, aux tâches et aux tickets Kanban (skill nooki-tickets). Clique ci-dessous pour tester le garde-fou vie privée :
+              Branche Claude, Cursor, Codex ou Antigravity au RepoMap AST et aux tickets. Carnets privés bloqués.
             </p>
             <div class="bento-stage mcp-interactive">
               <button
@@ -886,7 +642,7 @@
             <summary data-i18n="faq1Q">Est-ce que Nooki est vraiment gratuit et sans compte ?</summary>
             <div class="faq-answer">
               <p data-i18n="faq1A">
-                Oui. Nooki est gratuit, open-source et fonctionne entièrement en local sur ton ordinateur. Tu n'as aucun compte à créer et aucune télémétrie n'est envoyée.
+                Oui. Nooki est gratuit, open-source et fonctionne entièrement en local sur l'ordinateur. Aucun compte à créer et aucune télémétrie envoyée.
               </p>
             </div>
           </details>
@@ -895,7 +651,7 @@
             <summary data-i18n="faq2Q">Sur quels systèmes fonctionne Nooki ?</summary>
             <div class="faq-answer">
               <p data-i18n="faq2A">
-                Nooki est disponible sur macOS (Apple Silicon), Windows (x64) et Linux (AppImage, .deb et .rpm), avec les mises à jour automatiques intégrées directement dans l'application.
+                Nooki est disponible sur macOS (Apple Silicon), Windows (x64) et Linux (AppImage, .deb et .rpm), avec mises à jour automatiques intégrées.
               </p>
             </div>
           </details>
@@ -910,10 +666,10 @@
           </details>
 
           <details>
-            <summary data-i18n="faq4Q">Comment fonctionne l'intégration avec mes agents IA (MCP) ?</summary>
+            <summary data-i18n="faq4Q">Comment fonctionne l'intégration avec les agents IA (MCP) ?</summary>
             <div class="faq-answer">
               <p data-i18n="faq4A">
-                Nooki inclut une CLI (<code>nooki</code> / <code>docnook</code>) avec un serveur MCP local de 17 outils (RepoMap AST, capteurs DocNook, tâches et 8 outils Kanban tickets comme <code>claim_ticket</code> / <code>complete_ticket</code>) plus le skill <code>nooki-tickets</code> installable en 1 clic, tout en bloquant l'accès aux espaces marqués privés.
+                Nooki inclut une CLI (<code>nooki</code> / <code>docnook</code>) avec un serveur MCP local de 17 outils (RepoMap AST, capteurs DocNook, tâches et 8 outils Kanban comme <code>claim_ticket</code> / <code>complete_ticket</code>) plus le skill <code>nooki-tickets</code> installable en 1 clic, tout en bloquant les espaces marqués privés.
               </p>
             </div>
           </details>
@@ -921,12 +677,12 @@
       </div>
     </section>
 
-    <!-- LUMINOUS FINAL CTA BANNER -->
+    <!-- FINAL CTA BANNER -->
     <section class="section final-cta-section">
       <div class="container">
         <div class="final-cta-card reveal">
           <div class="final-cta-glow" aria-hidden="true"></div>
-          <img src="assets/nooki.png" alt="" width="76" height="76" class="final-cta-mascot">
+          <img src="assets/nooki.png" alt="" width="72" height="72" class="final-cta-mascot">
           <h2 data-i18n="finalTitle">Prêt·e à retrouver le calme dans tes projets ?</h2>
           <p data-i18n="finalDesc">
             Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin Git, tickets Kanban, terminal, serveurs SSH, doc et Grimoire.
@@ -938,7 +694,7 @@
               data-magnetic
               href="https://github.com/JessicaMalle/nooki/releases/latest"
             >
-              <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                 <polyline points="7 10 12 15 17 10"></polyline>
                 <line x1="12" y1="15" x2="12" y2="3"></line>
@@ -947,6 +703,7 @@
             </a>
             <a
               class="btn btn-secondary"
+              data-magnetic
               href="https://github.com/JessicaMalle/nooki"
               target="_blank"
               rel="noopener noreferrer"
@@ -963,8 +720,8 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
-        <img src="assets/nooki.png" alt="" width="28" height="28" class="brand-icon">
-        <span data-i18n="footerTagline">Nooki — Un cocon local pour tes projets.</span>
+        <img src="assets/nooki.png" alt="" width="26" height="26" class="brand-icon">
+        <span data-i18n="footerTagline">Nooki — Un cocon local pour les projets.</span>
       </div>
       <nav aria-label="Liens utiles" data-i18n-aria="footerNavLabel">
         <ul class="footer-links">
@@ -982,7 +739,7 @@
     </div>
   </footer>
 
-  <!-- Native accessible <dialog> for ⌘K Command Palette demo -->
+  <!-- Native accessible <dialog> for ⌘K Command Palette -->
   <dialog id="cmdk-dialog" class="cmdk-dialog" aria-labelledby="cmdk-title">
     <div class="cmdk-header">
       <h2 id="cmdk-title" class="visually-hidden" data-i18n="cmdkTitle">Recherche rapide Nooki</h2>
@@ -991,7 +748,7 @@
         id="cmdk-input"
         type="search"
         class="cmdk-input"
-        placeholder="Tape un projet, une doc ou une action…"
+        placeholder="Tape une vue, un thème ou une action…"
         data-i18n-placeholder="cmdkPlaceholder"
         autocomplete="off"
       >
