@@ -12,34 +12,34 @@
       }
     } catch {}
   </script>
-  <title>Nooki — Git, Terminal, SSH/SFTP, Docs &amp; Notes dans un seul cocon local</title>
+  <title>Nooki — Git, Tickets Kanban, Terminal, SSH/SFTP, Docs &amp; Notes dans un seul cocon local</title>
   <meta
     name="description"
-    content="Arrête de jongler entre 6 outils pour tes projets. Nooki réunit Git, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, grimoire de notes, tâches et serveur MCP local dans une app native pour macOS, Windows et Linux."
+    content="Arrête de jongler entre 7 outils pour tes projets. Nooki réunit Git, tableau Kanban à la Jira, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, 24 thèmes, grimoire de notes et serveur MCP local dans une app native pour macOS, Windows et Linux."
   >
   <link rel="canonical" href="https://jessicamalle.github.io/nooki/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Nooki">
   <meta property="og:url" content="https://jessicamalle.github.io/nooki/">
-  <meta property="og:title" content="Nooki — Git, Terminal, SSH/SFTP, Docs &amp; Notes in one local studio">
+  <meta property="og:title" content="Nooki — Git, Kanban Tickets, Terminal, SSH/SFTP, Docs &amp; Notes in one local studio">
   <meta
     property="og:description"
-    content="Stop juggling 6 apps for your projects. Nooki brings your Git client, integrated terminal, Finder-style SSH/SFTP explorer, Markdown docs, Grimoire notes, tasks, and local MCP server into one fast native app for macOS, Windows &amp; Linux."
+    content="Stop juggling 7 apps for your projects. Nooki brings your Git client, Jira-style Kanban board, integrated terminal, Finder-style SSH/SFTP explorer, Markdown docs, 24 themes, Grimoire notes, and local MCP server into one fast native app for macOS, Windows &amp; Linux."
   >
   <meta property="og:image" content="https://jessicamalle.github.io/nooki/assets/og-card.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Nooki — Local-first native desktop workspace for Git, Terminal, SSH/SFTP, Docs, Notes, and Tasks">
+  <meta property="og:image:alt" content="Nooki — Local-first native desktop workspace for Git, Kanban Tickets, Terminal, SSH/SFTP, Docs, Notes, and MCP">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="fr_FR">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Nooki — Git, Terminal, SSH/SFTP, Docs &amp; Notes in one local studio">
+  <meta name="twitter:title" content="Nooki — Git, Kanban Tickets, Terminal, SSH/SFTP, Docs &amp; Notes in one local studio">
   <meta
     name="twitter:description"
-    content="Git, safe PTY terminal, Finder-style SSH/SFTP explorer, Markdown docs, Grimoire notes, tasks &amp; local MCP server in one fast native Rust + Tauri app. 100% local-first, free &amp; open-source."
+    content="Git, Jira-style Kanban board, safe PTY terminal, Finder-style SSH/SFTP explorer, Markdown docs, 24 themes, Grimoire notes &amp; local MCP server in one fast native Rust + Tauri app. 100% local-first, free &amp; open-source."
   >
   <meta name="twitter:image" content="https://jessicamalle.github.io/nooki/assets/og-card.png">
-  <meta name="twitter:image:alt" content="Nooki — Local-first native desktop workspace for Git, Terminal, SSH/SFTP, Docs, Notes, and Tasks">
+  <meta name="twitter:image:alt" content="Nooki — Local-first native desktop workspace for Git, Kanban Tickets, Terminal, SSH/SFTP, Docs, Notes, and MCP">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -142,12 +142,12 @@
 
           <h1 id="main-content" tabindex="-1">
             <span data-i18n="heroTitleStart">Arrête de jongler entre</span>
-            <span class="gradient-word" data-i18n="heroTitleAccent">6 outils</span>
+            <span class="gradient-word" data-i18n="heroTitleAccent">7 outils</span>
             <span data-i18n="heroTitleEnd">pour tes projets.</span>
           </h1>
 
           <p class="hero-lead" data-i18n="heroLead">
-            <strong>Nooki</strong> réunit ton client Git, ton terminal intégré, ton explorateur SSH/SFTP façon Finder, ta documentation, ton grimoire de notes et tes tâches dans une seule application native rapide — 100&nbsp;% sur ta machine, sans compte ni abonnement.
+            <strong>Nooki</strong> réunit ton client Git, ton tableau Kanban à la Jira, ton terminal intégré, ton explorateur SSH/SFTP façon Finder, ta documentation, tes 24 thèmes et ton serveur MCP local dans une seule application native rapide — 100&nbsp;% sur ta machine, sans compte ni abonnement.
           </p>
 
           <div class="hero-actions">
@@ -294,6 +294,10 @@
               <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>
               <span data-i18n="dockDocs">Docs</span>
             </a>
+            <a href="#playground" class="dock-item" data-jump-tab="tab-tickets">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v11"></path><path d="M12 5v6"></path><path d="M18 5v14"></path></svg>
+              <span data-i18n="dockTickets">Tickets</span>
+            </a>
             <a href="#piliers" class="dock-item" data-dock-key="mcp">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path></svg>
               <span data-i18n="dockMcp">MCP</span>
@@ -356,6 +360,18 @@
                   data-i18n="tabDocs"
                 >
                   Docs
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-tickets"
+                  aria-selected="false"
+                  aria-controls="panel-tickets"
+                  tabindex="-1"
+                  class="mockup-tab"
+                  data-i18n="tabTickets"
+                >
+                  Tickets
                 </button>
                 <button
                   type="button"
@@ -474,6 +490,40 @@
                   </div>
                 </div>
 
+                <!-- TICKETS KANBAN PANEL -->
+                <div id="panel-tickets" role="tabpanel" aria-labelledby="tab-tickets" class="mockup-panel" hidden>
+                  <div class="panel-toolbar">
+                    <div class="panel-chips">
+                      <span class="chip chip-purple" id="pg-tickets-storage" data-i18n="ticketsStorageChip">.nooki/ · Privé hors-Git</span>
+                      <span class="chip" id="pg-tickets-count">3 tickets</span>
+                    </div>
+                    <div class="panel-actions">
+                      <button type="button" id="btn-agent-claim" class="pg-btn pg-btn-soft" data-i18n="pgAgentClaim">
+                        🤖 Claim Agent (MCP)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="mini-kanban" id="pg-kanban-board"></div>
+
+                  <form class="add-task-form" id="pg-add-ticket-form">
+                    <label for="pg-new-ticket" class="visually-hidden" data-i18n="pgNewTicketLabel">
+                      Créer un nouveau ticket dans le Backlog
+                    </label>
+                    <input
+                      id="pg-new-ticket"
+                      type="text"
+                      class="pg-input"
+                      placeholder="Nouveau ticket (ajouté automatiquement au Backlog)…"
+                      data-i18n-placeholder="pgNewTicketPlaceholder"
+                      maxlength="80"
+                    >
+                    <button type="submit" class="pg-btn pg-btn-primary" data-i18n="pgAddBacklogBtn">
+                      + Backlog
+                    </button>
+                  </form>
+                </div>
+
                 <!-- TASKS & GRIMOIRE PANEL -->
                 <div id="panel-tasks" role="tabpanel" aria-labelledby="tab-tasks" class="mockup-panel" hidden>
                   <div class="panel-toolbar">
@@ -517,7 +567,7 @@
             <p class="section-kicker" data-i18n="pillarsKicker">Conçu pour durer</p>
             <h2 data-i18n="pillarsTitle">Tout ce qu'il faut, rien de superflu</h2>
             <p class="section-intro" data-i18n="pillarsIntro">
-              Six briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.
+              Huit briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.
             </p>
           </div>
         </div>
@@ -570,6 +620,33 @@
             </div>
           </li>
 
+          <li class="bento-card bento-wide reveal">
+            <div class="bento-top">
+              <span class="icon-squircle squircle-purple" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5v11"></path><path d="M12 5v6"></path><path d="M18 5v14"></path></svg>
+              </span>
+              <span class="bento-tag">Kanban · Skill IA</span>
+            </div>
+            <h3 data-i18n="pTicketsTitle">Tickets Kanban à la Jira &amp; Skill MCP (⌘3)</h3>
+            <p data-i18n="pTicketsDesc">
+              Tableau Kanban par projet avec création obligatoire dans le Backlog, limites WIP, vue Sprints/Backlog, drag-and-drop fluide, création de branche Git en 1 clic et stockage hybride (.nooki/ versionné ou privé hors-Git). Livre 8 outils MCP avec verrou agent et installation en 1 clic du skill nooki-tickets (.agents/, .claude/, .cursor/).
+            </p>
+            <div class="bento-stage bento-kanban-preview" aria-hidden="true">
+              <div class="bento-kb-col">
+                <span class="bento-kb-head">Backlog · 2</span>
+                <span class="bento-kb-pill"><strong>NOOKI-042</strong> Export CSV</span>
+              </div>
+              <div class="bento-kb-col">
+                <span class="bento-kb-head">En cours · 1/3</span>
+                <span class="bento-kb-pill is-locked"><span class="mini-ticket-lock"></span><strong>NOOKI-039</strong> Skill MCP</span>
+              </div>
+              <div class="bento-kb-col">
+                <span class="bento-kb-head">En revue · 1/3</span>
+                <span class="bento-kb-pill is-done"><strong>NOOKI-038</strong> Backlog ✓</span>
+              </div>
+            </div>
+          </li>
+
           <li class="bento-card reveal">
             <div class="bento-top">
               <span class="icon-squircle squircle-teal" aria-hidden="true">
@@ -577,7 +654,7 @@
               </span>
               <span class="bento-tag">Terminal</span>
             </div>
-            <h3 data-i18n="pTerminalTitle">Terminal PTY intégré &amp; sécurisé (⌘4)</h3>
+            <h3 data-i18n="pTerminalTitle">Terminal PTY intégré &amp; sécurisé (⌘5)</h3>
             <p data-i18n="pTerminalDesc">
               Un vrai shell natif multi-onglets scindable (⌘D / ⌘⇧D) dans chaque projet, isolé de l'IA et des secrets Nooki, avec blocage OSC 52, liens ⌘+clic http(s) et confirmation anti-pastejacking.
             </p>
@@ -589,6 +666,31 @@
               <div class="bar-row">
                 <span>OSC 52 · secrets isolés</span>
                 <span class="bar-score">✓</span>
+              </div>
+            </div>
+          </li>
+
+          <li class="bento-card reveal">
+            <div class="bento-top">
+              <span class="icon-squircle squircle-amber" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+              </span>
+              <span class="bento-tag">NoteNook</span>
+            </div>
+            <h3 data-i18n="p3Title">Grimoire, tâches &amp; fenêtres</h3>
+            <p data-i18n="p3Desc">
+              Capture tes notes et tâches liées à chaque dépôt (convertibles en ticket Kanban en 1 clic), organise tes projets façon Discord et détache plusieurs fenêtres synchronisées.
+            </p>
+            <div class="bento-stage folder-mosaic" aria-hidden="true">
+              <div class="mosaic-box">
+                <span class="m-tile t1">AL</span>
+                <span class="m-tile t2">KW</span>
+                <span class="m-tile t3">DN</span>
+                <span class="m-tile t4">GN</span>
+              </div>
+              <div class="mosaic-meta">
+                <span class="mosaic-label">Jeux &amp; Apps</span>
+                <span class="mosaic-sub">4 repos · 2 fenêtres</span>
               </div>
             </div>
           </li>
@@ -618,26 +720,24 @@
 
           <li class="bento-card reveal">
             <div class="bento-top">
-              <span class="icon-squircle squircle-amber" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+              <span class="icon-squircle squircle-pink" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
               </span>
-              <span class="bento-tag">NoteNook</span>
+              <span class="bento-tag">24 thèmes</span>
             </div>
-            <h3 data-i18n="p3Title">Grimoire, tâches &amp; fenêtres</h3>
-            <p data-i18n="p3Desc">
-              Capture tes notes et tâches liées à chaque dépôt, organise tes projets façon Discord, détache plusieurs fenêtres synchronisées et personnalise l'icône de Nooki.
+            <h3 data-i18n="pThemesTitle">24 thèmes clair/sombre &amp; icônes</h3>
+            <p data-i18n="pThemesDesc">
+              De Nooki Violet à Catppuccin, Dracula, Tokyo Night, Matcha ou Sunset Synth : palettes synchronisées avec xterm et Mermaid, typographie de lecture (Sans/Serif/Mono) et 6 icônes d'application dynamiques.
             </p>
-            <div class="bento-stage folder-mosaic" aria-hidden="true">
-              <div class="mosaic-box">
-                <span class="m-tile t1">AL</span>
-                <span class="m-tile t2">KW</span>
-                <span class="m-tile t3">DN</span>
-                <span class="m-tile t4">GN</span>
-              </div>
-              <div class="mosaic-meta">
-                <span class="mosaic-label">Jeux &amp; Apps</span>
-                <span class="mosaic-sub">4 repos · 2 fenêtres</span>
-              </div>
+            <div class="bento-stage bento-swatches" aria-hidden="true">
+              <span class="swatch-dot" style="--sw:#7c3aed" title="Nooki Violet"></span>
+              <span class="swatch-dot" style="--sw:#10b981" title="Sanctuary Forest"></span>
+              <span class="swatch-dot" style="--sw:#cba6f7" title="Catppuccin"></span>
+              <span class="swatch-dot" style="--sw:#7aa2f7" title="Tokyo Night"></span>
+              <span class="swatch-dot" style="--sw:#ff79c6" title="Dracula"></span>
+              <span class="swatch-dot" style="--sw:#f97316" title="Sunset Synth"></span>
+              <span class="swatch-dot" style="--sw:#84cc16" title="Matcha Latte"></span>
+              <span class="swatch-dot" style="--sw:#06b6d4" title="Aurora"></span>
             </div>
           </li>
 
@@ -646,11 +746,11 @@
               <span class="icon-squircle squircle-pink" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"></path><path d="m9 12 2 2 4-4"></path></svg>
               </span>
-              <span class="bento-tag">MCP Guard</span>
+              <span class="bento-tag">17 outils MCP</span>
             </div>
             <h3 data-i18n="p4Title">Serveur MCP local avec garde-fou vie privée</h3>
             <p data-i18n="p4Desc">
-              Connecte Claude, Cursor ou Antigravity à tes docs et tâches locales. Clique sur l'interrupteur ci-dessous pour voir comment Nooki protège tes carnets privés :
+              Connecte Claude, Cursor, Codex ou Antigravity à ton RepoMap AST, tes docs, tes tâches et tes tickets Kanban (skill nooki-tickets). Clique ci-dessous pour tester le garde-fou vie privée :
             </p>
             <div class="bento-stage mcp-interactive">
               <button
@@ -734,7 +834,7 @@
             <summary data-i18n="faq4Q">Comment fonctionne l'intégration avec mes agents IA (MCP) ?</summary>
             <div class="faq-answer">
               <p data-i18n="faq4A">
-                Nooki inclut une CLI (<code>nooki</code> / <code>docnook</code>) avec un serveur MCP local qui expose tes docs et tâches à tes outils IA tout en bloquant l'accès aux espaces marqués privés.
+                Nooki inclut une CLI (<code>nooki</code> / <code>docnook</code>) avec un serveur MCP local de 17 outils (RepoMap AST, capteurs DocNook, tâches et 8 outils Kanban tickets comme <code>claim_ticket</code> / <code>complete_ticket</code>) plus le skill <code>nooki-tickets</code> installable en 1 clic, tout en bloquant l'accès aux espaces marqués privés.
               </p>
             </div>
           </details>
@@ -750,7 +850,7 @@
           <img src="assets/nooki.png" alt="" width="76" height="76" class="final-cta-mascot">
           <h2 data-i18n="finalTitle">Prêt à retrouver le calme dans tes projets ?</h2>
           <p data-i18n="finalDesc">
-            Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin ton Git, ta doc et ton Grimoire.
+            Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin ton Git, tes tickets Kanban, ton terminal, tes serveurs SSH, ta doc et ton Grimoire.
           </p>
           <div class="final-cta-actions">
             <a

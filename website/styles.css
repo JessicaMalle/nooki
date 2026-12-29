@@ -852,13 +852,13 @@ h3 {
   100% { scale: 1; rotate: 0deg; }
 }
 
-/* Clean 5-column studio dock at the bottom of the mascot stage */
+/* Clean 6-column studio dock at the bottom of the mascot stage */
 .stage-dock {
   inline-size: calc(100% + 3rem);
   margin-inline: -1.5rem;
   margin-block-start: 0.5rem;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   border-block-start: 1px solid var(--border);
   background: var(--surface-elevated);
 }
@@ -2001,6 +2001,181 @@ h3 {
   }
 
   .stage-float { display: none; }
+}
+
+/* Mini Kanban board inside playground & Bento previews */
+.mini-kanban {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin-block: 0.75rem;
+}
+
+.mini-col {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-block-size: 132px;
+}
+
+.mini-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding-inline: 0.2rem;
+}
+
+.mini-col-count {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.mini-ticket {
+  appearance: none;
+  text-align: left;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0.5rem 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  cursor: pointer;
+  color: var(--text);
+  transition: border-color 140ms ease, translate 140ms ease;
+}
+
+.mini-ticket:hover {
+  border-color: var(--accent);
+  translate: 0 -1px;
+}
+
+.mini-ticket.is-locked {
+  border-color: light-dark(#f59e0b, #fbbf24);
+}
+
+.mini-ticket-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.mini-ticket-key {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.mini-ticket-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: light-dark(#b45309, #fbbf24);
+}
+
+.mini-ticket-lock {
+  display: inline-block;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: light-dark(#f59e0b, #fbbf24);
+}
+
+.mini-ticket-title {
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.bento-kanban-preview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.bento-kb-col {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.bento-kb-head {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.bento-kb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.34rem 0.45rem;
+  border-radius: 7px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bento-kb-pill.is-locked {
+  border-color: light-dark(#f59e0b, #fbbf24);
+}
+
+.bento-kb-pill.is-done {
+  border-color: light-dark(#10b981, #34d399);
+}
+
+.bento-swatches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.swatch-dot {
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 50%;
+  background: var(--sw);
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--border), 0 4px 10px -2px color-mix(in oklab, var(--sw) 45%, transparent);
+}
+
+@media (max-width: 640px) {
+  .mini-kanban,
+  .bento-kanban-preview {
+    grid-template-columns: 1fr;
+  }
+
+  .stage-dock {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* Forced Colors Mode */

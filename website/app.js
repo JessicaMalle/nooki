@@ -8,9 +8,9 @@
 
   const I18N = {
     fr: {
-      pageTitle: "Nooki — Git, Terminal, SSH/SFTP, Docs & Notes dans un seul cocon local",
+      pageTitle: "Nooki — Git, Tickets Kanban, Terminal, SSH/SFTP, Docs & Notes dans un seul cocon local",
       pageDescription:
-        "Arrête de jongler entre 6 outils pour tes projets. Nooki réunit Git, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, grimoire de notes, tâches et serveur MCP local dans une app native pour macOS, Windows et Linux.",
+        "Arrête de jongler entre 7 outils pour tes projets. Nooki réunit Git, tableau Kanban à la Jira, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, 24 thèmes, grimoire de notes et serveur MCP local dans une app native pour macOS, Windows et Linux.",
       skip: "Aller au contenu principal",
       navLabel: "Navigation principale",
       navWhy: "Pourquoi Nooki",
@@ -25,10 +25,10 @@
       themeToLight: "Passer en mode clair",
       heroEyebrow: "macOS · Windows · Linux · Open-source",
       heroTitleStart: "Arrête de jongler entre",
-      heroTitleAccent: "6 outils",
+      heroTitleAccent: "7 outils",
       heroTitleEnd: "pour tes projets.",
       heroLead:
-        "<strong>Nooki</strong> réunit ton client Git, ton terminal intégré, ton explorateur SSH/SFTP façon Finder, ta documentation, ton grimoire de notes et tes tâches dans une seule application native rapide — 100\u00a0% sur ta machine, sans compte ni abonnement.",
+        "<strong>Nooki</strong> réunit ton client Git, ton tableau Kanban à la Jira, ton terminal intégré, ton explorateur SSH/SFTP façon Finder, ta documentation, tes 24 thèmes et ton serveur MCP local dans une seule application native rapide — 100\u00a0% sur ta machine, sans compte ni abonnement.",
       ctaDownloadOs: "Télécharger pour {os}",
       ctaDownloadOsVersion: "Télécharger Nooki {version} ({os})",
       ctaTry: "Essayer la démo interactive",
@@ -38,16 +38,17 @@
       mascotAlt: "Mascotte Nooki, un petit raton laveur violet stylisé",
       mascotBoopAria: "Cliquer sur Nooki pour afficher une astuce",
       mascotQuotes: [
-        "Tes repos, ton terminal, tes serveurs SSH et tes notes au même endroit.",
-        "Zéro compte cloud, zéro abonnement, 100 % sur ta machine.",
-        "Navigue en SSH/SFTP façon Finder, gère systemd, Docker et Git distant.",
-        "Ouvre un terminal scindé (⌘4 / ⌘D) isolé de l'IA et de tes secrets.",
-        "Appuie sur ⌘K pour chercher partout instantanément."
+        "Tes repos, tes tickets Kanban, ton terminal, SSH et tes notes au même endroit.",
+        "Laisse tes agents IA claim et compléter tes tickets via le skill nooki-tickets.",
+        "Choisis parmi 24 thèmes clair/sombre synchronisés avec xterm et Mermaid.",
+        "Ouvre un terminal scindé (⌘5 / ⌘D) isolé de l'IA et de tes secrets.",
+        "Appuie sur ⌘K pour chercher projets, docs et tickets instantanément."
       ],
       dockGit: "Git",
       dockTerminal: "Terminal",
       dockSsh: "SSH",
       dockDocs: "Docs",
+      dockTickets: "Tickets",
       dockGrimoire: "Grimoire",
       dockMcp: "MCP",
       whyKicker: "Le problème réel",
@@ -74,7 +75,18 @@
       railAria: "Projets de démonstration",
       tabGit: "Git",
       tabDocs: "Docs",
+      tabTickets: "Tickets",
       tabTasks: "Grimoire & Tâches",
+      ticketsStorageChip: ".nooki/ · Privé hors-Git",
+      pgAgentClaim: "🤖 Claim Agent (MCP)",
+      pgNewTicketLabel: "Créer un nouveau ticket dans le Backlog",
+      pgNewTicketPlaceholder: "Nouveau ticket (ajouté automatiquement au Backlog)…",
+      pgAddBacklogBtn: "+ Backlog",
+      colBacklog: "Backlog",
+      colInProgress: "En cours",
+      colInReview: "En revue",
+      announcedTicketAdded: "Ticket ajouté dans le Backlog.",
+      announcedAgentStep: "Agent MCP mis à jour sur le ticket.",
       pgAiCommit: "✨ Commit IA",
       pgPush: "↑ Tout pousser",
       pgPushed: "✓ Synchronisé",
@@ -94,14 +106,17 @@
       pillarsKicker: "Conçu pour durer",
       pillarsTitle: "Tout ce qu'il faut, rien de superflu",
       pillarsIntro:
-        "Six briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.",
+        "Huit briques pensées pour travailler ensemble sans t'enfermer dans un format propriétaire.",
       p1Title: "Git avancé sans terminal & multi-remotes",
       p1Desc:
         "Diff lisible, branches, stash, réorganisation visuelle d'historique (renommer, réordonner, fusionner), cherry-pick, bisect guidé, résolution de conflits et push simultané vers GitHub, GitLab et GitNook.",
       p2Title: "Docs & recherche ⌘K",
       p2Desc:
         "Édite tes docs Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.",
-      pTerminalTitle: "Terminal PTY intégré & sécurisé (⌘4)",
+      pTicketsTitle: "Tickets Kanban à la Jira & Skill MCP (⌘3)",
+      pTicketsDesc:
+        "Tableau Kanban par projet avec création obligatoire dans le Backlog, limites WIP, vue Sprints/Backlog, drag-and-drop fluide, création de branche Git en 1 clic et stockage hybride (.nooki/ versionné ou privé hors-Git). Livre 8 outils MCP avec verrou agent et installation en 1 clic du skill nooki-tickets (.agents/, .claude/, .cursor/).",
+      pTerminalTitle: "Terminal PTY intégré & sécurisé (⌘5)",
       pTerminalDesc:
         "Un vrai shell natif multi-onglets scindable (⌘D / ⌘⇧D) dans chaque projet, isolé de l'IA et des secrets Nooki, avec blocage OSC 52, liens ⌘+clic http(s) et confirmation anti-pastejacking.",
       pSshTitle: "Explorateur SSH/SFTP façon Finder & Git distant",
@@ -109,10 +124,13 @@
         "Connecte tes serveurs avec secrets dans le trousseau macOS, navigue en colonnes Miller, transfère en double panneau avec reprise, ouvre un terminal distant, gère systemd/Docker/logs/tunnels et pilote Git directement sur le serveur — le tout durci (TOFU, @revoked, KEX post-quantique, écritures atomiques).",
       p3Title: "Grimoire, tâches & fenêtres",
       p3Desc:
-        "Capture tes notes et tâches liées à chaque dépôt, organise tes projets façon Discord, détache plusieurs fenêtres synchronisées et personnalise l'icône de Nooki.",
+        "Capture tes notes et tâches liées à chaque dépôt (convertibles en ticket Kanban en 1 clic), organise tes projets façon Discord et détache plusieurs fenêtres synchronisées.",
+      pThemesTitle: "24 thèmes clair/sombre & icônes",
+      pThemesDesc:
+        "De Nooki Violet à Catppuccin, Dracula, Tokyo Night, Matcha ou Sunset Synth : palettes synchronisées avec xterm et Mermaid, typographie de lecture (Sans/Serif/Mono) et 6 icônes d'application dynamiques.",
       p4Title: "Serveur MCP local avec garde-fou vie privée",
       p4Desc:
-        "Connecte Claude, Cursor ou Antigravity à tes docs et tâches locales. Clique sur l'interrupteur ci-dessous pour voir comment Nooki protège tes carnets privés :",
+        "Connecte Claude, Cursor, Codex ou Antigravity à ton RepoMap AST, tes docs, tes tâches et tes tickets Kanban (skill nooki-tickets). Clique ci-dessous pour tester le garde-fou vie privée :",
       mcpLocked: "Journal personnel : Privé 🔒 (bloqué pour l'IA)",
       mcpUnlocked: "Docs projet : Partagé MCP ✓ (accessible à l'IA)",
       promiseKicker: "Sérénité totale",
@@ -135,13 +153,13 @@
         "Non. Nooki utilise Git normalement et stocke ses propres préférences dans <code>~/.config/nooki/</code> avec sauvegarde automatique avant chaque évolution de schéma.",
       faq4Q: "Comment fonctionne l'intégration avec mes agents IA (MCP) ?",
       faq4A:
-        "Nooki inclut une CLI (<code>nooki</code> / <code>docnook</code>) avec un serveur MCP local qui expose tes docs et tâches à tes outils IA tout en bloquant l'accès aux espaces marqués privés.",
+        "Nooki inclut une CLI (<code>nooki</code> / <code>docnook</code>) avec un serveur MCP local de 17 outils (RepoMap AST, capteurs DocNook, tâches et 8 outils Kanban tickets comme <code>claim_ticket</code> / <code>complete_ticket</code>) plus le skill <code>nooki-tickets</code> installable en 1 clic, tout en bloquant l'accès aux espaces marqués privés.",
       footerTagline: "Nooki — Un cocon local pour tes projets.",
       footerNavLabel: "Liens utiles",
       footerReleases: "Versions",
       footerIssues: "Signaler un bug",
       finalTitle: "Prêt à retrouver le calme dans tes projets ?",
-      finalDesc: "Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin ton Git, ta doc et ton Grimoire.",
+      finalDesc: "Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin ton Git, tes tickets Kanban, ton terminal, tes serveurs SSH, ta doc et ton Grimoire.",
       ctaGithub: "Voir sur GitHub",
       cmdkTitle: "Recherche rapide Nooki",
       cmdkInputLabel: "Rechercher dans Nooki",
@@ -149,9 +167,9 @@
       cmdkClose: "Fermer"
     },
     en: {
-      pageTitle: "Nooki — Git, Terminal, SSH/SFTP, Docs & Notes in one local studio",
+      pageTitle: "Nooki — Git, Kanban Tickets, Terminal, SSH/SFTP, Docs & Notes in one local studio",
       pageDescription:
-        "Stop juggling 6 apps for your projects. Nooki brings your Git client, integrated terminal, Finder-style SSH/SFTP explorer, Markdown docs, personal Grimoire notes, tasks, and local MCP server into one fast native app for macOS, Windows & Linux.",
+        "Stop juggling 7 apps for your projects. Nooki brings your Git client, Jira-style Kanban board, integrated terminal, Finder-style SSH/SFTP explorer, Markdown docs, 24 themes, personal Grimoire notes, and local MCP server into one fast native app for macOS, Windows & Linux.",
       skip: "Skip to main content",
       navLabel: "Primary navigation",
       navWhy: "Why Nooki",
@@ -166,10 +184,10 @@
       themeToLight: "Switch to light theme",
       heroEyebrow: "macOS · Windows · Linux · Open-source",
       heroTitleStart: "Stop juggling",
-      heroTitleAccent: "6 apps",
+      heroTitleAccent: "7 apps",
       heroTitleEnd: "for your projects.",
       heroLead:
-        "<strong>Nooki</strong> brings your Git client, integrated terminal, Finder-style SSH/SFTP explorer, documentation, personal Grimoire notes, and tasks into one fast native app — 100% on your machine, no account and no subscription.",
+        "<strong>Nooki</strong> brings your Git client, Jira-style Kanban board, integrated terminal, Finder-style SSH/SFTP explorer, documentation, 24 themes, and local MCP server into one fast native app — 100% on your machine, no account and no subscription.",
       ctaDownloadOs: "Download for {os}",
       ctaDownloadOsVersion: "Download Nooki {version} ({os})",
       ctaTry: "Try the interactive demo",
@@ -179,16 +197,17 @@
       mascotAlt: "Nooki mascot, a stylized purple raccoon",
       mascotBoopAria: "Click Nooki to cycle tips",
       mascotQuotes: [
-        "Your repos, terminal, SSH servers, and notes in one place.",
-        "Zero cloud accounts, zero subscriptions, 100% local.",
-        "Browse SSH/SFTP Finder-style, manage systemd, Docker, and remote Git.",
-        "Open a split terminal (⌘4 / ⌘D) isolated from AI and secrets.",
-        "Press ⌘K to jump anywhere in milliseconds."
+        "Your repos, Kanban tickets, terminal, SSH servers, and notes in one place.",
+        "Let AI agents claim and complete tickets with the nooki-tickets skill.",
+        "Pick from 24 light/dark themes synced with xterm and Mermaid.",
+        "Open a split terminal (⌘5 / ⌘D) isolated from AI and secrets.",
+        "Press ⌘K to jump across projects, docs, and tickets in milliseconds."
       ],
       dockGit: "Git",
       dockTerminal: "Terminal",
       dockSsh: "SSH",
       dockDocs: "Docs",
+      dockTickets: "Tickets",
       dockGrimoire: "Grimoire",
       dockMcp: "MCP",
       whyKicker: "The real problem",
@@ -215,7 +234,18 @@
       railAria: "Demo projects",
       tabGit: "Git",
       tabDocs: "Docs",
+      tabTickets: "Tickets",
       tabTasks: "Grimoire & Tasks",
+      ticketsStorageChip: ".nooki/ · Private out-of-Git",
+      pgAgentClaim: "🤖 Agent Claim (MCP)",
+      pgNewTicketLabel: "Create a new ticket in Backlog",
+      pgNewTicketPlaceholder: "New ticket (always added to Backlog)…",
+      pgAddBacklogBtn: "+ Backlog",
+      colBacklog: "Backlog",
+      colInProgress: "In progress",
+      colInReview: "In review",
+      announcedTicketAdded: "Ticket added to Backlog.",
+      announcedAgentStep: "MCP agent updated ticket status.",
       pgAiCommit: "✨ AI Commit",
       pgPush: "↑ Push all",
       pgPushed: "✓ Synced",
@@ -235,14 +265,17 @@
       pillarsKicker: "Built to last",
       pillarsTitle: "Everything you need, nothing you don't",
       pillarsIntro:
-        "Six focused building blocks designed to work together without vendor lock-in.",
+        "Eight focused building blocks designed to work together without vendor lock-in.",
       p1Title: "Terminal-free advanced Git & multi-remotes",
       p1Desc:
         "Readable diffs, branches, stash, visual history organizer (reword, reorder, squash), cherry-pick, guided bisect, conflict resolution, and simultaneous push to GitHub, GitLab, and GitNook.",
       p2Title: "Docs & instant ⌘K search",
       p2Desc:
         "Edit Markdown docs, catch broken internal links, and find any spec in milliseconds.",
-      pTerminalTitle: "Safe integrated PTY terminal (⌘4)",
+      pTicketsTitle: "Jira-style Kanban tickets & MCP Skill (⌘3)",
+      pTicketsDesc:
+        "Per-project Kanban board with Backlog-first creation, WIP limits, Sprint/Backlog view, pointer drag-and-drop, 1-click Git branch creation, and hybrid storage (.nooki/ in Git or private out-of-Git). Ships 8 MCP tools with agent locking and 1-click nooki-tickets skill install (.agents/, .claude/, .cursor/).",
+      pTerminalTitle: "Safe integrated PTY terminal (⌘5)",
       pTerminalDesc:
         "A real native multi-tab split terminal (⌘D / ⌘⇧D) inside each project, isolated from AI and Nooki secrets, with OSC 52 blocking, ⌘+click http(s)-only links, and anti-pastejacking confirmation.",
       pSshTitle: "Finder-style SSH/SFTP explorer & remote Git",
@@ -250,10 +283,13 @@
         "Connect servers with Keychain secrets, browse Miller columns, transfer dual-pane with resume, open a remote terminal, manage systemd/Docker/logs/tunnels, and run remote Git — hardened end-to-end (TOFU, @revoked, post-quantum KEX, atomic writes).",
       p3Title: "Grimoire, tasks & windows",
       p3Desc:
-        "Capture notes and tasks linked to every repo, group projects Discord-style, detach synced windows, and customize Nooki's app icon.",
+        "Capture notes and tasks linked to every repo (1-click promote to Kanban ticket), group projects Discord-style, and detach synced windows.",
+      pThemesTitle: "24 light/dark themes & app icons",
+      pThemesDesc:
+        "From Nooki Violet to Catppuccin, Dracula, Tokyo Night, Matcha, or Sunset Synth: palettes synced with xterm and Mermaid, reading typography (Sans/Serif/Mono), and 6 dynamic app icons.",
       p4Title: "Local MCP server with privacy guard",
       p4Desc:
-        "Connect Claude, Cursor, or Antigravity to your local docs and tasks. Toggle the switch below to see how Nooki shields private notes:",
+        "Connect Claude, Cursor, Codex, or Antigravity to your AST RepoMap, docs, tasks, and Kanban tickets (nooki-tickets skill). Toggle below to see how Nooki shields private notes:",
       mcpLocked: "Personal Journal: Private 🔒 (blocked for AI)",
       mcpUnlocked: "Project Docs: MCP Shared ✓ (readable by AI)",
       promiseKicker: "Peace of mind",
@@ -276,13 +312,13 @@
         "No. Nooki uses standard Git and keeps its own preferences in <code>~/.config/nooki/</code> with automatic backups before any schema migration.",
       faq4Q: "How does AI agent integration (MCP) work?",
       faq4A:
-        "Nooki includes a CLI (<code>nooki</code> / <code>docnook</code>) with a local MCP server that exposes docs and tasks to AI tools while blocking private spaces.",
+        "Nooki includes a CLI (<code>nooki</code> / <code>docnook</code>) with a 17-tool local MCP server (AST RepoMap, DocNook sensors, tasks, and 8 Kanban ticket tools like <code>claim_ticket</code> / <code>complete_ticket</code>) plus the 1-click <code>nooki-tickets</code> skill, while blocking private spaces.",
       footerTagline: "Nooki — A local home for your projects.",
       footerNavLabel: "Useful links",
       footerReleases: "Releases",
       footerIssues: "Report a bug",
       finalTitle: "Ready to bring calm back to your projects?",
-      finalDesc: "Install Nooki in 10 seconds on macOS, Windows, or Linux and unify your Git, docs, and Grimoire.",
+      finalDesc: "Install Nooki in 10 seconds on macOS, Windows, or Linux and unify your Git, Kanban tickets, terminal, SSH servers, docs, and Grimoire.",
       ctaGithub: "View on GitHub",
       cmdkTitle: "Nooki quick search",
       cmdkInputLabel: "Search in Nooki",
@@ -327,6 +363,12 @@
         { text: "Ajuster la caméra sur les sauts en diagonale", done: true },
         { text: "Exporter le build de démo macOS", done: false },
         { text: "Écrire les notes de version v0.3", done: false }
+      ],
+      nextTicketNum: 15,
+      tickets: [
+        { id: "AETH-014", title: "Coyote time diagonal jumps", status: "backlog", agent: null },
+        { id: "AETH-013", title: "Boss arena camera clamp", status: "in_progress", agent: "antigravity" },
+        { id: "AETH-012", title: "Atomic save slots v2", status: "in_review", agent: null }
       ]
     },
     docnook: {
@@ -335,27 +377,33 @@
       branch: "main",
       ahead: 2,
       aiMessages: [
-        "feat(updater): sign macOS releases and publish latest.json",
-        "feat(rename): transactional folder rename with rollback"
+        "feat(tickets): add Jira-style Kanban board and nooki-tickets skill",
+        "feat(appearance): add 24 curated light/dark themes synced with xterm"
       ],
       aiIndex: 0,
       files: [
-        { path: "crates/nooki-core/src/rename.rs", status: "add", stat: "+214" },
-        { path: "src/hooks/useAppUpdater.ts", status: "mod", stat: "+68 -12" }
+        { path: "crates/nooki-tickets/src/store.rs", status: "add", stat: "+1368" },
+        { path: "src/components/tickets/TicketsWorkspace.tsx", status: "add", stat: "+585" }
       ],
       docs: [
         {
           title: "NOOKI-OVERVIEW.md",
-          excerpt: "Unified Rust + Tauri v2 studio combining Git, DocNook, NoteNook, and local MCP."
+          excerpt: "Unified Rust + Tauri v2 studio combining Git, Kanban Tickets, Terminal, SSH/SFTP, DocNook, NoteNook, and 17-tool local MCP."
         },
         {
           title: "MCP-PRIVACY-GUARD.md",
-          excerpt: "Private spaces are excluded from MCP search and file reads at the Rust core layer."
+          excerpt: "Private spaces stay excluded from MCP search while projects expose RepoMap, docs, and Kanban ticket locking."
         }
       ],
       tasks: [
-        { text: "Publier la release v0.2.1 sur GitHub", done: true },
-        { text: "Mettre en ligne le site vitrine GitHub Pages", done: false }
+        { text: "Publier la release v0.7.1 sur GitHub", done: true },
+        { text: "Mettre à jour le site vitrine GitHub Pages", done: false }
+      ],
+      nextTicketNum: 43,
+      tickets: [
+        { id: "DOCN-042", title: "Enforce Backlog on new tickets", status: "backlog", agent: null },
+        { id: "DOCN-041", title: "24 light/dark themes + xterm sync", status: "in_progress", agent: "claude-code" },
+        { id: "DOCN-040", title: "8 MCP ticket tools & agent lock", status: "in_review", agent: null }
       ]
     },
     kijewoku: {
@@ -381,6 +429,11 @@
       tasks: [
         { text: "Finaliser la miniature du devlog #4", done: false },
         { text: "Archiver les assets v1", done: true }
+      ],
+      nextTicketNum: 9,
+      tickets: [
+        { id: "KIJE-008", title: "Devlog #4 YouTube thumbnail", status: "backlog", agent: null },
+        { id: "KIJE-007", title: "Refresh landing page copy", status: "in_progress", agent: null }
       ]
     }
   };
@@ -536,17 +589,19 @@
   const DOCK_REACTIONS = {
     fr: {
       "tab-git": "Multi-remotes et commits IA en un clic.",
-      terminal: "Terminal PTY natif scindable (⌘4 / ⌘D), isolé de l'IA.",
+      terminal: "Terminal PTY natif scindable (⌘5 / ⌘D), isolé de l'IA.",
       ssh: "Explorateur SSH/SFTP façon Finder, monitoring et Git distant.",
       "tab-docs": "Tous tes Markdown indexés avec ⌘K.",
-      mcp: "Tes espaces privés restent bloqués pour l'IA."
+      "tab-tickets": "Tableau Kanban (⌘3) : tout nouveau ticket arrive dans le Backlog.",
+      mcp: "17 outils MCP + skill nooki-tickets, carnets privés protégés."
     },
     en: {
       "tab-git": "Multi-remotes and AI commits in one click.",
-      terminal: "Native split PTY terminal (⌘4 / ⌘D), isolated from AI.",
+      terminal: "Native split PTY terminal (⌘5 / ⌘D), isolated from AI.",
       ssh: "Finder-style SSH/SFTP explorer, monitoring, and remote Git.",
       "tab-docs": "All your Markdown docs indexed with ⌘K.",
-      mcp: "Private spaces stay blocked from AI tools."
+      "tab-tickets": "Kanban board (⌘3): every new ticket lands in Backlog first.",
+      mcp: "17 MCP tools + nooki-tickets skill, private notes shielded."
     }
   };
 
@@ -682,6 +737,9 @@
     // Docs list + preview
     renderDocs();
 
+    // Kanban tickets
+    renderTickets();
+
     // Tasks list
     renderTasks();
 
@@ -727,6 +785,116 @@
     document.getElementById("pg-doc-title").textContent = activeDoc ? activeDoc.title : "—";
     document.getElementById("pg-doc-excerpt").textContent = activeDoc ? activeDoc.excerpt : "";
   }
+
+  function renderTickets() {
+    const board = document.getElementById("pg-kanban-board");
+    const countEl = document.getElementById("pg-tickets-count");
+    if (!board) return;
+    const project = PROJECTS[currentProjectKey];
+    const dict = I18N[currentLang];
+    const cols = [
+      { id: "backlog", label: dict.colBacklog },
+      { id: "in_progress", label: dict.colInProgress },
+      { id: "in_review", label: dict.colInReview }
+    ];
+    if (countEl) {
+      countEl.textContent = `${project.tickets.length} ticket${project.tickets.length > 1 ? "s" : ""}`;
+    }
+
+    board.innerHTML = "";
+    const nextMap = { backlog: "in_progress", in_progress: "in_review", in_review: "backlog" };
+
+    for (const col of cols) {
+      const colEl = document.createElement("div");
+      colEl.className = "mini-col";
+      const items = project.tickets.filter((t) => t.status === col.id);
+
+      const head = document.createElement("div");
+      head.className = "mini-col-head";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = col.label;
+      const numSpan = document.createElement("span");
+      numSpan.className = "mini-col-count";
+      numSpan.textContent = String(items.length);
+      head.append(nameSpan, numSpan);
+      colEl.append(head);
+
+      for (const ticket of items) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `mini-ticket${ticket.agent ? " is-locked" : ""}`;
+        card.addEventListener("click", () => {
+          ticket.status = nextMap[ticket.status] || "backlog";
+          if (ticket.status !== "in_progress") ticket.agent = null;
+          renderTickets();
+        });
+
+        const top = document.createElement("span");
+        top.className = "mini-ticket-top";
+        const keySpan = document.createElement("span");
+        keySpan.className = "mini-ticket-key";
+        keySpan.textContent = ticket.id;
+        top.append(keySpan);
+        if (ticket.agent) {
+          const lock = document.createElement("span");
+          lock.className = "mini-ticket-agent";
+          const dot = document.createElement("span");
+          dot.className = "mini-ticket-lock";
+          lock.append(dot, document.createTextNode(ticket.agent));
+          top.append(lock);
+        }
+
+        const titleSpan = document.createElement("span");
+        titleSpan.className = "mini-ticket-title";
+        titleSpan.textContent = ticket.title;
+
+        card.append(top, titleSpan);
+        colEl.append(card);
+      }
+      board.append(colEl);
+    }
+  }
+
+  document.getElementById("btn-agent-claim")?.addEventListener("click", (event) => {
+    const project = PROJECTS[currentProjectKey];
+    const locked = project.tickets.find((t) => t.status === "in_progress" && t.agent);
+    if (locked) {
+      locked.status = "in_review";
+      locked.agent = null;
+      spawnSparkleBurst(event.currentTarget);
+    } else {
+      const next = project.tickets.find((t) => t.status === "backlog");
+      if (next) {
+        next.status = "in_progress";
+        next.agent = "antigravity";
+      } else if (project.tickets[0]) {
+        project.tickets[0].status = "in_progress";
+        project.tickets[0].agent = "antigravity";
+      }
+    }
+    renderTickets();
+    announce(I18N[currentLang].announcedAgentStep);
+  });
+
+  document.getElementById("pg-add-ticket-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = document.getElementById("pg-new-ticket");
+    const value = input.value.trim();
+    if (!value) return;
+    const project = PROJECTS[currentProjectKey];
+    const prefix = project.name.slice(0, 4).toUpperCase();
+    const num = String(project.nextTicketNum).padStart(3, "0");
+    project.nextTicketNum += 1;
+    project.tickets.unshift({
+      id: `${prefix}-${num}`,
+      title: value,
+      status: "backlog",
+      agent: null
+    });
+    input.value = "";
+    renderTickets();
+    announce(I18N[currentLang].announcedTicketAdded);
+  });
 
   function renderTasks() {
     const project = PROJECTS[currentProjectKey];
@@ -855,7 +1023,7 @@
     mcpText.textContent = locked ? I18N[currentLang].mcpLocked : I18N[currentLang].mcpUnlocked;
     mcpLog.textContent = locked
       ? 'MCP → access_denied: space "Journal" is marked private'
-      : 'MCP → 200 OK: 24 docs & 3 tasks indexed for AI assistant';
+      : 'MCP → 200 OK: 17 tools active (RepoMap, docs & Kanban tickets)';
   }
 
   mcpBtn?.addEventListener("click", () => {
@@ -876,6 +1044,7 @@
     { label: "kijewoku", kind: "Projet", action: () => jumpToProject("kijewoku", "tab-git") },
     { label: "ARCHITECTURE.md", kind: "Doc", action: () => jumpToProject("aetherloom", "tab-docs") },
     { label: "MCP-PRIVACY-GUARD.md", kind: "Doc", action: () => jumpToProject("docnook", "tab-docs") },
+    { label: "Tickets Kanban (⌘3)", kind: "Board", action: () => jumpToProject(currentProjectKey, "tab-tickets") },
     { label: "Grimoire & Tâches", kind: "Espace", action: () => jumpToProject(currentProjectKey, "tab-tasks") }
   ];
 
