@@ -11,7 +11,7 @@
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml/badge.svg?branch=main" alt="Security Audit" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
-    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.7.2/blue" alt="Latest Release" /></a>
+    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.7.4/blue" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://badgen.net/badge/license/MIT/purple" alt="MIT License" /></a>
   </p>
 </div>

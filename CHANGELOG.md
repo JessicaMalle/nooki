@@ -2,6 +2,16 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.7.4] - 2026-12-29
+
+### Fixed
+- **ai**: prevent crashes when streamed responses start with a UTF-8 byte order mark (#30) (340c80d)
+
+## [0.7.3] - 2026-12-29
+
+### Fixed
+- **themes**: soften all 24 dark themes for more comfortable reading (#29) (f14ed93)
+
 ## [0.7.2] - 2026-12-29
 
 ### Security
