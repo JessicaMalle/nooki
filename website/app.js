@@ -10,7 +10,7 @@
     fr: {
       pageTitle: "Nooki — Git, Tickets Kanban, Terminal, SSH/SFTP, Docs & Notes dans un seul cocon local",
       pageDescription:
-        "Arrête de jongler entre 7 outils pour tes projets. Nooki réunit Git, tableau Kanban à la Jira, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, 24 thèmes, grimoire de notes et serveur MCP local dans une app native pour macOS, Windows et Linux.",
+        "Arrête de jongler entre 7 outils au quotidien. Nooki réunit Git, tableau Kanban, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, 24 thèmes, grimoire de notes et serveur MCP local dans une app native pour macOS, Windows et Linux.",
       skip: "Aller au contenu principal",
       navLabel: "Navigation principale",
       navWhy: "Pourquoi Nooki",
@@ -28,7 +28,7 @@
       heroTitleAccent: "7 outils",
       heroTitleEnd: "pour tes projets.",
       heroLead:
-        "<strong>Nooki</strong> réunit ton client Git, ton tableau Kanban à la Jira, ton terminal intégré, ton explorateur SSH/SFTP façon Finder, ta documentation, tes 24 thèmes et ton serveur MCP local dans une seule application native rapide — 100\u00a0% sur ta machine, sans compte ni abonnement.",
+        "<strong>Nooki</strong> réunit client Git, tableau Kanban, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, 24 thèmes et serveur MCP local dans une seule application native rapide — 100\u00a0% en local, sans compte ni abonnement.",
       ctaDownloadOs: "Télécharger pour {os}",
       ctaDownloadOsVersion: "Télécharger Nooki {version} ({os})",
       ctaTry: "Essayer la démo interactive",
@@ -38,10 +38,10 @@
       mascotAlt: "Mascotte Nooki, un petit raton laveur violet stylisé",
       mascotBoopAria: "Cliquer sur Nooki pour afficher une astuce",
       mascotQuotes: [
-        "Tes repos, tes tickets Kanban, ton terminal, SSH et tes notes au même endroit.",
-        "Laisse tes agents IA claim et compléter tes tickets via le skill nooki-tickets.",
+        "Repos Git, tickets Kanban, terminal, SSH et notes au même endroit.",
+        "Laisse les agents IA claim et compléter les tickets via le skill nooki-tickets.",
         "Choisis parmi 24 thèmes clair/sombre synchronisés avec xterm et Mermaid.",
-        "Ouvre un terminal scindé (⌘5 / ⌘D) isolé de l'IA et de tes secrets.",
+        "Ouvre un terminal scindé (⌘5 / ⌘D) isolé de l'IA et des secrets.",
         "Appuie sur ⌘K pour chercher projets, docs et tickets instantanément."
       ],
       dockGit: "Git",
@@ -54,7 +54,7 @@
       whyKicker: "Le problème réel",
       whyTitle: "Pourquoi t'en as besoin ?",
       whyIntro:
-        "Quand tu travailles sur plusieurs projets, le vrai coût n'est pas le code : c'est de retrouver où tu as mis tes notes, tes specs, tes tâches et quel dépôt a 7 commits à pousser.",
+        "Quand on travaille sur plusieurs projets, le vrai coût n'est pas le code : c'est de retrouver où sont passés notes, specs, tâches et quel dépôt a 7 commits à pousser.",
       compareGroupAria: "Comparer avant et avec Nooki",
       btnChaos: "Avant Nooki (5 outils)",
       btnCalm: "Avec Nooki (1 cocon)",
@@ -112,8 +112,8 @@
         "Diff lisible, branches, stash, réorganisation visuelle d'historique (renommer, réordonner, fusionner), cherry-pick, bisect guidé, résolution de conflits et push simultané vers GitHub, GitLab et GitNook.",
       p2Title: "Docs & recherche ⌘K",
       p2Desc:
-        "Édite tes docs Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.",
-      pTicketsTitle: "Tickets Kanban à la Jira & Skill MCP (⌘3)",
+        "Édite la doc Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.",
+      pTicketsTitle: "Tickets Kanban & Skill MCP (⌘3)",
       pTicketsDesc:
         "Tableau Kanban par projet avec création obligatoire dans le Backlog, limites WIP, vue Sprints/Backlog, drag-and-drop fluide, création de branche Git en 1 clic et stockage hybride (.nooki/ versionné ou privé hors-Git). Livre 8 outils MCP avec verrou agent et installation en 1 clic du skill nooki-tickets (.agents/, .claude/, .cursor/).",
       pTerminalTitle: "Terminal PTY intégré & sécurisé (⌘5)",
@@ -121,22 +121,22 @@
         "Un vrai shell natif multi-onglets scindable (⌘D / ⌘⇧D) dans chaque projet, isolé de l'IA et des secrets Nooki, avec blocage OSC 52, liens ⌘+clic http(s) et confirmation anti-pastejacking.",
       pSshTitle: "Explorateur SSH/SFTP façon Finder & Git distant",
       pSshDesc:
-        "Connecte tes serveurs avec secrets dans le trousseau macOS, navigue en colonnes Miller, transfère en double panneau avec reprise, ouvre un terminal distant, gère systemd/Docker/logs/tunnels et pilote Git directement sur le serveur — le tout durci (TOFU, @revoked, KEX post-quantique, écritures atomiques).",
+        "Connecte des serveurs avec secrets dans le trousseau macOS, navigue en colonnes Miller, transfère en double panneau avec reprise, ouvre un terminal distant, gère systemd/Docker/logs/tunnels et pilote Git directement sur le serveur — le tout durci (TOFU, @revoked, KEX post-quantique, écritures atomiques).",
       p3Title: "Grimoire, tâches & fenêtres",
       p3Desc:
-        "Capture tes notes et tâches liées à chaque dépôt (convertibles en ticket Kanban en 1 clic), organise tes projets façon Discord et détache plusieurs fenêtres synchronisées.",
+        "Capture notes et tâches liées à chaque dépôt (convertibles en ticket Kanban en 1 clic), organise les projets façon Discord et détache plusieurs fenêtres synchronisées.",
       pThemesTitle: "24 thèmes clair/sombre & icônes",
       pThemesDesc:
         "De Nooki Violet à Catppuccin, Dracula, Tokyo Night, Matcha ou Sunset Synth : palettes synchronisées avec xterm et Mermaid, typographie de lecture (Sans/Serif/Mono) et 6 icônes d'application dynamiques.",
       p4Title: "Serveur MCP local avec garde-fou vie privée",
       p4Desc:
-        "Connecte Claude, Cursor, Codex ou Antigravity à ton RepoMap AST, tes docs, tes tâches et tes tickets Kanban (skill nooki-tickets). Clique ci-dessous pour tester le garde-fou vie privée :",
+        "Connecte Claude, Cursor, Codex ou Antigravity au RepoMap AST, à la doc, aux tâches et aux tickets Kanban (skill nooki-tickets). Clique ci-dessous pour tester le garde-fou vie privée :",
       mcpLocked: "Journal personnel : Privé 🔒 (bloqué pour l'IA)",
       mcpUnlocked: "Docs projet : Partagé MCP ✓ (accessible à l'IA)",
       promiseKicker: "Sérénité totale",
       promiseTitle: "Tes fichiers t'appartiennent. Point.",
       promiseDesc:
-        "Nooki lit et écrit directement tes dépôts Git et fichiers Markdown sur ton disque. Si tu fermes Nooki demain, 100\u00a0% de ton travail reste intact, lisible et portable.",
+        "Nooki lit et écrit directement dépôts Git et fichiers Markdown sur le disque. Si tu fermes Nooki demain, 100\u00a0% du travail reste intact, lisible et portable.",
       statFree: "Gratuit & open-source",
       statAccount: "Compte obligatoire",
       statRust: "Natif & léger (Tauri v2)",
@@ -159,7 +159,7 @@
       footerReleases: "Versions",
       footerIssues: "Signaler un bug",
       finalTitle: "Prêt à retrouver le calme dans tes projets ?",
-      finalDesc: "Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin ton Git, tes tickets Kanban, ton terminal, tes serveurs SSH, ta doc et ton Grimoire.",
+      finalDesc: "Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin Git, tickets Kanban, terminal, serveurs SSH, doc et Grimoire.",
       ctaGithub: "Voir sur GitHub",
       cmdkTitle: "Recherche rapide Nooki",
       cmdkInputLabel: "Rechercher dans Nooki",
@@ -169,7 +169,7 @@
     en: {
       pageTitle: "Nooki — Git, Kanban Tickets, Terminal, SSH/SFTP, Docs & Notes in one local studio",
       pageDescription:
-        "Stop juggling 7 apps for your projects. Nooki brings your Git client, Jira-style Kanban board, integrated terminal, Finder-style SSH/SFTP explorer, Markdown docs, 24 themes, personal Grimoire notes, and local MCP server into one fast native app for macOS, Windows & Linux.",
+        "Stop juggling 7 apps every day. Nooki brings Git, a local Kanban board, integrated terminal, Finder-style SSH/SFTP explorer, Markdown docs, 24 themes, Grimoire notes, and a local MCP server into one fast native app for macOS, Windows & Linux.",
       skip: "Skip to main content",
       navLabel: "Primary navigation",
       navWhy: "Why Nooki",
@@ -187,7 +187,7 @@
       heroTitleAccent: "7 apps",
       heroTitleEnd: "for your projects.",
       heroLead:
-        "<strong>Nooki</strong> brings your Git client, Jira-style Kanban board, integrated terminal, Finder-style SSH/SFTP explorer, documentation, 24 themes, and local MCP server into one fast native app — 100% on your machine, no account and no subscription.",
+        "<strong>Nooki</strong> brings Git, a local Kanban board, integrated terminal, Finder-style SSH/SFTP explorer, documentation, 24 themes, and a local MCP server into one fast native app — 100% on your machine, no account and no subscription.",
       ctaDownloadOs: "Download for {os}",
       ctaDownloadOsVersion: "Download Nooki {version} ({os})",
       ctaTry: "Try the interactive demo",
@@ -197,7 +197,7 @@
       mascotAlt: "Nooki mascot, a stylized purple raccoon",
       mascotBoopAria: "Click Nooki to cycle tips",
       mascotQuotes: [
-        "Your repos, Kanban tickets, terminal, SSH servers, and notes in one place.",
+        "Git repos, Kanban tickets, terminal, SSH servers, and notes in one place.",
         "Let AI agents claim and complete tickets with the nooki-tickets skill.",
         "Pick from 24 light/dark themes synced with xterm and Mermaid.",
         "Open a split terminal (⌘5 / ⌘D) isolated from AI and secrets.",
@@ -272,7 +272,7 @@
       p2Title: "Docs & instant ⌘K search",
       p2Desc:
         "Edit Markdown docs, catch broken internal links, and find any spec in milliseconds.",
-      pTicketsTitle: "Jira-style Kanban tickets & MCP Skill (⌘3)",
+      pTicketsTitle: "Kanban tickets & MCP Skill (⌘3)",
       pTicketsDesc:
         "Per-project Kanban board with Backlog-first creation, WIP limits, Sprint/Backlog view, pointer drag-and-drop, 1-click Git branch creation, and hybrid storage (.nooki/ in Git or private out-of-Git). Ships 8 MCP tools with agent locking and 1-click nooki-tickets skill install (.agents/, .claude/, .cursor/).",
       pTerminalTitle: "Safe integrated PTY terminal (⌘5)",
@@ -289,7 +289,7 @@
         "From Nooki Violet to Catppuccin, Dracula, Tokyo Night, Matcha, or Sunset Synth: palettes synced with xterm and Mermaid, reading typography (Sans/Serif/Mono), and 6 dynamic app icons.",
       p4Title: "Local MCP server with privacy guard",
       p4Desc:
-        "Connect Claude, Cursor, Codex, or Antigravity to your AST RepoMap, docs, tasks, and Kanban tickets (nooki-tickets skill). Toggle below to see how Nooki shields private notes:",
+        "Connect Claude, Cursor, Codex, or Antigravity to the AST RepoMap, docs, tasks, and Kanban tickets (nooki-tickets skill). Click below to test the privacy guard:",
       mcpLocked: "Personal Journal: Private 🔒 (blocked for AI)",
       mcpUnlocked: "Project Docs: MCP Shared ✓ (readable by AI)",
       promiseKicker: "Peace of mind",
@@ -318,7 +318,7 @@
       footerReleases: "Releases",
       footerIssues: "Report a bug",
       finalTitle: "Ready to bring calm back to your projects?",
-      finalDesc: "Install Nooki in 10 seconds on macOS, Windows, or Linux and unify your Git, Kanban tickets, terminal, SSH servers, docs, and Grimoire.",
+      finalDesc: "Install Nooki in 10 seconds on macOS, Windows, or Linux and bring Git, Kanban tickets, terminal, SSH servers, docs, and Grimoire together.",
       ctaGithub: "View on GitHub",
       cmdkTitle: "Nooki quick search",
       cmdkInputLabel: "Search in Nooki",
@@ -377,7 +377,7 @@
       branch: "main",
       ahead: 2,
       aiMessages: [
-        "feat(tickets): add Jira-style Kanban board and nooki-tickets skill",
+        "feat(tickets): add local Kanban board and nooki-tickets skill",
         "feat(appearance): add 24 curated light/dark themes synced with xterm"
       ],
       aiIndex: 0,
@@ -591,7 +591,7 @@
       "tab-git": "Multi-remotes et commits IA en un clic.",
       terminal: "Terminal PTY natif scindable (⌘5 / ⌘D), isolé de l'IA.",
       ssh: "Explorateur SSH/SFTP façon Finder, monitoring et Git distant.",
-      "tab-docs": "Tous tes Markdown indexés avec ⌘K.",
+      "tab-docs": "Toute la doc Markdown indexée avec ⌘K.",
       "tab-tickets": "Tableau Kanban (⌘3) : tout nouveau ticket arrive dans le Backlog.",
       mcp: "17 outils MCP + skill nooki-tickets, carnets privés protégés."
     },
@@ -880,7 +880,10 @@
     event.preventDefault();
     const input = document.getElementById("pg-new-ticket");
     const value = input.value.trim();
-    if (!value) return;
+    if (!value) {
+      input.focus();
+      return;
+    }
     const project = PROJECTS[currentProjectKey];
     const prefix = project.name.slice(0, 4).toUpperCase();
     const num = String(project.nextTicketNum).padStart(3, "0");
@@ -1005,7 +1008,10 @@
     event.preventDefault();
     const input = document.getElementById("pg-new-task");
     const value = input.value.trim();
-    if (!value) return;
+    if (!value) {
+      input.focus();
+      return;
+    }
     PROJECTS[currentProjectKey].tasks.push({ text: value, done: false });
     input.value = "";
     renderTasks();

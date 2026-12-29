@@ -15,7 +15,7 @@
   <title>Nooki — Git, Tickets Kanban, Terminal, SSH/SFTP, Docs &amp; Notes dans un seul cocon local</title>
   <meta
     name="description"
-    content="Arrête de jongler entre 7 outils pour tes projets. Nooki réunit Git, tableau Kanban à la Jira, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, 24 thèmes, grimoire de notes et serveur MCP local dans une app native pour macOS, Windows et Linux."
+    content="Arrête de jongler entre 7 outils au quotidien. Nooki réunit Git, tableau Kanban, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, 24 thèmes, grimoire de notes et serveur MCP local dans une app native pour macOS, Windows et Linux."
   >
   <link rel="canonical" href="https://jessicamalle.github.io/nooki/">
   <meta property="og:type" content="website">
@@ -24,7 +24,7 @@
   <meta property="og:title" content="Nooki — Git, Kanban Tickets, Terminal, SSH/SFTP, Docs &amp; Notes in one local studio">
   <meta
     property="og:description"
-    content="Stop juggling 7 apps for your projects. Nooki brings your Git client, Jira-style Kanban board, integrated terminal, Finder-style SSH/SFTP explorer, Markdown docs, 24 themes, Grimoire notes, and local MCP server into one fast native app for macOS, Windows &amp; Linux."
+    content="Stop juggling 7 apps every day. Nooki brings Git, a local Kanban board, integrated terminal, Finder-style SSH/SFTP explorer, Markdown docs, 24 themes, Grimoire notes, and a local MCP server into one fast native app for macOS, Windows &amp; Linux."
   >
   <meta property="og:image" content="https://jessicamalle.github.io/nooki/assets/og-card.png">
   <meta property="og:image:width" content="1200">
@@ -36,7 +36,7 @@
   <meta name="twitter:title" content="Nooki — Git, Kanban Tickets, Terminal, SSH/SFTP, Docs &amp; Notes in one local studio">
   <meta
     name="twitter:description"
-    content="Git, Jira-style Kanban board, safe PTY terminal, Finder-style SSH/SFTP explorer, Markdown docs, 24 themes, Grimoire notes &amp; local MCP server in one fast native Rust + Tauri app. 100% local-first, free &amp; open-source."
+    content="Git, local Kanban board, safe PTY terminal, Finder-style SSH/SFTP explorer, Markdown docs, 24 themes, Grimoire notes &amp; local MCP server in one fast native Rust + Tauri app. 100% local-first, free &amp; open-source."
   >
   <meta name="twitter:image" content="https://jessicamalle.github.io/nooki/assets/og-card.png">
   <meta name="twitter:image:alt" content="Nooki — Local-first native desktop workspace for Git, Kanban Tickets, Terminal, SSH/SFTP, Docs, Notes, and MCP">
@@ -47,8 +47,8 @@
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
   >
   <link rel="icon" type="image/png" href="assets/nooki.png">
-  <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=0.7.1">
+  <script src="app.js?v=0.7.1" defer></script>
 </head>
 <body>
   <div class="scroll-progress" aria-hidden="true"></div>
@@ -147,7 +147,7 @@
           </h1>
 
           <p class="hero-lead" data-i18n="heroLead">
-            <strong>Nooki</strong> réunit ton client Git, ton tableau Kanban à la Jira, ton terminal intégré, ton explorateur SSH/SFTP façon Finder, ta documentation, tes 24 thèmes et ton serveur MCP local dans une seule application native rapide — 100&nbsp;% sur ta machine, sans compte ni abonnement.
+            <strong>Nooki</strong> réunit client Git, tableau Kanban, terminal intégré, explorateur SSH/SFTP façon Finder, documentation, 24 thèmes et serveur MCP local dans une seule application native rapide — 100&nbsp;% en local, sans compte ni abonnement.
           </p>
 
           <div class="hero-actions">
@@ -191,7 +191,7 @@
 
           <div class="mascot-speech" id="mascot-speech-wrap">
             <p class="mascot-speech-text" id="mascot-speech" data-i18n="mascotQuote0">
-              Tous tes repos, docs et notes au même endroit.
+              Repos Git, tickets Kanban, terminal, SSH et notes au même endroit.
             </p>
             <svg class="comic-tail" viewBox="0 0 36 26" width="34" height="24" aria-hidden="true">
               <!-- Extruded 2.5D comic shadow of the tail -->
@@ -606,7 +606,7 @@
             </div>
             <h3 data-i18n="p2Title">Docs &amp; recherche ⌘K</h3>
             <p data-i18n="p2Desc">
-              Édite tes docs Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.
+              Édite la doc Markdown, détecte les liens cassés et retrouve n'importe quelle spec en quelques millisecondes.
             </p>
             <div class="bento-stage search-bars" aria-hidden="true">
               <div class="bar-row">
@@ -627,7 +627,7 @@
               </span>
               <span class="bento-tag">Kanban · Skill IA</span>
             </div>
-            <h3 data-i18n="pTicketsTitle">Tickets Kanban à la Jira &amp; Skill MCP (⌘3)</h3>
+            <h3 data-i18n="pTicketsTitle">Tickets Kanban &amp; Skill MCP (⌘3)</h3>
             <p data-i18n="pTicketsDesc">
               Tableau Kanban par projet avec création obligatoire dans le Backlog, limites WIP, vue Sprints/Backlog, drag-and-drop fluide, création de branche Git en 1 clic et stockage hybride (.nooki/ versionné ou privé hors-Git). Livre 8 outils MCP avec verrou agent et installation en 1 clic du skill nooki-tickets (.agents/, .claude/, .cursor/).
             </p>
@@ -679,7 +679,7 @@
             </div>
             <h3 data-i18n="p3Title">Grimoire, tâches &amp; fenêtres</h3>
             <p data-i18n="p3Desc">
-              Capture tes notes et tâches liées à chaque dépôt (convertibles en ticket Kanban en 1 clic), organise tes projets façon Discord et détache plusieurs fenêtres synchronisées.
+              Capture notes et tâches liées à chaque dépôt (convertibles en ticket Kanban en 1 clic), organise les projets façon Discord et détache plusieurs fenêtres synchronisées.
             </p>
             <div class="bento-stage folder-mosaic" aria-hidden="true">
               <div class="mosaic-box">
@@ -704,7 +704,7 @@
             </div>
             <h3 data-i18n="pSshTitle">Explorateur SSH/SFTP façon Finder &amp; Git distant</h3>
             <p data-i18n="pSshDesc">
-              Connecte tes serveurs avec secrets dans le trousseau macOS, navigue en colonnes Miller, transfère en double panneau avec reprise, ouvre un terminal distant, gère systemd/Docker/logs/tunnels et pilote Git directement sur le serveur — le tout durci (TOFU, @revoked, KEX post-quantique, écritures atomiques).
+              Connecte des serveurs avec secrets dans le trousseau macOS, navigue en colonnes Miller, transfère en double panneau avec reprise, ouvre un terminal distant, gère systemd/Docker/logs/tunnels et pilote Git directement sur le serveur — le tout durci (TOFU, @revoked, KEX post-quantique, écritures atomiques).
             </p>
             <div class="bento-stage search-bars" aria-hidden="true">
               <div class="bar-row">
@@ -750,7 +750,7 @@
             </div>
             <h3 data-i18n="p4Title">Serveur MCP local avec garde-fou vie privée</h3>
             <p data-i18n="p4Desc">
-              Connecte Claude, Cursor, Codex ou Antigravity à ton RepoMap AST, tes docs, tes tâches et tes tickets Kanban (skill nooki-tickets). Clique ci-dessous pour tester le garde-fou vie privée :
+              Connecte Claude, Cursor, Codex ou Antigravity au RepoMap AST, à la doc, aux tâches et aux tickets Kanban (skill nooki-tickets). Clique ci-dessous pour tester le garde-fou vie privée :
             </p>
             <div class="bento-stage mcp-interactive">
               <button
@@ -776,7 +776,7 @@
           <p class="section-kicker" data-i18n="promiseKicker">Sérénité totale</p>
           <h2 data-i18n="promiseTitle">Tes fichiers t'appartiennent. Point.</h2>
           <p data-i18n="promiseDesc">
-            Nooki lit et écrit directement tes dépôts Git et fichiers Markdown sur ton disque. Si tu fermes Nooki demain, 100&nbsp;% de ton travail reste intact, lisible et portable.
+            Nooki lit et écrit directement dépôts Git et fichiers Markdown sur le disque. Si tu fermes Nooki demain, 100&nbsp;% du travail reste intact, lisible et portable.
           </p>
         </div>
         <ul class="promise-stats" role="list">
@@ -850,7 +850,7 @@
           <img src="assets/nooki.png" alt="" width="76" height="76" class="final-cta-mascot">
           <h2 data-i18n="finalTitle">Prêt à retrouver le calme dans tes projets ?</h2>
           <p data-i18n="finalDesc">
-            Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin ton Git, tes tickets Kanban, ton terminal, tes serveurs SSH, ta doc et ton Grimoire.
+            Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin Git, tickets Kanban, terminal, serveurs SSH, doc et Grimoire.
           </p>
           <div class="final-cta-actions">
             <a
