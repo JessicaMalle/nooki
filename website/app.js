@@ -158,7 +158,7 @@
       footerNavLabel: "Liens utiles",
       footerReleases: "Versions",
       footerIssues: "Signaler un bug",
-      finalTitle: "Prêt à retrouver le calme dans tes projets ?",
+      finalTitle: "Prêt·e à retrouver le calme dans tes projets ?",
       finalDesc: "Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin Git, tickets Kanban, terminal, serveurs SSH, doc et Grimoire.",
       ctaGithub: "Voir sur GitHub",
       cmdkTitle: "Recherche rapide Nooki",
