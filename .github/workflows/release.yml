@@ -301,9 +301,7 @@ jobs:
         with:
           toolchain: stable
       - name: Test release gate and build the verifier
-        run: |
-          cargo test --locked -p nooki-core --example verify_release
-          cargo build --locked -p nooki-core --example verify_release
+        run: bash .github/scripts/build-release-verifier.sh
       - name: Publish draft GitHub release with auto-generated notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
