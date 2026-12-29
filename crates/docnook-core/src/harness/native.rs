@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
+use sse_stream::SseByteStream;
 use tokio::time::{sleep_until, Instant as TokioInstant};
 
 use crate::git::redact_secrets;
@@ -292,7 +292,7 @@ async fn stream_sse_events<F>(
 where
     F: FnMut(&str) -> Option<String>,
 {
-    let mut stream = response.bytes_stream().eventsource();
+    let mut stream = SseByteStream::new(response.bytes_stream());
     let mut idle_deadline = TokioInstant::now() + ctx.budgets.idle_timeout;
 
     loop {
@@ -308,8 +308,10 @@ where
             item = stream.next() => {
                 match item {
                     Some(Ok(event)) => {
+                        // Metadata-only blocks are not provider activity.
+                        let Some(data) = event.data else { continue };
                         idle_deadline = TokioInstant::now() + ctx.budgets.idle_timeout;
-                        if let Some(delta) = on_data(&event.data) {
+                        if let Some(delta) = on_data(&data) {
                             ctx.emit(HarnessEvent::TokenDelta {
                                 run_id: ctx.run_id.clone(),
                                 task_id: ctx.task_id.clone(),
@@ -785,6 +787,45 @@ pub async fn invoke_gemini_harness(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn reads_sse_with_leading_bom_across_network_chunks() {
+        use crate::harness::runtime::{noop_sink, ExecutionBudgets};
+
+        let ctx = RunContext {
+            run_id: "test".into(),
+            task_id: "test".into(),
+            budgets: ExecutionBudgets {
+                idle_timeout: Duration::from_secs(5),
+                hard_timeout: Duration::from_secs(10),
+                max_turns: 1,
+            },
+            cancel: Default::default(),
+            sink: noop_sink(),
+        };
+        let payload = "data: café\r\ndata: suite\r\n\r\nid: 1\n\n: ping\n\ndata: [DONE]\n\n";
+        for prefix in ["", "\u{feff}"] {
+            let input = format!("{prefix}{payload}");
+            for size in [1, 2, input.len()] {
+                let chunks = input
+                    .as_bytes()
+                    .chunks(size)
+                    .map(|part| Ok::<_, std::io::Error>(part.to_vec()))
+                    .collect::<Vec<_>>();
+                let body = reqwest::Body::wrap_stream(futures_util::stream::iter(chunks));
+                let response = http::Response::new(body).into();
+                let mut events = Vec::new();
+                let deadline = TokioInstant::now() + ctx.budgets.hard_timeout;
+                stream_sse_events(response, "test", &ctx, deadline, |data| {
+                    events.push(data.to_owned());
+                    None
+                })
+                .await
+                .unwrap();
+                assert_eq!(events, ["café\nsuite", "[DONE]"]);
+            }
+        }
+    }
 
     #[test]
     fn parses_gemini_sse_chunks_and_function_calls() {
