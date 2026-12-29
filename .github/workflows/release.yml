@@ -166,17 +166,20 @@ jobs:
           fi
           SHA=$(git rev-parse HEAD)
           if git rev-parse --verify -q "refs/tags/$TAG" >/dev/null; then
-            test "$(git rev-parse "$TAG^{commit}")" = "$SHA"
+            EXISTING=$(git rev-parse "$TAG^{commit}")
+            if [ "$EXISTING" != "$SHA" ]; then
+              # Regenerating the same version commit changes its timestamp.
+              # Only reuse a tag with identical sources and base commit.
+              test "$NEEDS_BUMP" = true
+              test "$(git rev-parse "$EXISTING^")" = "$(git rev-parse "$SHA^")"
+              git diff --exit-code --quiet "$EXISTING" "$SHA"
+              SHA="$EXISTING"
+            fi
           else
             git tag "$TAG" "$SHA"
             git push origin "refs/tags/$TAG"
           fi
-          if ! gh release view "$TAG" --json id >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --verify-tag --title "Nooki $TAG" --notes "Preparing signed installers"
-          fi
-          RELEASE_ID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"$TAG\" and .draft == true) | .id")
-          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+          RELEASE_ID=$(node scripts/release-draft.mjs "$TAG" "$SHA")
           echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
           echo "target_sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -319,8 +322,18 @@ jobs:
           test "$(git rev-parse "$TAG^{commit}")" = "$TARGET_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .draft)" = true
           gh release upload "$TAG" "$DRAFT/latest.json" --clobber
-          gh release download "$TAG" --pattern latest.json --output - | cmp "$DRAFT/latest.json" -
+          # GitHub can take a few seconds to expose newly uploaded assets.
+          for delay in 0 2 4 8 16; do
+            sleep "$delay"
+            if gh release download "$TAG" --pattern latest.json --output - | cmp "$DRAFT/latest.json" -; then
+              break
+            fi
+            if [ "$delay" = 16 ]; then
+              echo "::error::Could not confirm the uploaded updater manifest"
+              exit 1
+            fi
+          done
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
             -f target_commitish="$TARGET_SHA" -f body="$BODY" -F draft=false -f make_latest=true \
             --jq '.html_url'
-          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" | jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == false'
