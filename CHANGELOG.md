@@ -2,6 +2,19 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.7.2] - 2026-12-29
+
+### Security
+
+- SSH credentials now stay with the original account and destination. Nooki checks both user and system host-key policies and isolates terminal output by window.
+- Downloads use private files and never replace an existing destination. Remote edits stop if the server cannot replace the original atomically.
+- Remote Markdown previews no longer load external resources. Agent file reads and terminal shortcuts have stricter limits.
+
+### Before connecting
+
+- Unlock your OS credential store for the first launch. Nooki moves saved Git and cloud API credentials out of its desktop settings. Re-enter SSH passwords and passphrases after verifying the destination.
+- Retried transfers restart from the beginning. The project root shortcut opens a new terminal tab.
+
 ## [0.7.1] - 2026-12-28
 
 ### Changed

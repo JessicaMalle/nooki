@@ -205,12 +205,33 @@ function runGit(args) {
   return execFileSync('git', args, { encoding: 'utf8' }).trim();
 }
 
+// A release-only version commit can live on its tag while main stays protected.
+// Restrict the baseline to ancestors of HEAD or a release commit made on one.
 function getPrevTag() {
-  try {
-    return runGit(['describe', '--tags', '--match', 'v*', '--abbrev=0']);
-  } catch {
-    return '';
+  const tags = runGit(['tag', '--list', 'v*', '--sort=-version:refname']).split('\n');
+  for (const tag of tags) {
+    if (!/^v\d+\.\d+\.\d+$/.test(tag)) continue;
+    const commit = runGit(['rev-parse', tag + '^{commit}']);
+    const subject = runGit(['log', '-1', '--pretty=%s', commit]);
+    const base = subject === 'chore: release ' + tag ? commit + '^' : commit;
+    try {
+      runGit(['merge-base', '--is-ancestor', base, 'HEAD']);
+      return tag;
+    } catch {
+      // Ignore versions from unrelated branches.
+    }
   }
+  return '';
+}
+
+export function versionBaseline(source, tag) {
+  const previous = tag.replace(/^v/, '');
+  if (!isValidSemver(previous)) return source;
+  const parts = source.split('.').map(Number);
+  for (const [i, component] of previous.split('.').map(Number).entries()) {
+    if (component !== parts[i]) return component > parts[i] ? previous : source;
+  }
+  return source;
 }
 
 function getHeadTags() {
@@ -291,10 +312,15 @@ function applyVersionFiles(version, { dateIso, skipChangelog = false, repoRoot =
   let changelogUpdated = false;
   if (!skipChangelog) {
     const changelogPath = path.join(repoRoot, 'CHANGELOG.md');
-    const existing = fs.existsSync(changelogPath)
+    let existing = fs.existsSync(changelogPath)
       ? fs.readFileSync(changelogPath, 'utf8')
       : '# Changelog\n\nAll notable changes to **Nooki** will be documented in this file.\n';
     const prevTag = getPrevTag();
+    if (prevTag && !extractChangelogSection(existing, prevTag)) {
+      const prior = runGit(['show', prevTag + ':CHANGELOG.md']);
+      const history = prior.match(/^## \[.*$/ms)?.[0];
+      if (history) existing = existing.split(/^## \[/m)[0] + history + '\n';
+    }
     const commits = getCommitsSince(prevTag);
     const plan = computeReleasePlan(readCurrentPackageVersion(repoRoot), commits);
     const section = plan.changelogSection || '### Changed\n- Maintenance and internal updates.';
@@ -319,7 +345,7 @@ function main(argv) {
   if (cmd === 'plan') {
     const overrideBump = parseArgValue(rest, '--bump') || 'auto';
     const overrideVersion = parseArgValue(rest, '--version').replace(/^v/, '').trim();
-    const currentVersion = readCurrentPackageVersion();
+    const currentVersion = versionBaseline(readCurrentPackageVersion(), getPrevTag());
     const headSubject = runGit(['log', '-1', '--pretty=%s']);
     const headTags = getHeadTags();
     const prevTag = getPrevTag();

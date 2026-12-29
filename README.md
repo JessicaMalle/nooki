@@ -11,7 +11,7 @@
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml/badge.svg?branch=main" alt="Security Audit" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
-    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.7.1/blue" alt="Latest Release" /></a>
+    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.7.2/blue" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://badgen.net/badge/license/MIT/purple" alt="MIT License" /></a>
   </p>
 </div>
@@ -134,7 +134,7 @@ npm run tauri build
 
 ### Publishing a new release (macOS + Windows + Linux)
 
-Run **Actions → Prepare Release → Run workflow** (`patch` / `minor` / `major` or exact version) to open a release PR that bumps every version file and updates the release badge in `README.md`. Merging that PR into `main` automatically runs the quality gate, builds and signs binaries for macOS, Windows, and Linux, generates `latest.json`, and publishes the GitHub Release.
+Merging a versioned change into main starts **Release Nooki**. For conventional fixes and features without a version bump, the workflow creates the version and changelog commit directly on a new tag. This keeps main protected and requires no personal access token. The tag and the published release are authoritative for those versions. **Actions → Release Nooki** also accepts a manual bump. Use **Prepare Release** only when a separate version PR is desired. The release gate checks all signed updater packages and the presence of the macOS disk image before publication.
 
 Or from the CLI:
 
