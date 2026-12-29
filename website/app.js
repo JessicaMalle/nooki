@@ -15,6 +15,7 @@
       navLabel: "Navigation principale",
       navWhy: "Pourquoi Nooki",
       navPreview: "Essayer",
+      navGallery: "Aperçus",
       navFeatures: "Fonctionnalités",
       navFaq: "FAQ",
       cmdkOpenAria: "Rechercher dans Nooki (⌘K)",
@@ -103,6 +104,17 @@
       announcedPush: "Commits poussés vers origin et gitnook.",
       announcedAiCommit: "Message de commit IA généré.",
       announcedTaskAdded: "Tâche ajoutée au Grimoire.",
+      galleryKicker: "Aperçus réels",
+      galleryTitle: "Tour complet de l'application",
+      galleryIntro:
+        "Sept captures haute définition de l'interface native (avec des données de démonstration fictives) : Git, Kanban, documentation claire, terminal scindé, SSH/SFTP, Grimoire et 24 thèmes.",
+      galleryTabsAria: "Vues de l'application",
+      galleryThumbsAria: "Miniatures des captures",
+      galleryZoom: "Agrandir la capture",
+      galleryZoomShort: "Agrandir",
+      galleryPrev: "Capture précédente",
+      galleryNext: "Capture suivante",
+      galleryClose: "Fermer l'aperçu",
       pillarsKicker: "Conçu pour durer",
       pillarsTitle: "Tout ce qu'il faut, rien de superflu",
       pillarsIntro:
@@ -174,6 +186,7 @@
       navLabel: "Primary navigation",
       navWhy: "Why Nooki",
       navPreview: "Try it",
+      navGallery: "Screenshots",
       navFeatures: "Features",
       navFaq: "FAQ",
       cmdkOpenAria: "Search in Nooki (⌘K)",
@@ -262,6 +275,17 @@
       announcedPush: "Commits pushed to origin and gitnook.",
       announcedAiCommit: "AI commit message drafted.",
       announcedTaskAdded: "Task added to Grimoire.",
+      galleryKicker: "Real screenshots",
+      galleryTitle: "Full tour of the app",
+      galleryIntro:
+        "Seven high-resolution captures of the native UI (with 100% fake studio data): Git, Kanban, light-mode docs, split terminal, SSH/SFTP, Grimoire, and 24 themes.",
+      galleryTabsAria: "Application views",
+      galleryThumbsAria: "Screenshot thumbnails",
+      galleryZoom: "Enlarge screenshot",
+      galleryZoomShort: "Zoom",
+      galleryPrev: "Previous screenshot",
+      galleryNext: "Next screenshot",
+      galleryClose: "Close preview",
       pillarsKicker: "Built to last",
       pillarsTitle: "Everything you need, nothing you don't",
       pillarsIntro:
@@ -1249,6 +1273,7 @@
     renderReleaseCopy();
     renderPlayground();
     renderMcpState();
+    renderGallery();
     requestAnimationFrame(() => {
       const active = tabs.find((t) => t.getAttribute("aria-selected") === "true");
       if (active) positionTabIndicator(active);
@@ -1305,6 +1330,225 @@
     } catch {}
   });
 
+  /* ---------------- Real App Screenshot Gallery & Lightbox ---------------- */
+  const GALLERY_SLIDES = [
+    {
+      id: "git",
+      src: "assets/screenshots/git.png",
+      fr: {
+        label: "Git",
+        title: "Git & multi-remotes",
+        desc: "Diff lisible, commits IA, historique réorganisable et push simultané vers GitHub, GitLab et GitNook.",
+        alt: "Interface Nooki — Client Git avec diff et push multi-remotes"
+      },
+      en: {
+        label: "Git",
+        title: "Git & multi-remotes",
+        desc: "Readable diffs, AI-assisted commits, visual history organizer, and simultaneous push to GitHub, GitLab, and GitNook.",
+        alt: "Nooki UI — Git client with diff and multi-remote push"
+      }
+    },
+    {
+      id: "tickets",
+      src: "assets/screenshots/tickets.png",
+      fr: {
+        label: "Tickets Kanban",
+        title: "Tickets Kanban & verrou agent MCP (⌘3)",
+        desc: "Cinq colonnes avec limites WIP, création obligatoire dans le Backlog, sprint actif et verrouillage par les agents IA via le skill nooki-tickets.",
+        alt: "Interface Nooki — Tableau Kanban à 5 colonnes avec ticket verrouillé par un agent MCP"
+      },
+      en: {
+        label: "Kanban Tickets",
+        title: "Kanban tickets & MCP agent lock (⌘3)",
+        desc: "Five columns with WIP limits, Backlog-first creation, active sprint filter, and AI agent locking via the nooki-tickets skill.",
+        alt: "Nooki UI — 5-column Kanban board with an MCP agent-locked ticket"
+      }
+    },
+    {
+      id: "docs",
+      src: "assets/screenshots/docs.png",
+      fr: {
+        label: "Docs (clair)",
+        title: "Documentation vivante (mode clair)",
+        desc: "Lecture et édition Markdown, callouts, tableaux, blocs de code, wikilinks et contrôle de fraîcheur par rapport au code.",
+        alt: "Interface Nooki en mode clair — Documentation Markdown avec callout, tableau et bloc Rust"
+      },
+      en: {
+        label: "Docs (light)",
+        title: "Living documentation (light mode)",
+        desc: "Markdown reading & editing, callouts, tables, code blocks, wikilinks, and freshness checks linked to source code.",
+        alt: "Nooki UI in light mode — Markdown documentation with callout, table, and Rust block"
+      }
+    },
+    {
+      id: "terminal",
+      src: "assets/screenshots/terminal.png",
+      fr: {
+        label: "Terminal",
+        title: "Terminal PTY scindé (Tokyo Night · ⌘5)",
+        desc: "Shell natif multi-onglets scindable (⌘D / ⌘⇧D), thèmes synchronisés, blocage OSC 52 et isolation stricte de l'IA et des secrets.",
+        alt: "Interface Nooki en thème Tokyo Night — Terminal PTY scindé en deux volets"
+      },
+      en: {
+        label: "Terminal",
+        title: "Split PTY terminal (Tokyo Night · ⌘5)",
+        desc: "Native multi-tab split shell (⌘D / ⌘⇧D), synced palettes, OSC 52 blocking, and strict isolation from AI and secrets.",
+        alt: "Nooki UI in Tokyo Night theme — Side-by-side split PTY terminal"
+      }
+    },
+    {
+      id: "ssh",
+      src: "assets/screenshots/ssh.png",
+      fr: {
+        label: "SSH / SFTP",
+        title: "Explorateur SSH/SFTP façon Finder",
+        desc: "Colonnes Miller, favoris distants, édition atomique, transferts avec reprise, monitoring systemd/Docker et Git distant durci.",
+        alt: "Interface Nooki — Explorateur SSH/SFTP en colonnes Miller"
+      },
+      en: {
+        label: "SSH / SFTP",
+        title: "Finder-style SSH/SFTP explorer",
+        desc: "Miller columns, pinned remote paths, atomic edits, resumable transfers, systemd/Docker monitoring, and hardened remote Git.",
+        alt: "Nooki UI — SSH/SFTP explorer with Miller columns"
+      }
+    },
+    {
+      id: "grimoire",
+      src: "assets/screenshots/grimoire.png",
+      fr: {
+        label: "Grimoire",
+        title: "Grimoire Markdown & tâches (Everforest)",
+        desc: "Notes liées aux projets avec wikilinks, backlinks, checklists convertibles en tickets Kanban et 4 modes d'édition.",
+        alt: "Interface Nooki en thème Everforest — Grimoire de notes Markdown avec checklists"
+      },
+      en: {
+        label: "Grimoire",
+        title: "Markdown Grimoire & tasks (Everforest)",
+        desc: "Project-linked notes with wikilinks, backlinks, checklists promotable to Kanban tickets, and 4 editing modes.",
+        alt: "Nooki UI in Everforest theme — Markdown Grimoire notebook with checklists"
+      }
+    },
+    {
+      id: "themes",
+      src: "assets/screenshots/themes.png",
+      fr: {
+        label: "24 thèmes",
+        title: "24 thèmes clair/sombre & icônes",
+        desc: "Aperçu en direct de palettes Classiques, Dev et Fun, synchronisées avec xterm et Mermaid, plus 6 icônes d'application dynamiques.",
+        alt: "Interface Nooki — Paramètres Apparence avec 24 thèmes clair et sombre"
+      },
+      en: {
+        label: "24 themes",
+        title: "24 light/dark themes & app icons",
+        desc: "Live preview of Classic, Dev, and Fun palettes synced with xterm and Mermaid, plus 6 dynamic app icons.",
+        alt: "Nooki UI — Appearance settings displaying 24 light and dark themes"
+      }
+    }
+  ];
+
+  let activeSlideIndex = 0;
+  const galleryTabsEl = document.getElementById("gallery-tabs");
+  const galleryThumbsEl = document.getElementById("gallery-thumbs");
+  const galleryMainImg = document.getElementById("gallery-main-img");
+  const galleryCaptionTitle = document.getElementById("gallery-caption-title");
+  const galleryCaptionDesc = document.getElementById("gallery-caption-desc");
+  const galleryCounter = document.getElementById("gallery-counter");
+  const galleryZoomBtn = document.getElementById("gallery-zoom-btn");
+  const galleryShell = document.getElementById("gallery-shell");
+  const lightboxDialog = document.getElementById("gallery-lightbox");
+  const lightboxImg = document.getElementById("lightbox-img");
+  const lightboxTitle = document.getElementById("lightbox-title");
+  const lightboxDesc = document.getElementById("lightbox-desc");
+  const lightboxCounter = document.getElementById("lightbox-counter");
+
+  function setGallerySlide(idx) {
+    activeSlideIndex = ((idx % GALLERY_SLIDES.length) + GALLERY_SLIDES.length) % GALLERY_SLIDES.length;
+    renderGallery();
+  }
+
+  function renderGallery() {
+    if (!galleryMainImg || !galleryTabsEl || !galleryThumbsEl) return;
+    const slide = GALLERY_SLIDES[activeSlideIndex];
+    const copy = slide[currentLang];
+    const counterText = `${activeSlideIndex + 1} / ${GALLERY_SLIDES.length}`;
+
+    galleryMainImg.src = slide.src;
+    galleryMainImg.alt = copy.alt;
+    if (galleryCaptionTitle) galleryCaptionTitle.textContent = copy.title;
+    if (galleryCaptionDesc) galleryCaptionDesc.textContent = copy.desc;
+    if (galleryCounter) galleryCounter.textContent = counterText;
+
+    if (lightboxImg) {
+      lightboxImg.src = slide.src;
+      lightboxImg.alt = copy.alt;
+    }
+    if (lightboxTitle) lightboxTitle.textContent = copy.title;
+    if (lightboxDesc) lightboxDesc.textContent = copy.desc;
+    if (lightboxCounter) lightboxCounter.textContent = counterText;
+
+    galleryTabsEl.innerHTML = "";
+    galleryThumbsEl.innerHTML = "";
+
+    GALLERY_SLIDES.forEach((item, idx) => {
+      const itemCopy = item[currentLang];
+      const isActive = idx === activeSlideIndex;
+
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "gallery-tab";
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(isActive));
+      tab.textContent = itemCopy.label;
+      tab.addEventListener("click", () => setGallerySlide(idx));
+      galleryTabsEl.append(tab);
+
+      const thumb = document.createElement("button");
+      thumb.type = "button";
+      thumb.className = "gallery-thumb";
+      thumb.setAttribute("aria-label", itemCopy.title);
+      if (isActive) thumb.setAttribute("aria-current", "true");
+      const img = document.createElement("img");
+      img.src = item.src;
+      img.alt = "";
+      img.width = 1680;
+      img.height = 1050;
+      img.loading = "lazy";
+      img.decoding = "async";
+      thumb.append(img);
+      thumb.addEventListener("click", () => setGallerySlide(idx));
+      galleryThumbsEl.append(thumb);
+    });
+  }
+
+  document.getElementById("gallery-prev-btn")?.addEventListener("click", () => setGallerySlide(activeSlideIndex - 1));
+  document.getElementById("gallery-next-btn")?.addEventListener("click", () => setGallerySlide(activeSlideIndex + 1));
+  document.getElementById("lightbox-prev")?.addEventListener("click", () => setGallerySlide(activeSlideIndex - 1));
+  document.getElementById("lightbox-next")?.addEventListener("click", () => setGallerySlide(activeSlideIndex + 1));
+  document.getElementById("lightbox-close")?.addEventListener("click", () => lightboxDialog?.close());
+
+  galleryZoomBtn?.addEventListener("click", () => {
+    renderGallery();
+    if (lightboxDialog && typeof lightboxDialog.showModal === "function") {
+      lightboxDialog.showModal();
+    }
+  });
+
+  lightboxDialog?.addEventListener("click", (event) => {
+    if (event.target === lightboxDialog) lightboxDialog.close();
+  });
+
+  const handleGalleryKeys = (event) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setGallerySlide(activeSlideIndex - 1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setGallerySlide(activeSlideIndex + 1);
+    }
+  };
+  galleryShell?.addEventListener("keydown", handleGalleryKeys);
+  lightboxDialog?.addEventListener("keydown", handleGalleryKeys);
+
   const initialLang = resolveInitialLanguage();
   if (initialLang !== currentLang) {
     setLanguage(initialLang, false);
@@ -1312,6 +1556,7 @@
     renderReleaseCopy();
     renderPlayground();
     renderMcpState();
+    renderGallery();
   }
 
   /* ---------------- Dynamic GitHub Latest Release CTA ---------------- */

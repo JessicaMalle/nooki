@@ -72,6 +72,7 @@
       <nav class="nav-pill" aria-label="Navigation principale" data-i18n-aria="navLabel">
         <ul class="nav-links">
           <li><a href="#playground" data-i18n="navPreview">Essayer</a></li>
+          <li><a href="#galerie" data-i18n="navGallery">Aperçus</a></li>
           <li><a href="#piliers" data-i18n="navFeatures">Fonctionnalités</a></li>
           <li><a href="#faq" data-i18n="navFaq">FAQ</a></li>
         </ul>
@@ -559,7 +560,77 @@
       </div>
     </section>
 
-    <!-- BENTO GRID: 6 PILLARS -->
+    <!-- REAL APP SCREENSHOT GALLERY -->
+    <section id="galerie" class="section" aria-labelledby="gallery-heading">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="section-kicker" data-i18n="galleryKicker">Aperçus réels</p>
+            <h2 id="gallery-heading" data-i18n="galleryTitle">Tour complet de l'application</h2>
+            <p class="section-intro" data-i18n="galleryIntro">
+              Sept captures haute définition de l'interface native (avec des données de démonstration fictives) : Git, Kanban, documentation claire, terminal scindé, SSH/SFTP, Grimoire et 24 thèmes.
+            </p>
+          </div>
+        </div>
+
+        <div class="gallery-shell reveal" id="gallery-shell">
+          <div class="gallery-tabs" id="gallery-tabs" role="tablist" aria-label="Vues de l'application" data-i18n-aria="galleryTabsAria"></div>
+
+          <div class="gallery-stage">
+            <button
+              type="button"
+              id="gallery-prev-btn"
+              class="gallery-nav-btn gallery-prev"
+              aria-label="Capture précédente"
+              data-i18n-aria="galleryPrev"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>
+            </button>
+
+            <button
+              type="button"
+              id="gallery-zoom-btn"
+              class="gallery-frame"
+              aria-label="Agrandir la capture"
+              data-i18n-aria="galleryZoom"
+            >
+              <img
+                id="gallery-main-img"
+                src="assets/screenshots/git.png"
+                alt="Interface Nooki — Client Git & multi-remotes"
+                width="1680"
+                height="1050"
+                decoding="async"
+              >
+              <span class="gallery-zoom-pill" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path><path d="M11 8v6"></path><path d="M8 11h6"></path></svg>
+                <span data-i18n="galleryZoomShort">Agrandir</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              id="gallery-next-btn"
+              class="gallery-nav-btn gallery-next"
+              aria-label="Capture suivante"
+              data-i18n-aria="galleryNext"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+            </button>
+          </div>
+
+          <div class="gallery-caption" aria-live="polite">
+            <h3 id="gallery-caption-title">Git &amp; multi-remotes</h3>
+            <p id="gallery-caption-desc">Diff lisible, commits IA, historique réorganisable et push simultané vers GitHub, GitLab et GitNook.</p>
+            <span class="gallery-counter" id="gallery-counter">1 / 7</span>
+          </div>
+
+          <div class="gallery-thumbs" id="gallery-thumbs" aria-label="Miniatures des captures" data-i18n-aria="galleryThumbsAria"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BENTO GRID: 8 PILLARS -->
     <section id="piliers" class="section">
       <div class="container">
         <div class="section-head reveal">
@@ -920,6 +991,47 @@
       </button>
     </div>
     <ul class="cmdk-results" id="cmdk-results" role="list"></ul>
+  </dialog>
+
+  <!-- Native accessible <dialog> for full-size screenshot lightbox -->
+  <dialog id="gallery-lightbox" class="lightbox-dialog" aria-labelledby="lightbox-title">
+    <div class="lightbox-top">
+      <div class="lightbox-heading">
+        <h2 id="lightbox-title">Git &amp; multi-remotes</h2>
+        <span id="lightbox-counter" class="gallery-counter">1 / 7</span>
+      </div>
+      <button type="button" id="lightbox-close" class="cmdk-close" aria-label="Fermer l'aperçu" data-i18n-aria="galleryClose">
+        Esc
+      </button>
+    </div>
+    <div class="lightbox-body">
+      <button
+        type="button"
+        id="lightbox-prev"
+        class="gallery-nav-btn"
+        aria-label="Capture précédente"
+        data-i18n-aria="galleryPrev"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>
+      </button>
+      <img
+        id="lightbox-img"
+        src="assets/screenshots/git.png"
+        alt="Interface Nooki — Client Git & multi-remotes"
+        width="1680"
+        height="1050"
+      >
+      <button
+        type="button"
+        id="lightbox-next"
+        class="gallery-nav-btn"
+        aria-label="Capture suivante"
+        data-i18n-aria="galleryNext"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      </button>
+    </div>
+    <p id="lightbox-desc" class="lightbox-desc">Diff lisible, commits IA, historique réorganisable et push simultané vers GitHub, GitLab et GitNook.</p>
   </dialog>
 </body>
 </html>

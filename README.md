@@ -21,17 +21,54 @@
 **Nooki** is a *local-first* desktop workspace built with **Rust + Tauri v2 + React** that replaces constant context-switching between your Git client, terminal, SSH/SFTP manager, Markdown docs, notebooks, and task lists — **100% on your machine**, with no account, no subscription, and no telemetry.
 
 <p align="center">
-  <img src="docs/assets/nooki-preview.png" alt="Nooki desktop workspace showing project rail, multi-remote Git diff, docs, tasks, and linked Grimoire" width="100%" />
+  <img src="docs/assets/nooki-preview.png" alt="Nooki desktop workspace showing project rail, multi-remote Git diff, docs, Kanban tickets, terminal, SSH/SFTP, and linked Grimoire" width="100%" />
 </p>
+
+## Screenshots
+
+All screenshots use sample studio data (*aetherloom*, *starlight-api*, *Studio Notes*).
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="website/assets/screenshots/tickets.png" alt="Nooki Kanban tickets board with WIP limits and MCP agent lock" width="100%" />
+      <p align="center"><strong>Kanban Tickets &amp; MCP Lock (<code>⌘3</code>)</strong><br /><sub>Backlog-first creation, WIP limits, active sprint filter &amp; AI agent locking.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="website/assets/screenshots/docs.png" alt="Nooki living documentation in light mode" width="100%" />
+      <p align="center"><strong>Living Documentation (Light Mode)</strong><br /><sub>Markdown callouts, tables, code blocks, wikilinks &amp; code freshness score.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="website/assets/screenshots/terminal.png" alt="Nooki split PTY terminal in Tokyo Night theme" width="100%" />
+      <p align="center"><strong>Split PTY Terminal (Tokyo Night · <code>⌘5</code>)</strong><br /><sub>Multi-tab split panes (<code>⌘D</code>), synced palettes &amp; strict secret isolation.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="website/assets/screenshots/ssh.png" alt="Nooki Finder-style SSH/SFTP explorer with Miller columns" width="100%" />
+      <p align="center"><strong>Finder-Style SSH/SFTP Explorer</strong><br /><sub>Miller columns, pinned paths, atomic edits, transfers &amp; remote Git.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="website/assets/screenshots/grimoire.png" alt="Nooki Markdown Grimoire notebook in Everforest theme" width="100%" />
+      <p align="center"><strong>Grimoire Notes &amp; Tasks (Everforest)</strong><br /><sub>Project-linked Markdown notes, checklists, wikilinks &amp; backlinks.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="website/assets/screenshots/themes.png" alt="Nooki Appearance settings with 24 light and dark themes" width="100%" />
+      <p align="center"><strong>24 Light/Dark Themes &amp; App Icons</strong><br /><sub>Classic, Dev &amp; Fun palettes synced with xterm &amp; Mermaid + 6 app icons.</sub></p>
+    </td>
+  </tr>
+</table>
 
 ## Key Features
 
 - **Clear Git & advanced workflows without the terminal** — Readable diffs, AI-assisted commit messages, simultaneous multi-remote push (GitHub, GitLab, **[GitNook](https://github.com/JessicaMalle/gitnook)**), branch & stash management, visual history organizer (reorder, reword, squash, drop), cross-branch cherry-pick, guided Git bisect, side-by-side conflict resolution, and safe `--force-with-lease` push.
-- **Integrated safe PTY terminal (`⌘4`)** — Native multi-tab shell per project (`portable-pty` + `xterm.js`) with resizable split panes (`⌘D` / `⌘⇧D`), persistent background sessions shared with detached windows, 1-click return to project root, anti-pastejacking multiline paste confirmation, OSC 52 blocking, hardened OSC 8 hyperlink handling, and strict isolation from AI/MCP and Nooki secrets.
+- **Integrated safe PTY terminal (`⌘5`)** — Native multi-tab shell per project (`portable-pty` + `xterm.js`) with resizable split panes (`⌘D` / `⌘⇧D`), persistent background sessions shared with detached windows, 1-click return to project root, anti-pastejacking multiline paste confirmation, OSC 52 blocking, hardened OSC 8 hyperlink handling, and strict isolation from AI/MCP and Nooki secrets.
 - **Finder-style SSH/SFTP Explorer & Remote DevOps (`nooki-ssh`)** — Connect to remote servers via SSH with Keychain-stored secrets, Miller columns / list / grid views, Quick Look preview & atomic editing (with mtime conflict detection and read-only guard for non-UTF-8 files), dual-pane local browser, recursive resumable drag-and-drop SFTP transfers, integrated remote PTY terminal (opt-in cwd sync & explicit *cd ici*), remote search, system metrics, `systemd` & Docker controls, live log streaming, local SSH tunnels, command snippets, disk analyzer, security audit, and simplified **remote Git** management (status, diff, stage, commit, pull/push, branches, stash).
 - **Living documentation (DocNook)** — Notion-style Markdown editor (`/` slash menu, GitHub callouts, tables, live table of contents), internal link verification, and universal search (`⌘K` / `Ctrl+K`).
 - **Grimoire notes & project tasks** — Global Markdown notebook, per-repository tasks, and quick capture directly from the menu bar / system tray.
-- **Jira-style Kanban tickets & MCP agent skill (`nooki-tickets`)** — Per-project **Tickets** tab (`⌘3`) with hybrid Markdown/YAML storage (`.nooki/` in Git or private out-of-Git), drag-and-drop columns with WIP limits, Sprint/Backlog view, 8 MCP ticket tools with agent locking & AST RepoMap context, `nooki tickets` CLI, and 1-click `nooki-tickets` skill installation for Antigravity, Claude Code, Cursor, and Codex.
+- **Kanban tickets & MCP agent skill (`nooki-tickets`)** — Per-project **Tickets** tab (`⌘3`) with hybrid Markdown/YAML storage (`.nooki/` in Git or private out-of-Git), Backlog-first creation, drag-and-drop columns with WIP limits, Sprint/Backlog view, 8 MCP ticket tools with agent locking & AST RepoMap context, `nooki tickets` CLI, and 1-click `nooki-tickets` skill installation for Antigravity, Claude Code, Cursor, and Codex.
 - **Frictionless organization, 24 themes & custom app icons** — Resizable left rail (`⌘\`), Discord-style collapsible groups, quick project switcher (`⌘P`), detachable windows, transactional project/folder renaming on disk with automatic rollback, a dedicated **Appearance** tab with **24 light/dark themes** (*Classic & Cozy*, *Iconic & Dev*, and *Fun & Pop*, synced with xterm & Mermaid) + reading typography (`Sans`/`Serif`/`Mono`, `13–20 px`), and a live macOS-style app icon picker (**Dynamic** auto Light/Dark + **Bright**, **Twilight**, **Leaf**, **Glass**, **Spookie**).
 - **Local MCP server & privacy** — `nooki` / `docnook` CLI with a built-in local MCP server to connect your AI agents (Claude, Cursor, Antigravity…) while strictly blocking access to spaces marked private.
 - **Signed automatic updates** — Built-in update detection, Ed25519 signature verification, and seamless in-app installation.
@@ -55,6 +92,7 @@ Grab the latest build from the **[Releases](https://github.com/JessicaMalle/nook
 │   ├── nooki-core/         # Config, universal search, migration, safe renaming
 │   ├── nooki-git/          # Multi-remote Git engine & authentication
 │   ├── nooki-notes/        # Markdown notebook, tasks & quick capture
+│   ├── nooki-tickets/      # Per-project Kanban ticket store, sprint views & agent skill
 │   ├── nooki-terminal/     # Safe cross-platform PTY session manager
 │   ├── nooki-ssh/          # Hardened SSH/SFTP Finder, DevOps, tunnels & remote Git
 │   ├── nooki-forge/        # Self-hosted GitNook connector

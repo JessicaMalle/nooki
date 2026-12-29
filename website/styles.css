@@ -2187,6 +2187,297 @@ h3 {
   }
 }
 
+/* ---------------- REAL APP SCREENSHOT GALLERY ---------------- */
+.gallery-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.gallery-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+}
+
+.gallery-tab {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  padding: 0.5rem 0.95rem;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, translate 160ms ease;
+}
+
+.gallery-tab:hover,
+.gallery-tab:focus-visible {
+  color: var(--text);
+  border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+}
+
+.gallery-tab[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+  border-color: color-mix(in oklab, var(--accent) 55%, transparent);
+}
+
+.gallery-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.gallery-frame {
+  position: relative;
+  display: block;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+  cursor: zoom-in;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.gallery-frame:hover,
+.gallery-frame:focus-visible {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--border));
+  box-shadow: 0 22px 54px -22px color-mix(in oklab, var(--accent) 36%, transparent);
+}
+
+.gallery-frame img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+}
+
+.gallery-zoom-pill {
+  position: absolute;
+  inset-block-end: 0.85rem;
+  inset-inline-end: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: color-mix(in oklab, var(--surface) 88%, transparent);
+  color: var(--text);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 20px -8px rgba(0, 0, 0, 0.35);
+}
+
+.gallery-nav-btn {
+  appearance: none;
+  inline-size: 42px;
+  block-size: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: var(--shadow-card);
+  transition: background-color 160ms ease, border-color 160ms ease, scale 160ms ease;
+}
+
+.gallery-nav-btn:hover,
+.gallery-nav-btn:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent-soft-text);
+  border-color: color-mix(in oklab, var(--accent) 50%, transparent);
+  scale: 1.05;
+}
+
+.gallery-caption {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 1rem;
+  padding: 0.85rem 1.15rem;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.gallery-caption h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  grid-column: 1;
+}
+
+.gallery-caption p {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+  grid-column: 1;
+}
+
+.gallery-counter {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent-soft-text);
+  background: var(--accent-soft);
+  padding: 0.28rem 0.65rem;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.gallery-thumbs {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.gallery-thumb {
+  appearance: none;
+  padding: 0;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-elevated);
+  cursor: pointer;
+  opacity: 0.68;
+  transition: opacity 160ms ease, border-color 160ms ease, translate 160ms ease;
+}
+
+.gallery-thumb img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+}
+
+.gallery-thumb:hover,
+.gallery-thumb:focus-visible {
+  opacity: 0.95;
+  translate: 0 -2px;
+}
+
+.gallery-thumb[aria-current="true"] {
+  opacity: 1;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+.lightbox-dialog {
+  max-inline-size: min(94vw, 1380px);
+  max-block-size: 92vh;
+  inline-size: min(94vw, 1380px);
+  padding: 1rem 1.15rem 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 32px 80px -24px rgba(0, 0, 0, 0.55);
+}
+
+.lightbox-dialog::backdrop {
+  background: rgba(10, 8, 16, 0.78);
+  backdrop-filter: blur(6px);
+}
+
+.lightbox-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: 0.75rem;
+}
+
+.lightbox-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.lightbox-heading h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightbox-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.lightbox-body img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 72vh;
+  inline-size: 100%;
+  block-size: auto;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.lightbox-desc {
+  margin: 0.75rem 0 0;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (max-width: 780px) {
+  .gallery-stage,
+  .lightbox-body {
+    grid-template-columns: 1fr;
+  }
+
+  .gallery-stage .gallery-nav-btn,
+  .lightbox-body .gallery-nav-btn {
+    display: none;
+  }
+
+  .gallery-thumbs {
+    grid-template-columns: repeat(7, minmax(84px, 1fr));
+    overflow-x: auto;
+    padding-block-end: 0.25rem;
+  }
+
+  .gallery-caption {
+    grid-template-columns: 1fr;
+  }
+
+  .gallery-counter {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    margin-block-start: 0.35rem;
+  }
+}
+
 /* Forced Colors Mode */
 @media (forced-colors: active) {
   .gradient-word {
