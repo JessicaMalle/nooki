@@ -1,3 +1,4 @@
+use nooki_core::credentials::{authenticated, Purpose};
 use std::path::{Path, PathBuf};
 
 use docnook_core::harness::triage::{suggest_dump_triage, DumpTriageSuggestion};
@@ -141,7 +142,7 @@ pub async fn clone_grimoire_cmd(
     parent_dir: String,
     folder_name: String,
 ) -> Result<GrimoireCard, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Git)?;
     let cloned = tokio::task::spawn_blocking(move || {
         let gh_tok = resolve_github_token(&cfg.github).map(|(t, _)| t);
         clone_repo(
@@ -428,7 +429,7 @@ pub async fn commit_and_sync_vault_cmd(
     message: Option<String>,
     push: bool,
 ) -> Result<VaultSyncResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Git)?;
     let space = find_space_by_id(&cfg, &grimoire_id)?.clone();
     if space.kind == SpaceKind::Project {
         return Err(
@@ -457,7 +458,7 @@ pub async fn resolve_vault_git_conflicts_cmd(
     grimoire_id: String,
     resolutions: Vec<VaultConflictResolution>,
 ) -> Result<VaultSyncResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Git)?;
     let space = find_space_by_id(&cfg, &grimoire_id)?.clone();
     let res = tokio::task::spawn_blocking(move || {
         resolve_vault_conflicts(
@@ -589,7 +590,7 @@ pub fn move_dump_entry_to_project_doc_cmd(
 
 #[tauri::command]
 pub async fn suggest_dump_triage_ai(content: String) -> Result<DumpTriageSuggestion, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let ai = to_docnook_ai_config(&cfg);
     suggest_dump_triage(&content, &cfg.spaces, &ai, &cfg.locale).await
 }

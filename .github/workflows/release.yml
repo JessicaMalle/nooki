@@ -6,11 +6,6 @@ on:
       - main
     tags:
       - 'v*'
-  pull_request:
-    branches: ['main']
-    paths:
-      - 'src-tauri/tauri.conf.json'
-    types: [closed]
   workflow_dispatch:
     inputs:
       bump:
@@ -30,8 +25,7 @@ on:
         default: ""
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: release-nooki
@@ -40,89 +34,57 @@ concurrency:
 jobs:
   plan-release:
     name: Plan Release
-    if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v'))
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag')
     runs-on: ubuntu-latest
     outputs:
       should_run: ${{ steps.plan.outputs.should_run }}
       needs_bump: ${{ steps.plan.outputs.needs_bump }}
       version: ${{ steps.plan.outputs.version }}
-      reason: ${{ steps.plan.outputs.reason }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
       - name: Determine whether to release and compute version
         id: plan
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_BUMP: ${{ github.event.inputs.bump || 'auto' }}
           INPUT_VERSION: ${{ github.event.inputs.version || '' }}
         run: |
-          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "branch" ] && [ "$REF_NAME" = "main" ]; then
-            PLAN=$(node scripts/release-notes.mjs plan --bump auto)
-            SHOULD=$(printf '%s' "$PLAN" | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.shouldRelease);")
-            VERSION=$(printf '%s' "$PLAN" | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.nextVersion);")
-            REASON=$(printf '%s' "$PLAN" | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.reason);")
-            echo "Plan: shouldRelease=${SHOULD} version=${VERSION} (${REASON})"
-            echo "reason=${REASON}" >> "$GITHUB_OUTPUT"
-            if [ "$SHOULD" != "true" ]; then
-              echo "should_run=false" >> "$GITHUB_OUTPUT"
-              echo "needs_bump=false" >> "$GITHUB_OUTPUT"
-              echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${VERSION}" --jq '.draft' 2>/dev/null | grep -q '^false$'; then
-              echo "Release v${VERSION} is already published — skipping."
-              echo "should_run=false" >> "$GITHUB_OUTPUT"
-              echo "needs_bump=false" >> "$GITHUB_OUTPUT"
-              echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "needs_bump=true" >> "$GITHUB_OUTPUT"
-            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+          set -euo pipefail
+          CURRENT=$(node -p "require('./package.json').version")
+          BUMP=false
+          SHOULD=true
+          VERSION="$CURRENT"
+          if [ "$REF_TYPE" = tag ]; then
+            test "$REF_NAME" = "v$CURRENT"
+          elif [ "$EVENT_NAME" = push ] && ! git rev-parse --verify -q "refs/tags/v$CURRENT" >/dev/null &&
+               git diff HEAD^ HEAD -- package.json | grep -q '^+  "version":'; then
+            echo "Version files were updated in the merged change."
+          else
             ARGS=(--bump "$INPUT_BUMP")
-            if [ -n "$INPUT_VERSION" ]; then
-              ARGS=(--version "$INPUT_VERSION")
-            fi
+            if [ -n "$INPUT_VERSION" ]; then ARGS=(--version "$INPUT_VERSION"); fi
             PLAN=$(node scripts/release-notes.mjs plan "${ARGS[@]}")
-            SHOULD=$(printf '%s' "$PLAN" | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.shouldRelease);")
-            VERSION=$(printf '%s' "$PLAN" | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.nextVersion);")
-            REASON=$(printf '%s' "$PLAN" | node -e "const p = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(p.reason);")
-            echo "should_run=${SHOULD}" >> "$GITHUB_OUTPUT"
-            echo "needs_bump=${SHOULD}" >> "$GITHUB_OUTPUT"
-            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-            echo "reason=${REASON}" >> "$GITHUB_OUTPUT"
-            exit 0
+            SHOULD=$(jq -r .shouldRelease <<< "$PLAN")
+            VERSION=$(jq -r .nextVersion <<< "$PLAN")
+            BUMP="$SHOULD"
           fi
-
-          VERSION=$(node -p "require('./package.json').version")
-          TAG="v${VERSION}"
-          if [ "$EVENT_NAME" = "pull_request" ] && gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.draft' 2>/dev/null | grep -q '^false$'; then
-            echo "Release ${TAG} is already published — skipping duplicate build."
-            echo "should_run=false" >> "$GITHUB_OUTPUT"
-            echo "needs_bump=false" >> "$GITHUB_OUTPUT"
-            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-            echo "reason=Already published" >> "$GITHUB_OUTPUT"
-            exit 0
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [ "$SHOULD" = true ] && gh release view "v$VERSION" --json isDraft --jq '.isDraft' 2>/dev/null | grep -qx false; then
+            echo "Already published v$VERSION"
+            SHOULD=false
           fi
-          echo "should_run=true" >> "$GITHUB_OUTPUT"
-          echo "needs_bump=false" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "reason=Tag/PR release for ${TAG}" >> "$GITHUB_OUTPUT"
+          echo "should_run=$SHOULD" >> "$GITHUB_OUTPUT"
+          echo "needs_bump=$BUMP" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Release v$VERSION requested=$SHOULD bump=$BUMP"
 
   quality-gate:
     name: Quality Gate (Tests & Lint)
@@ -130,9 +92,9 @@ jobs:
     if: needs.plan-release.outputs.should_run == 'true'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
+          ref: ${{ github.sha }}
       - name: Install Linux Tauri dependencies
         run: |
           sudo apt-get update
@@ -141,107 +103,95 @@ jobs:
             libappindicator3-dev \
             librsvg2-dev \
             libssl-dev
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo test --workspace --locked
+      - run: cargo test -p nooki-core --locked --example verify_release
       - name: Dogfood DocNook check
         run: cargo run -q -p docnook-cli --bin nooki -- check
 
   prepare-version:
+    permissions:
+      contents: write
     name: Bump Version, CHANGELOG & Tag
     needs: [plan-release, quality-gate]
     if: needs.plan-release.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     outputs:
-      ready_to_build: ${{ steps.bump.outputs.ready_to_build }}
+      release_id: ${{ steps.bump.outputs.release_id }}
       target_sha: ${{ steps.bump.outputs.target_sha }}
       version: ${{ steps.bump.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
-      - uses: actions/setup-node@v7
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
         if: needs.plan-release.outputs.needs_bump == 'true'
-      - name: Prepare release commit and tag (or auto-merged PR if main is protected)
+      - name: Prepare immutable tag and a single draft for all platforms
         id: bump
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEEDS_BUMP: ${{ needs.plan-release.outputs.needs_bump }}
           VERSION: ${{ needs.plan-release.outputs.version }}
         run: |
-          if [ "$NEEDS_BUMP" != "true" ]; then
-            SHA=$(git rev-parse HEAD)
-            echo "ready_to_build=true" >> "$GITHUB_OUTPUT"
-            echo "target_sha=${SHA}" >> "$GITHUB_OUTPUT"
-            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-            exit 0
+          set -euo pipefail
+          TAG="v$VERSION"
+          if [ "$NEEDS_BUMP" = true ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            node scripts/release-notes.mjs apply --version "$VERSION"
+            cargo metadata --format-version 1 >/dev/null
+            git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml crates/docnook-cli/Cargo.toml Cargo.lock README.md CHANGELOG.md
+            git commit -m "chore: release $TAG"
           fi
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          node scripts/release-notes.mjs apply --version "$VERSION"
-          cargo metadata --format-version 1 >/dev/null
-
-          git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml crates/docnook-cli/Cargo.toml Cargo.lock README.md CHANGELOG.md
-          git commit -m "chore: release v${VERSION}"
-          NEW_SHA=$(git rev-parse HEAD)
-
-          if git push origin HEAD:main; then
-            git tag -f "v${VERSION}" "$NEW_SHA"
-            git push origin "refs/tags/v${VERSION}"
-            echo "ready_to_build=true" >> "$GITHUB_OUTPUT"
-            echo "target_sha=${NEW_SHA}" >> "$GITHUB_OUTPUT"
-            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "::notice::Direct push to main was blocked by branch protection/ruleset. Opening auto-merged PR release/v${VERSION}. To skip the PR step entirely, add a RELEASE_TOKEN secret or allow github-actions[bot] to bypass the main ruleset."
-          BRANCH="release/v${VERSION}"
-          git push --force origin "HEAD:refs/heads/${BRANCH}"
-
-          BODY=$(node scripts/release-notes.mjs release-body --version "$VERSION")
-          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number')
-          if [ -n "$EXISTING_PR" ]; then
-            gh pr edit "$EXISTING_PR" --title "chore: release v${VERSION}" --body "$BODY"
-            PR_NUM="$EXISTING_PR"
+          SHA=$(git rev-parse HEAD)
+          if git rev-parse --verify -q "refs/tags/$TAG" >/dev/null; then
+            test "$(git rev-parse "$TAG^{commit}")" = "$SHA"
           else
-            PR_URL=$(gh pr create --base main --head "$BRANCH" --title "chore: release v${VERSION}" --body "$BODY")
-            PR_NUM=$(basename "$PR_URL")
+            git tag "$TAG" "$SHA"
+            git push origin "refs/tags/$TAG"
           fi
-          gh pr merge --auto --squash "$PR_NUM" || true
-
-          echo "ready_to_build=false" >> "$GITHUB_OUTPUT"
-          echo "target_sha=${NEW_SHA}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          if ! gh release view "$TAG" --json id >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag --title "Nooki $TAG" --notes "Preparing signed installers"
+          fi
+          RELEASE_ID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$TAG\" and .draft == true) | .id")
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ ]]
+          echo "release_id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
+          echo "target_sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   build-release:
+    permissions:
+      contents: write
     name: Build Nooki (${{ matrix.label }})
     needs: [plan-release, prepare-version]
-    if: needs.prepare-version.outputs.ready_to_build == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
           - label: macOS Apple Silicon
-            platform: macos-latest
+            platform: macos-15-intel
             target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin --config src-tauri/tauri.release.conf.json
           - label: Windows x64
@@ -255,10 +205,11 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare-version.outputs.target_sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Linux Tauri dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -271,37 +222,25 @@ jobs:
             patchelf \
             libssl-dev
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
 
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Generate release notes from CHANGELOG
-        id: notes
-        shell: bash
-        env:
-          VERSION: ${{ needs.prepare-version.outputs.version }}
-        run: |
-          BODY=$(node scripts/release-notes.mjs release-body --version "$VERSION")
-          {
-            echo "body<<EOF_NOTES"
-            echo "$BODY"
-            echo "EOF_NOTES"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Configure Apple signing (Developer ID if configured, otherwise ad-hoc)
-        if: matrix.platform == 'macos-latest'
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           if [ -n "${SECRET_APPLE_CERTIFICATE:-}" ]; then
@@ -327,48 +266,61 @@ jobs:
           SECRET_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
       - name: Build signed Tauri app & upload release assets
-        uses: tauri-apps/tauri-action@v1
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           APPIMAGE_EXTRACT_AND_RUN: '1'
         with:
-          tagName: v__VERSION__
-          releaseName: 'Nooki v__VERSION__'
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.prepare-version.outputs.release_id }}
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: true
+          retryAttempts: 2
           args: ${{ matrix.args }}
 
   publish-release:
+    permissions:
+      contents: write
     name: Publish Multi-Platform Release
     needs: [plan-release, prepare-version, build-release]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare-version.outputs.target_sha }}
           fetch-depth: 0
-      - uses: actions/setup-node@v7
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - name: Test release gate and build the verifier
+        run: |
+          cargo test --locked -p nooki-core --example verify_release
+          cargo build --locked -p nooki-core --example verify_release
       - name: Publish draft GitHub release with auto-generated notes
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.prepare-version.outputs.release_id }}
           TARGET_SHA: ${{ needs.prepare-version.outputs.target_sha }}
           VERSION: ${{ needs.prepare-version.outputs.version }}
         run: |
           TAG="v${VERSION}"
           BODY=$(node scripts/release-notes.mjs release-body --version "$VERSION")
-          RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .id" | head -n 1)
-          if [ -n "$RELEASE_ID" ]; then
-            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
-              -f target_commitish="${TARGET_SHA}" \
-              -f body="${BODY}" \
-              -F draft=false
-            echo "Published release ${TAG} (id=${RELEASE_ID}, commit=${TARGET_SHA})"
-          else
-            echo "Release ${TAG} is already published or not found as draft."
-          fi
+          DRAFT=$(mktemp -d)
+          gh release download "$TAG" --dir "$DRAFT" --pattern '*.sig' --pattern '*.dmg' \
+            --pattern '*.app.tar.gz' --pattern '*.exe' --pattern '*.msi' \
+            --pattern '*.AppImage' --pattern '*.deb' --pattern '*.rpm'
+          env -u GH_TOKEN node scripts/updater-manifest.mjs "$DRAFT"
+          env -u GH_TOKEN target/debug/examples/verify_release "$DRAFT"
+          test "$(git rev-parse "$TAG^{commit}")" = "$TARGET_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .draft)" = true
+          gh release upload "$TAG" "$DRAFT/latest.json" --clobber
+          gh release download "$TAG" --pattern latest.json --output - | cmp "$DRAFT/latest.json" -
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -f target_commitish="$TARGET_SHA" -f body="$BODY" -F draft=false -f make_latest=true \
+            --jq '.html_url'
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false

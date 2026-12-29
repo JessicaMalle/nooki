@@ -1,5 +1,6 @@
 use docnook_core::harness::commits::{plan_ai_commits_with_drift, AiCommitPlanResponse};
 use nooki_core::config::{config_guard, find_space_by_id, load_nooki_config, save_nooki_config};
+use nooki_core::credentials::{authenticated, Purpose};
 use nooki_forge::resolve_github_token;
 use nooki_git::{
     abort_git_operation, add_remote, apply_stash, bisect_mark, bisect_reset, bisect_start,
@@ -100,7 +101,7 @@ pub async fn plan_ai_commits(
     space_id: Option<String>,
     repo_path: Option<String>,
 ) -> Result<AiCommitPlanResponse, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let rp = resolve_repo_path(space_id, repo_path)?;
     let ai = to_docnook_ai_config(&cfg);
     plan_ai_commits_with_drift(&rp, &ai, &cfg.ai.commit_language).await
@@ -132,7 +133,7 @@ pub async fn ai_commit_now(
     space_id: Option<String>,
     repo_path: Option<String>,
 ) -> Result<AiCommitResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let rp = resolve_repo_path(space_id.clone(), repo_path)?;
     let ai = to_docnook_ai_config(&cfg);
     let plan = plan_ai_commits_with_drift(&rp, &ai, &cfg.ai.commit_language).await?;
@@ -190,7 +191,7 @@ pub async fn git_fetch_all_cmd(
     space_id: Option<String>,
     repo_path: Option<String>,
 ) -> Result<String, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Git)?;
     let rp = resolve_repo_path(space_id.clone(), repo_path)?;
     let res = tokio::task::spawn_blocking(move || git_fetch_all(&rp, &cfg.gitnook, &cfg.github))
         .await
@@ -210,7 +211,7 @@ pub async fn git_push_project(
     force: Option<bool>,
     force_with_lease: Option<bool>,
 ) -> Result<MultiPushResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Git)?;
     let rp = resolve_repo_path(space_id.clone(), repo_path)?;
     let tgt = target.unwrap_or_else(|| "__all__".to_string());
     let f = force.unwrap_or(false);
@@ -232,7 +233,7 @@ pub async fn git_pull_project(
     repo_path: Option<String>,
     remote: Option<String>,
 ) -> Result<String, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Git)?;
     let rp = resolve_repo_path(space_id.clone(), repo_path)?;
     let res = tokio::task::spawn_blocking(move || {
         git_pull(&rp, remote.as_deref(), &cfg.gitnook, &cfg.github)
@@ -290,7 +291,7 @@ pub async fn clone_remote_project(
     parent_dir: String,
     folder_name: String,
 ) -> Result<docnook_core::models::RepoSummary, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Git)?;
     let parent_for_cfg = parent_dir.clone();
     let cloned_path = tokio::task::spawn_blocking(move || {
         let resolved_gh = resolve_github_token(&cfg.github).map(|(t, _)| t);

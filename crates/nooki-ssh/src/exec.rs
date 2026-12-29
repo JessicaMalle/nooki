@@ -101,7 +101,7 @@ async fn collect_channel_output(
 ) -> Result<(i32, String), String> {
     let mut out: Vec<u8> = Vec::new();
     let mut err_out: Vec<u8> = Vec::new();
-    let mut exit_code: i32 = 0;
+    let mut exit_code = None;
 
     let res = tokio::time::timeout(EXEC_TIMEOUT, async {
         while let Some(msg) = channel.wait().await {
@@ -119,7 +119,7 @@ async fn collect_channel_output(
                     }
                 }
                 ChannelMsg::ExitStatus { exit_status } => {
-                    exit_code = exit_status as i32;
+                    exit_code = Some(exit_status as i32);
                 }
                 ChannelMsg::Close => break,
                 _ => {}
@@ -133,6 +133,7 @@ async fn collect_channel_output(
         return Err("Délai d'exécution dépassé sur le serveur distant.".to_string());
     }
 
+    let exit_code = exit_code.ok_or("Commande interrompue sans statut de sortie.")?;
     let stdout = String::from_utf8_lossy(&out).into_owned();
     let stderr = String::from_utf8_lossy(&err_out).into_owned();
     if stdout.is_empty() && !stderr.is_empty() && exit_code != 0 {

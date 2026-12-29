@@ -10,6 +10,14 @@ use nooki_terminal::{
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
+fn authorize(window: &tauri::WebviewWindow, space: &str) -> Result<(), String> {
+    if crate::windows::terminal_access(window.label(), space) {
+        Ok(())
+    } else {
+        Err("Accès au terminal refusé pour cette fenêtre.".into())
+    }
+}
+
 fn validate_external_http_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.len() > 2048 {
@@ -29,26 +37,43 @@ fn validate_external_http_url(raw: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn terminal_subscribe(
+    window: tauri::WebviewWindow,
+    streams: State<'_, crate::windows::PrivateStreams>,
+    channel: tauri::ipc::Channel<serde_json::Value>,
+) {
+    streams.register(window.label(), channel);
+}
+
+#[tauri::command]
 pub fn terminal_list_shells() -> Vec<TerminalShellOption> {
     detect_available_shells()
 }
 
 #[tauri::command]
 pub fn terminal_list_sessions(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     space_id: Option<String>,
 ) -> Vec<TerminalSessionInfo> {
-    manager.list_sessions(space_id.as_deref())
+    manager
+        .list_sessions(space_id.as_deref())
+        .into_iter()
+        .filter(|x| authorize(&window, &x.space_id).is_ok())
+        .collect()
 }
 
 #[tauri::command]
 pub fn terminal_create_session(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     space_id: String,
     title: Option<String>,
     cols: Option<u16>,
     rows: Option<u16>,
 ) -> Result<TerminalSessionInfo, String> {
+    authorize(&window, &space_id)?;
+    let _guard = nooki_core::config::config_guard()?;
     let cfg = load_nooki_config()?;
     if !cfg.modules.terminal {
         return Err(
@@ -78,69 +103,87 @@ pub fn terminal_create_session(
 
 #[tauri::command]
 pub fn terminal_attach_session(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     session_id: String,
 ) -> Result<TerminalAttachPayload, String> {
+    authorize(&window, &manager.session_space(&session_id)?)?;
     manager.attach_session(&session_id)
 }
 
 #[tauri::command]
 pub fn terminal_write(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     session_id: String,
     data: String,
 ) -> Result<(), String> {
+    authorize(&window, &manager.session_space(&session_id)?)?;
     manager.write_input(&session_id, &data)
 }
 
 #[tauri::command]
 pub fn terminal_resize(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     session_id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
+    authorize(&window, &manager.session_space(&session_id)?)?;
     manager.resize_session(&session_id, cols, rows)
 }
 
 #[tauri::command]
 pub fn terminal_rename_session(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     session_id: String,
     title: String,
 ) -> Result<TerminalSessionInfo, String> {
+    authorize(&window, &manager.session_space(&session_id)?)?;
     manager.rename_session(&session_id, &title)
 }
 
 #[tauri::command]
 pub fn terminal_clear_scrollback(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     session_id: String,
 ) -> Result<(), String> {
+    authorize(&window, &manager.session_space(&session_id)?)?;
     manager.clear_scrollback(&session_id)
 }
 
 #[tauri::command]
 pub fn terminal_return_to_root(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     session_id: String,
 ) -> Result<(), String> {
+    authorize(&window, &manager.session_space(&session_id)?)?;
     manager.return_to_root(&session_id)
 }
 
 #[tauri::command]
 pub fn terminal_close_session(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     session_id: String,
 ) -> Result<(), String> {
+    authorize(&window, &manager.session_space(&session_id)?)?;
     manager.close_session(&session_id)
 }
 
 #[tauri::command]
 pub fn terminal_close_space_sessions(
+    window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     space_id: String,
 ) -> usize {
+    if authorize(&window, &space_id).is_err() {
+        return 0;
+    }
     manager.close_space_sessions(&space_id)
 }
 

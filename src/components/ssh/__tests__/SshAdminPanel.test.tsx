@@ -10,7 +10,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: (p: string) => p,
 }));
 
-vi.mock('@tauri-apps/api/event', () => ({
+vi.mock('@/lib/windowEvents', () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));
 

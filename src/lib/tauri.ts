@@ -114,6 +114,7 @@ import type {
 } from '@/types';
 
 export const api = {
+  forgetCredential: (kind: 'github'|'gitnook'|'ai') => invoke<NookiConfig>('forget_credential',{kind}),
   // ── Unified Nooki Config, Spaces, Modules, Search & Multi-Window ──
   getNookiConfig: () => invoke<NookiConfig>('get_nooki_config'),
   setAppIconPreview: (iconId: AppIconId, isDark: boolean) =>
@@ -903,13 +904,14 @@ export const api = {
     hostId: string,
     path: string,
     content: string,
-    expectedModifiedAt?: number | null,
+    expectedModifiedAt: number | null,
+    original: string,
   ) =>
     invoke<number | null>('ssh_write_file', {
       hostId,
       path,
       content,
-      expectedModifiedAt: expectedModifiedAt ?? null,
+      expectedModifiedAt, original,
     }),
   sshMkdir: (hostId: string, path: string) =>
     invoke<void>('ssh_mkdir', { hostId, path }),

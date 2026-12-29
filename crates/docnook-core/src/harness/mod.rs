@@ -129,18 +129,35 @@ pub async fn check_cli_availability() -> CliAvailability {
     check_cli_availability_with_refresh(false).await
 }
 
-fn normalized_local_chat_url(base_url: &str) -> String {
+fn normalized_local_chat_url(base_url: &str) -> Result<String, HarnessError> {
     let trimmed = base_url.trim().trim_end_matches('/');
     let base = if trimmed.is_empty() {
         "http://localhost:11434/v1"
     } else {
         trimmed
     };
-    if base.ends_with("/chat/completions") {
+    let denied =
+        || HarnessError::Provider("URL IA invalide. HTTPS requis hors de la boucle locale.".into());
+    let url = reqwest::Url::parse(base).map_err(|_| denied())?;
+    let host = url.host_str().ok_or_else(denied)?;
+    let local = host == "localhost"
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    if !(url.scheme() == "https" || (url.scheme() == "http" && local))
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(denied());
+    }
+    Ok(if base.ends_with("/chat/completions") {
         base.to_string()
     } else {
         format!("{base}/chat/completions")
-    }
+    })
 }
 
 pub(crate) struct ProviderCall<'a> {
@@ -158,6 +175,7 @@ pub(crate) async fn invoke_provider_once(
     ctx: &RunContext,
 ) -> Result<StreamingOutput, HarnessError> {
     let native_params = NativeHarnessParams {
+        allow_tools: call.allow_tools,
         repo_root: call.repo_root,
         index: call.index,
         pack: call.pack,
@@ -215,11 +233,11 @@ pub(crate) async fn invoke_provider_once(
             invoke_openai_harness(&endpoint, &native_params, ctx).await
         }
         AiProvider::LocalOpenAi => {
-            let url = normalized_local_chat_url(&call.ai.base_url);
+            let url = normalized_local_chat_url(&call.ai.base_url)?;
             let endpoint = OpenAiEndpoint {
                 url: &url,
                 label: "Local OpenAI",
-                api_key: &call.ai.api_key,
+                api_key: "",
                 require_api_key: false,
                 enable_tools: true,
             };
@@ -383,7 +401,7 @@ pub async fn ai_edit_page_streamed(
             pack: &pack,
             index: &index,
             repo_root: req.repo_root,
-            allow_tools: is_cli,
+            allow_tools: true,
         },
         ctx,
     )
@@ -658,7 +676,7 @@ pub async fn ai_generate_page_streamed(
             pack: &pack,
             index: &index,
             repo_root: req.repo_root,
-            allow_tools: is_cli,
+            allow_tools: true,
         },
         ctx,
     )
@@ -902,4 +920,11 @@ pub async fn ai_generate_page(
     )
     .await
     .map_err(String::from)
+}
+
+#[test]
+fn local_api_plain_http_only_on_loopback() {
+    assert!(normalized_local_chat_url("http://[::1]:11434").is_ok());
+    assert!(normalized_local_chat_url("http://localhost.example.org").is_err());
+    assert!(normalized_local_chat_url("https://user:pass@example.org").is_err());
 }

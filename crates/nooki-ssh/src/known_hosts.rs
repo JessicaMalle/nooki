@@ -1,11 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use russh::keys::known_hosts::{
-    check_known_hosts_path, known_host_keys_path, learn_known_hosts_path,
-};
-use russh::keys::parse_public_key_base64;
+use russh::keys::known_hosts::learn_known_hosts_path;
+use russh::keys::ssh_key::known_hosts::{Entry, HostPatterns, Marker};
 use russh::keys::ssh_key::{Algorithm, HashAlg, PublicKey};
-use russh::keys::Error as KeyError;
+use std::io::Read;
 
 /// Maximum size of a known_hosts file we are willing to parse (defensive bound).
 const MAX_KNOWN_HOSTS_BYTES: u64 = 8 * 1024 * 1024;
@@ -44,38 +42,106 @@ pub fn fingerprint_sha256(key: &PublicKey) -> String {
     key.fingerprint(HashAlg::Sha256).to_string()
 }
 
-fn file_is_readable_and_bounded(path: &Path) -> bool {
-    match std::fs::metadata(path) {
-        Ok(m) => m.is_file() && m.len() <= MAX_KNOWN_HOSTS_BYTES,
-        Err(_) => false,
+// Parse the exact snapshot we checked. Only an absent file means first use.
+fn snapshot(path: &Path) -> Result<Vec<Entry>, String> {
+    let bad = |e| format!("Vérification SSH impossible dans {} ({e}).", path.display());
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(bad(e)),
+        Ok(_) => {}
     }
+    let meta = std::fs::metadata(path).map_err(bad)?;
+    if !meta.is_file() || meta.len() > MAX_KNOWN_HOSTS_BYTES {
+        return Err(format!(
+            "Fichier known_hosts invalide ou trop grand : {}",
+            path.display()
+        ));
+    }
+    let mut content = String::new();
+    std::fs::File::open(path)
+        .map_err(bad)?
+        .take(MAX_KNOWN_HOSTS_BYTES + 1)
+        .read_to_string(&mut content)
+        .map_err(bad)?;
+    if content.len() as u64 > MAX_KNOWN_HOSTS_BYTES {
+        return Err("known_hosts dépasse 8 Mio".into());
+    }
+    content
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .map(|(i, l)| {
+            if l.len() > 65536 {
+                return Err("Ligne known_hosts trop longue".into());
+            }
+            l.parse().map_err(|_| {
+                format!(
+                    "Entrée known_hosts non prise en charge : {} ligne {}",
+                    path.display(),
+                    i + 1
+                )
+            })
+        })
+        .collect()
 }
 
-/// Scans `@revoked` markers (ignored by russh's parser) for the presented key.
-pub fn is_key_revoked_in_file(pubkey: &PublicKey, path: &Path) -> bool {
-    if !file_is_readable_and_bounded(path) {
-        return false;
+// OpenSSH uses only * and ? as wildcards. Brackets surrounding a
+// non-default port are literal. Bound work for malformed policy files.
+fn hostname_pattern(pattern: &str, name: &str) -> Result<bool, String> {
+    if !pattern.contains(['*', '?']) {
+        return Ok(pattern.eq_ignore_ascii_case(name));
     }
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    for line in content.lines() {
-        let trimmed = line.trim_start();
-        if !trimmed.starts_with("@revoked") {
-            continue;
-        }
-        // Format: @revoked <host-patterns> <key-type> <base64-key> [comment]
-        let parts: Vec<&str> = trimmed.split_whitespace().collect();
-        let Some(b64) = parts.get(3) else {
-            continue;
-        };
-        if let Ok(revoked) = parse_public_key_base64(b64) {
-            if revoked.key_data() == pubkey.key_data() {
-                return true;
+    if !pattern.is_ascii() || !name.is_ascii() || pattern.len() > 1024 || name.len() > 512 {
+        return Err("Motif de nom d’hôte non pris en charge.".into());
+    }
+    let mut matched = vec![false; name.len() + 1];
+    matched[0] = true;
+    for p in pattern.bytes() {
+        if p == b'*' {
+            for i in 1..matched.len() {
+                matched[i] |= matched[i - 1];
             }
+        } else {
+            for (i, c) in name.bytes().enumerate().rev() {
+                matched[i + 1] = matched[i] && (p == b'?' || p.eq_ignore_ascii_case(&c));
+            }
+            matched[0] = false;
         }
     }
-    false
+    Ok(matched[name.len()])
+}
+
+fn matches_host(patterns: &HostPatterns, host: &str, port: u16) -> Result<bool, String> {
+    let name = if port == 22 {
+        host.to_string()
+    } else {
+        format!("[{host}]:{port}")
+    };
+    match patterns {
+        HostPatterns::HashedName { salt, hash } => {
+            use ring::hmac;
+            // OpenSSH's existing |1| format, unrelated to signature negotiation.
+            let k = hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, salt);
+            Ok(hmac::verify(&k, name.as_bytes(), hash).is_ok()
+                || hmac::verify(&k, name.to_ascii_lowercase().as_bytes(), hash).is_ok())
+        }
+        HostPatterns::Patterns(list) => {
+            let mut positive = false;
+            for entry in list {
+                let pattern = entry.strip_prefix('!').unwrap_or(entry);
+                if pattern.contains('\\') || pattern.starts_with('|') {
+                    return Err("Motif known_hosts non pris en charge. Utilise OpenSSH pour cette politique.".into());
+                }
+                if hostname_pattern(pattern, &name)? {
+                    if entry.starts_with('!') {
+                        return Ok(false);
+                    }
+                    positive = true;
+                }
+            }
+            Ok(positive)
+        }
+    }
 }
 
 pub fn check_key_against_file(
@@ -84,49 +150,50 @@ pub fn check_key_against_file(
     pubkey: &PublicKey,
     path: &Path,
 ) -> Result<KnownHostCheck, String> {
-    if !file_is_readable_and_bounded(path) {
-        return Ok(KnownHostCheck::Unknown);
-    }
-    if is_key_revoked_in_file(pubkey, path) {
+    let entries = snapshot(path)?;
+    if entries.iter().any(|e| {
+        e.marker() == Some(&Marker::Revoked) && e.public_key().key_data() == pubkey.key_data()
+    }) {
         return Ok(KnownHostCheck::Revoked);
     }
-
-    match check_known_hosts_path(host, port, pubkey, path) {
-        Ok(true) => Ok(KnownHostCheck::Match),
-        Ok(false) => {
-            let others = known_host_keys_path(host, port, path)
-                .map_err(|e| format!("Impossible de lire known_hosts : {e}"))?;
-            if others.is_empty() {
-                Ok(KnownHostCheck::Unknown)
-            } else {
-                let mut known_algorithms: Vec<String> = others
-                    .iter()
-                    .map(|(_, k)| k.algorithm().to_string())
-                    .collect();
-                known_algorithms.sort();
-                known_algorithms.dedup();
-                let known_fingerprints =
-                    others.iter().map(|(_, k)| fingerprint_sha256(k)).collect();
-                Ok(KnownHostCheck::UnknownOtherTypesKnown {
-                    known_algorithms,
-                    known_fingerprints,
-                })
-            }
+    let mut algs = Vec::new();
+    let mut fps = Vec::new();
+    let mut changed = None;
+    let mut matched = false;
+    for entry in entries {
+        if entry.marker() == Some(&Marker::Revoked)
+            || !matches_host(entry.host_patterns(), host, port)?
+        {
+            continue;
         }
-        Err(KeyError::KeyChanged { .. }) => {
-            let prev = known_host_keys_path(host, port, path)
-                .ok()
-                .and_then(|keys| {
-                    keys.into_iter()
-                        .find(|(_, k)| k.algorithm() == pubkey.algorithm())
-                        .map(|(_, k)| fingerprint_sha256(&k))
-                });
-            Ok(KnownHostCheck::Mismatch {
-                previous_fingerprint: prev,
-            })
+        if entry.marker() == Some(&Marker::CertAuthority) {
+            return Err("Autorité SSH requise. Utilise OpenSSH pour ce serveur.".into());
         }
-        Err(e) => Err(format!("Impossible de vérifier known_hosts : {e}")),
+        let key = entry.public_key();
+        if key.key_data() == pubkey.key_data() {
+            matched = true;
+        } else if key.algorithm() == pubkey.algorithm() {
+            changed = Some(fingerprint_sha256(key));
+        } else {
+            algs.push(key.algorithm().to_string());
+            fps.push(fingerprint_sha256(key));
+        }
     }
+    if matched {
+        return Ok(KnownHostCheck::Match);
+    }
+    if changed.is_some() {
+        return Ok(KnownHostCheck::Mismatch {
+            previous_fingerprint: changed,
+        });
+    }
+    if algs.is_empty() {
+        return Ok(KnownHostCheck::Unknown);
+    }
+    Ok(KnownHostCheck::UnknownOtherTypesKnown {
+        known_algorithms: algs,
+        known_fingerprints: fps,
+    })
 }
 
 /// Checks the presented host key against the user AND system-wide known_hosts files,
@@ -188,14 +255,15 @@ pub fn known_algorithms_for_host(host: &str, port: u16) -> Vec<Algorithm> {
         paths.insert(0, p);
     }
     for path in paths {
-        if !file_is_readable_and_bounded(&path) {
-            continue;
-        }
-        if let Ok(keys) = known_host_keys_path(host, port, &path) {
-            for (_, k) in keys {
-                let algo = k.algorithm();
-                if !out.contains(&algo) {
-                    out.push(algo);
+        if let Ok(entries) = snapshot(&path) {
+            for entry in entries {
+                if entry.marker().is_none()
+                    && matches_host(entry.host_patterns(), host, port) == Ok(true)
+                {
+                    let alg = entry.public_key().algorithm();
+                    if !out.contains(&alg) {
+                        out.push(alg);
+                    }
                 }
             }
         }
@@ -244,6 +312,35 @@ mod tests {
         }
         let kp = Ed25519Keypair::from_seed(&seed);
         PrivateKey::from(kp).public_key().clone()
+    }
+
+    #[test]
+    fn unreadable_policy_never_means_first_use() {
+        let tmp = TempDir::new().unwrap();
+        let k = gen_ed25519(7);
+        let check = |p: &Path| check_key_against_file("test", 22, &k, p);
+        assert!(check(tmp.path()).is_err());
+        let path = tmp.path().join("hosts");
+        std::fs::write(&path, "invalid").unwrap();
+        assert!(check(&path).is_err());
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_KNOWN_HOSTS_BYTES + 1)
+            .unwrap();
+        assert!(check(&path).is_err());
+        std::fs::write(
+            &path,
+            format!("@cert-authority test {}", k.to_openssh().unwrap()),
+        )
+        .unwrap();
+        assert!(check(&path).is_err());
+        std::fs::write(&path, format!("@revoked * {}", k.to_openssh().unwrap())).unwrap();
+        let user = tmp.path().join("user");
+        learn_key_to_file("test", 22, &k, &user).unwrap();
+        assert_eq!(
+            check_host_key("test", 22, &k, &user, &path).unwrap(),
+            KnownHostCheck::Revoked
+        );
     }
 
     #[test]
@@ -327,5 +424,15 @@ mod tests {
             check_host_key("srv.example.com", 22, &legit, &user_kh, &global_kh).unwrap(),
             KnownHostCheck::Match
         );
+    }
+
+    #[test]
+    fn wildcard_negation_and_nondefault_ports_are_respected() {
+        let patterns =
+            HostPatterns::Patterns(vec!["*.example.org".into(), "!test.example.org".into()]);
+        assert!(matches_host(&patterns, "ok.example.org", 22).unwrap());
+        assert!(!matches_host(&patterns, "test.example.org", 22).unwrap());
+        assert!(hostname_pattern("[dev?]:2200", "[dev1]:2200").unwrap());
+        assert!(!hostname_pattern("[dev?]:2200", "[dev1]:22").unwrap());
     }
 }

@@ -1311,7 +1311,7 @@ export function GitWorkspace({
         spaceId={space.id}
         repoName={space.name}
         remotes={remotes}
-        hasGitNookConfigured={Boolean(config.gitnook.url.trim() && config.gitnook.token.trim())}
+        hasGitNookConfigured={Boolean(config.gitnook.url.trim() && (config.stored_secrets?.gitnook || config.gitnook.token.trim()))}
         onClose={() => setRemotesOpen(false)}
         onChanged={() => void refreshAll()}
       />

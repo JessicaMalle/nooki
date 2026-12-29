@@ -114,6 +114,29 @@ export function SettingsModal({
   const baseId = useId();
   const [tab, setTab] = useState<SettingsTab>('general');
   const [draft, setDraft] = useState<NookiConfig>(config);
+  function savedCredential(kind: 'github' | 'gitnook' | 'ai') {
+    if (!draft.stored_secrets?.[kind]) return null;
+    return (
+      <button
+        type="button"
+        className="text-xs underline"
+        onClick={async () => {
+          try {
+            await api.forgetCredential(kind);
+            setDraft((d) => ({
+              ...d,
+              stored_secrets: { ...d.stored_secrets, [kind]: false },
+              [kind]: { ...d[kind], [kind === 'ai' ? 'api_key' : 'token']: '' },
+            }));
+          } catch (e) {
+            setError(String(e));
+          }
+        }}
+      >
+        {locale === 'fr' ? 'Oublier l’identifiant enregistré dans le trousseau' : 'Forget saved credential'}
+      </button>
+    );
+  }
   const [cli, setCli] = useState<CliAvailability | null>(null);
   const [shells, setShells] = useState<TerminalShellOption[]>([]);
   const [refreshingCli, setRefreshingCli] = useState(false);
@@ -155,6 +178,7 @@ export function SettingsModal({
         .then(setShells)
         .catch(() => setShells([]));
     } else {
+      setDraft(configRef.current);
       setPreview(null);
       setPreviewIconId(null);
     }
@@ -1069,7 +1093,11 @@ export function SettingsModal({
                     type="url"
                     value={draft.gitnook.url}
                     onChange={(e) =>
-                      setDraft({ ...draft, gitnook: { ...draft.gitnook, url: e.target.value } })
+                      setDraft({
+                        ...draft,
+                        stored_secrets: { ...draft.stored_secrets, gitnook: false },
+                        gitnook: { ...draft.gitnook, token: '', url: e.target.value },
+                      })
                     }
                     placeholder="https://git.mon-domaine.fr"
                     className="px-3 py-2 rounded-xl border font-mono bg-[var(--bg-surface)]"
@@ -1085,6 +1113,7 @@ export function SettingsModal({
                     className="px-3 py-2 rounded-xl border font-mono bg-[var(--bg-surface)]"
                     style={{ borderColor: 'var(--border-subtle)' }}
                   />
+                  {savedCredential('gitnook')}
                   <input
                     type="text"
                     value={draft.gitnook.username}
@@ -1165,7 +1194,7 @@ export function SettingsModal({
                     </button>
                     <button
                       type="button"
-                      disabled={testingGh || !draft.github.token.trim()}
+                      disabled={testingGh || (!draft.github.token.trim() && !draft.stored_secrets?.github)}
                       onClick={async () => {
                         setTestingGh(true);
                         try {
@@ -1207,6 +1236,7 @@ export function SettingsModal({
                     className="px-3 py-2 rounded-xl border font-mono bg-[var(--bg-surface)]"
                     style={{ borderColor: 'var(--border-subtle)' }}
                   />
+                  {savedCredential('github')}
                 </div>
                 {ghStatus && <div className="text-[11px] text-[var(--accent)]">{ghStatus}</div>}
               </div>
@@ -1242,7 +1272,10 @@ export function SettingsModal({
                       onClick={() =>
                         setDraft({
                           ...draft,
-                          ai: { ...draft.ai, provider: p.id },
+                          ...(draft.ai.provider === p.id ? {} : {
+                            stored_secrets: { ...draft.stored_secrets, ai: false },
+                            ai: { ...draft.ai, api_key: '', provider: p.id },
+                          }),
                         })
                       }
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
@@ -1335,6 +1368,7 @@ export function SettingsModal({
                     className="w-full px-3 py-2 rounded-xl border font-mono bg-[var(--bg-canvas)]"
                     style={{ borderColor: 'var(--border-subtle)' }}
                   />
+                  {savedCredential('ai')}
                 </div>
               )}
 
@@ -1352,7 +1386,7 @@ export function SettingsModal({
                     placeholder="http://localhost:11434/v1"
                     value={draft.ai.base_url}
                     onChange={(e) =>
-                      setDraft({ ...draft, ai: { ...draft.ai, base_url: e.target.value } })
+                      setDraft({ ...draft, ai: { ...draft.ai, api_key:'',base_url: e.target.value } })
                     }
                     className="w-full px-3 py-2 rounded-xl border font-mono bg-[var(--bg-canvas)]"
                     style={{ borderColor: 'var(--border-subtle)' }}

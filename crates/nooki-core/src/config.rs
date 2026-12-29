@@ -94,9 +94,14 @@ pub fn load_nooki_config() -> Result<NookiConfig, String> {
     if !path.exists() {
         let icons_dir = nooki_config_dir()?.join("icons");
         let sources = LegacySources::discover_default();
-        let (cfg, migrated) = migrate_from_legacy_sources(&sources, &icons_dir);
+        let (mut cfg, migrated) = migrate_from_legacy_sources(&sources, &icons_dir);
         if migrated {
-            let _ = save_nooki_config(&cfg);
+            crate::credentials::prepare(
+                &mut cfg,
+                None,
+                &crate::secrets::OsKeyringSecretStore::new(),
+            )?;
+            save_nooki_config(&cfg)?;
         }
         return Ok(cfg);
     }
@@ -112,12 +117,21 @@ pub fn load_nooki_config() -> Result<NookiConfig, String> {
     let mut cfg: NookiConfig = serde_json::from_str(&raw)
         .map_err(|e| format!("Configuration Nooki JSON invalide: {e}"))?;
 
+    if crate::credentials::contains_plaintext(&cfg) {
+        crate::credentials::prepare(&mut cfg, None, &crate::secrets::OsKeyringSecretStore::new())?;
+        save_nooki_config(&cfg)?;
+    }
+
     // Automatic backup before bumping config schema version across app updates
     if cfg.config_version < CURRENT_CONFIG_VERSION {
         if let Some(dir) = path.parent() {
             let backup = dir.join(format!("config.v{}.bak.json", cfg.config_version));
             if !backup.exists() {
-                let _ = write_atomic(&backup, raw.as_bytes(), Some(0o600));
+                let _ = write_atomic(
+                    &backup,
+                    &serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?,
+                    Some(0o600),
+                );
             }
         }
         cfg.config_version = CURRENT_CONFIG_VERSION;

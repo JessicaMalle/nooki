@@ -1,0 +1,12 @@
+{
+  "identifier": "projects",
+  "windows": [
+    "main",
+    "space-*"
+  ],
+  "permissions": [
+    "project-tools",
+    "opener:default",
+    "dialog:default"
+  ]
+}

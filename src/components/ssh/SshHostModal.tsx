@@ -1,3 +1,4 @@
+import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import { useEffect, useState } from 'react';
 import { FolderOpen, Import, KeyRound, Loader2, Server } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
@@ -55,7 +56,7 @@ export function SshHostModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) { setSecretValue(''); return; }
     setError(null);
     setSecretValue('');
     setTab(editing ? 'manual' : 'manual');
@@ -70,6 +71,15 @@ export function SshHostModal({
       setHasStoredSecret(false);
     }
   }, [open, editing]);
+
+  const identityChanged = Boolean(editing && (
+    editing.host !== form.host || editing.user !== form.user || editing.port !== form.port ||
+    editing.proxy_jump !== form.proxy_jump || editing.key_path !== form.key_path ||
+    editing.auth_method !== form.auth_method
+  ));
+  useEffect(() => {
+    setSecretValue('');
+  }, [form.host, form.user, form.port, form.proxy_jump, form.key_path, form.auth_method]);
 
   const loadSshConfig = async () => {
     setLoadingDiscovery(true);
@@ -114,6 +124,13 @@ export function SshHostModal({
     }
     setSaving(true);
     try {
+      if (identityChanged) {
+        const accepted = await confirmDialog(
+          'Changer de destination supprime les identifiants enregistrés et les chemins épinglés de ce profil. Continuer ?',
+          { title: 'Identité SSH', kind: 'warning' }
+        );
+        if (!accepted) return;
+      }
       const saved = await api.sshSaveHost({
         ...form,
         name: form.name.trim() || form.host.trim(),
@@ -356,7 +373,7 @@ export function SshHostModal({
                   <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
                   {secretKindLabel}
                 </span>
-                {hasStoredSecret && (
+                {hasStoredSecret && !identityChanged && (
                   <span className="text-[10px] text-[var(--status-success)]">
                     Déjà dans le trousseau OS
                   </span>
@@ -367,7 +384,7 @@ export function SshHostModal({
                 value={secretValue}
                 onChange={(e) => setSecretValue(e.target.value)}
                 placeholder={
-                  hasStoredSecret
+                  hasStoredSecret && !identityChanged
                     ? 'Laisser vide pour conserver le secret enregistré'
                     : 'Stocké dans le trousseau OS, jamais dans config.json'
                 }

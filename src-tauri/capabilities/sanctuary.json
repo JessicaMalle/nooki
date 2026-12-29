@@ -1,0 +1,11 @@
+{
+  "identifier": "sanctuary",
+  "windows": [
+    "main",
+    "space-*",
+    "sanctuary"
+  ],
+  "permissions": [
+    "sanctuary-tools"
+  ]
+}

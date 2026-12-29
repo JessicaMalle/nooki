@@ -130,10 +130,14 @@ impl SshTunnelManager {
         };
         let dto = running.to_dto();
 
-        self.tunnels
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(id.clone(), running);
+        {
+            let mut active = self.tunnels.lock().unwrap_or_else(|e| e.into_inner());
+            if active.len() >= 16 {
+                return Err("Limite de 16 tunnels atteinte.".into());
+            }
+            active.insert(id.clone(), running);
+        }
+        let slots = Arc::new(tokio::sync::Semaphore::new(32));
 
         let tunnels_map = Arc::clone(&self.tunnels);
         let id_owned = id.clone();
@@ -146,13 +150,14 @@ impl SshTunnelManager {
                         let Ok((mut tcp_stream, peer_addr)) = accept_res else {
                             break;
                         };
+                        let Ok(permit)=slots.clone().try_acquire_owned() else {continue;};
                         let handle_clone = Arc::clone(&handle);
                         let remote_h = clean_remote.clone();
                         let conns = Arc::clone(&active_conns);
                         let conn_tok = token.clone();
                         tokio::spawn(async move {
-                            conns.fetch_add(1, Ordering::Relaxed);
-                            let channel_res = {
+                            let _permit=permit;
+                            let opening=async {
                                 let guard = handle_clone.lock().await;
                                 guard
                                     .channel_open_direct_tcpip(
@@ -163,14 +168,19 @@ impl SshTunnelManager {
                                     )
                                     .await
                             };
-                            if let Ok(channel) = channel_res {
+                            let channel_res=tokio::select!{
+                                _=conn_tok.cancelled()=>return,
+                                r=tokio::time::timeout(std::time::Duration::from_secs(15),opening)=>r,
+                            };
+                            if let Ok(Ok(channel)) = channel_res {
+                                conns.fetch_add(1, Ordering::Relaxed);
                                 let mut ssh_stream = channel.into_stream();
                                 tokio::select! {
                                     _ = conn_tok.cancelled() => {}
                                     _ = tokio::io::copy_bidirectional(&mut tcp_stream, &mut ssh_stream) => {}
                                 }
+                                conns.fetch_sub(1, Ordering::Relaxed);
                             }
-                            conns.fetch_sub(1, Ordering::Relaxed);
                         });
                     }
                 }

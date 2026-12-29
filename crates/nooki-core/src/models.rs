@@ -443,6 +443,7 @@ impl Default for SshConfig {
 #[serde(default)]
 pub struct GitNookConfig {
     pub url: String,
+    #[serde(serialize_with = "crate::credentials::redact")]
     pub token: String,
     pub username: String,
     pub ssh_host: String,
@@ -454,6 +455,7 @@ pub struct GitNookConfig {
 #[serde(default)]
 pub struct GitHubConfig {
     pub username: String,
+    #[serde(serialize_with = "crate::credentials::redact")]
     pub token: String,
 }
 
@@ -478,6 +480,7 @@ pub struct UnifiedAiConfig {
     pub model: String,
     pub fast_model: String,
     pub reasoning_model: String,
+    #[serde(serialize_with = "crate::credentials::redact")]
     pub api_key: String,
     pub base_url: String,
     pub idle_timeout_secs: u64,
@@ -529,6 +532,7 @@ pub struct MigrationSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NookiConfig {
+    pub stored_secrets: crate::credentials::StoredSecrets,
     #[serde(default)]
     pub config_version: u32,
     pub spaces: Vec<SpaceEntry>,
@@ -604,6 +608,7 @@ impl Default for NookiConfig {
             default_clone_dir,
             gitnook: GitNookConfig::default(),
             github: GitHubConfig::default(),
+            stored_secrets: Default::default(),
             ai: UnifiedAiConfig::default(),
             mcp: McpConfig::default(),
             terminal: TerminalConfig::default(),

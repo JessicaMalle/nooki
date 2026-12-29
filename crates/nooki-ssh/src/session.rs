@@ -24,6 +24,7 @@ pub type HostKeyPromptFn =
 pub type AuthPromptFn =
     Arc<dyn Fn(SshAuthPrompt) -> oneshot::Receiver<Option<String>> + Send + Sync>;
 
+static LEARN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const MAX_PRIVATE_KEY_BYTES: u64 = 64 * 1024;
 
 pub struct NookiSshHandler {
@@ -40,13 +41,9 @@ impl client::Handler for NookiSshHandler {
         &mut self,
         server_public_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
-        let pubkey_owned;
         let pubkey = match server_public_key {
             PublicKeyOrCertificate::PublicKey { key, .. } => key,
-            PublicKeyOrCertificate::Certificate(cert) => {
-                pubkey_owned = russh::keys::PublicKey::new(cert.public_key().clone(), "");
-                &pubkey_owned
-            }
+            PublicKeyOrCertificate::Certificate(_) => return Ok(false),
         };
         let algorithm = pubkey.algorithm().to_string();
         let fp = fingerprint_sha256(pubkey);
@@ -104,13 +101,32 @@ impl client::Handler for NookiSshHandler {
                     .and_then(|r| r.ok())
                     .unwrap_or(false);
                 if approved {
-                    let _ = learn_key_to_file(&self.host, self.port, pubkey, &kh_path);
-                    Ok(true)
+                    let _lock = LEARN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                    match check_host_key(&self.host, self.port, pubkey, &kh_path, &global_path) {
+                        Ok(KnownHostCheck::Match) => Ok(true),
+                        Ok(
+                            KnownHostCheck::Unknown | KnownHostCheck::UnknownOtherTypesKnown { .. },
+                        ) => {
+                            learn_key_to_file(&self.host, self.port, pubkey, &kh_path)
+                                .map_err(|e| russh::Error::IO(std::io::Error::other(e)))?;
+                            Ok(matches!(
+                                check_host_key(
+                                    &self.host,
+                                    self.port,
+                                    pubkey,
+                                    &kh_path,
+                                    &global_path
+                                ),
+                                Ok(KnownHostCheck::Match)
+                            ))
+                        }
+                        _ => Ok(false),
+                    }
                 } else {
                     Ok(false)
                 }
             }
-            Err(_) => Ok(false),
+            Err(e) => Err(russh::Error::IO(std::io::Error::other(e))),
         }
     }
 }
@@ -171,7 +187,7 @@ fn resolve_proxy_jump_target(spec: &str) -> (String, u16, String) {
 
     let fallback_user = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "root".to_string());
+        .unwrap_or_default();
 
     if let Some(d) = discovered {
         (
@@ -198,11 +214,14 @@ pub async fn connect_and_authenticate(
     let user = if profile.user.trim().is_empty() {
         std::env::var("USER")
             .or_else(|_| std::env::var("USERNAME"))
-            .unwrap_or_else(|_| "root".to_string())
+            .unwrap_or_default()
     } else {
         profile.user.trim().to_string()
     };
 
+    if user.trim().is_empty() {
+        return Err("Précise le compte SSH.".into());
+    }
     let handler = NookiSshHandler {
         host_id: profile.id.clone(),
         host: profile.host.trim().to_string(),
@@ -212,6 +231,9 @@ pub async fn connect_and_authenticate(
 
     let mut handle = if let Some(ref jump_spec) = profile.proxy_jump {
         let (jump_host, jump_port, jump_user) = resolve_proxy_jump_target(jump_spec);
+        if jump_user.trim().is_empty() {
+            return Err("Précise le compte SSH du bastion.".into());
+        }
         let jump_handler = NookiSshHandler {
             host_id: profile.id.clone(),
             host: jump_host.clone(),
@@ -238,7 +260,7 @@ pub async fn connect_and_authenticate(
                     &mut jump_handle,
                     &jump_user,
                     &kp,
-                    &profile.id,
+                    profile,
                     secrets,
                     &on_auth_prompt,
                     false,
@@ -325,7 +347,7 @@ pub async fn connect_and_authenticate(
                         &mut handle,
                         &user,
                         &kp,
-                        &profile.id,
+                        profile,
                         secrets,
                         &on_auth_prompt,
                         profile.key_path.is_some(),
@@ -343,7 +365,7 @@ pub async fn connect_and_authenticate(
                 if key_authed {
                     true
                 } else if let Some(stored_pw) = secrets
-                    .get_secret(&host_password_key(&profile.id))
+                    .get_secret(&host_password_key(profile))
                     .ok()
                     .flatten()
                 {
@@ -502,7 +524,7 @@ async fn try_key_path_auth(
     handle: &mut Handle<NookiSshHandler>,
     user: &str,
     raw_key_path: &str,
-    host_id: &str,
+    profile: &SshHostProfile,
     secrets: &Arc<dyn SecretStore>,
     on_auth_prompt: &AuthPromptFn,
     prompt_if_encrypted: bool,
@@ -516,17 +538,18 @@ async fn try_key_path_auth(
         return Err(format!("Fichier de clé trop volumineux : {raw_key_path}"));
     }
 
-    let stored_pass = secrets
-        .get_secret(&host_passphrase_key(host_id))
-        .ok()
-        .flatten();
+    let stored_pass = if prompt_if_encrypted && profile.key_path.as_deref() == Some(raw_key_path) {
+        secrets.get_secret(&host_passphrase_key(profile))?
+    } else {
+        None
+    };
 
     let key = match load_secret_key(&key_path, stored_pass.as_deref()) {
         Ok(k) => k,
         Err(err) if prompt_if_encrypted && is_encrypted_key_error(&err) => {
             let prompt = SshAuthPrompt {
                 prompt_id: Uuid::new_v4().to_string(),
-                host_id: host_id.to_string(),
+                host_id: profile.id.clone(),
                 kind: SshAuthPromptKind::KeyPassphrase,
                 target_label: raw_key_path.to_string(),
                 message: Some("Cette clé privée est protégée par une passphrase.".to_string()),
@@ -584,7 +607,7 @@ async fn try_key_file_auth(
         handle,
         user,
         raw_key_path,
-        &profile.id,
+        profile,
         secrets,
         on_auth_prompt,
         true,
@@ -600,7 +623,7 @@ async fn try_password_auth(
     on_auth_prompt: &AuthPromptFn,
 ) -> Result<bool, String> {
     if let Some(stored) = secrets
-        .get_secret(&host_password_key(&profile.id))
+        .get_secret(&host_password_key(profile))
         .ok()
         .flatten()
     {

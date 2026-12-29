@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGitHubReleaseBody,
   bumpSemver,
+  versionBaseline,
   computeReleasePlan,
   extractChangelogSection,
   parseConventionalCommit,
@@ -131,4 +132,10 @@ describe('release-notes', () => {
     expect(bumpSemver('0.7.1', 'minor')).toBe('0.8.0');
     expect(bumpSemver('0.7.1', 'major')).toBe('1.0.0');
   });
+});
+
+it('continues from an automatic release tag without rewriting main', () => {
+  expect(versionBaseline('0.7.2', 'v0.7.10')).toBe('0.7.10');
+  expect(versionBaseline('0.8.0', 'v0.7.10')).toBe('0.8.0');
+  expect(versionBaseline('0.7.2', '')).toBe('0.7.2');
 });

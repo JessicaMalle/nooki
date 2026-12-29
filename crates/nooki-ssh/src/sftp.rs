@@ -1,8 +1,94 @@
 use std::path::Path;
 
+use crate::session::NookiSshHandler;
 use base64::Engine;
+use russh::client::Handle;
 use russh_sftp::client::fs::Metadata;
-use russh_sftp::client::SftpSession;
+use russh_sftp::{
+    client::{error::Error, RawSftpSession},
+    protocol::StatusCode,
+};
+use std::sync::Arc;
+use tokio::sync::Mutex;
+
+/// Use a separate raw channel for bounded directory batches. The high level
+/// read_dir collects every entry before yielding the first one.
+pub struct SftpSession {
+    pub inner: Arc<russh_sftp::client::SftpSession>,
+    pub handle: Arc<Mutex<Handle<NookiSshHandler>>>,
+}
+impl std::ops::Deref for SftpSession {
+    type Target = russh_sftp::client::SftpSession;
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+pub fn validate_entry(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.trim() != name
+        || name.chars().any(char::is_control)
+    {
+        return Err("Nom de fichier distant ambigu.".into());
+    }
+    Ok(())
+}
+impl SftpSession {
+    pub async fn bounded_dir(&self, path: &str) -> Result<Vec<(String, Metadata)>, String> {
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            let channel = self
+                .handle
+                .lock()
+                .await
+                .channel_open_session()
+                .await
+                .map_err(|e| e.to_string())?;
+            channel
+                .request_subsystem(true, "sftp")
+                .await
+                .map_err(|e| e.to_string())?;
+            let raw = RawSftpSession::new(channel.into_stream());
+            raw.init().await.map_err(|e| e.to_string())?;
+            let h = raw.opendir(path).await.map_err(|e| e.to_string())?.handle;
+            let mut entries = Vec::new();
+            let mut bytes = 0usize;
+            loop {
+                match raw.readdir(h.clone()).await {
+                    Ok(batch) => {
+                        if batch.files.is_empty()
+                            || entries.len() + batch.files.len() > MAX_LIST_ENTRIES
+                        {
+                            return Err(
+                                "Liste SFTP vide ou limite de 20 000 entrées dépassée.".into()
+                            );
+                        }
+                        for file in batch.files {
+                            let name = file.filename;
+                            bytes += name.len();
+                            if bytes > 8 * 1024 * 1024 {
+                                return Err("Liste SFTP trop volumineuse.".into());
+                            }
+                            if name == "." || name == ".." {
+                                continue;
+                            }
+                            validate_entry(&name)?;
+                            entries.push((name, file.attrs));
+                        }
+                    }
+                    Err(Error::Status(status)) if status.status_code == StatusCode::Eof => break,
+                    Err(e) => return Err(e.to_string()),
+                }
+            }
+            raw.close(h).await.map_err(|e| e.to_string())?;
+            Ok(entries)
+        })
+        .await
+        .map_err(|_| "Délai de lecture SFTP dépassé".to_string())?
+    }
+}
+
 use russh_sftp::protocol::{FileAttributes, OpenFlags};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -126,17 +212,17 @@ pub async fn list_dir(
         .map_err(|e| format!("Impossible de résoudre le dossier « {validated} » : {e}"))?;
 
     let read_dir = sftp
-        .read_dir(&canonical)
+        .bounded_dir(&canonical)
         .await
         .map_err(|e| format!("Impossible de lire le dossier « {canonical} » : {e}"))?;
 
     let mut entries = Vec::new();
-    for item in read_dir {
+    for (name, meta) in read_dir {
         // Defensive bound against hostile/huge directories (memory DoS).
         if entries.len() >= MAX_LIST_ENTRIES {
             break;
         }
-        let name = item.file_name();
+
         if name == "." || name == ".." {
             continue;
         }
@@ -146,7 +232,7 @@ pub async fn list_dir(
         }
 
         let full_path = join_posix(&canonical, &name);
-        let meta = item.metadata();
+
         let kind = entry_kind_from_metadata(&meta);
         let mut symlink_is_dir = false;
         let mut symlink_target = None;
@@ -378,134 +464,154 @@ fn split_parent_and_name(path: &str) -> (String, String) {
     }
 }
 
-async fn write_in_place(sftp: &SftpSession, path: &str, content: &[u8]) -> Result<(), String> {
-    let mut file = sftp
-        .open_with_flags(path, OpenFlags::TRUNCATE | OpenFlags::WRITE)
+/// Metadata needed to prevent silent loss of ownership, permissions and concurrent edits.
+#[derive(PartialEq, Eq, Debug)]
+pub(crate) struct Version {
+    uid: u32,
+    gid: u32,
+    mode: u32,
+    size: u64,
+    mtime: u32,
+}
+fn version(meta: &Metadata) -> Result<Version, String> {
+    if !meta.is_regular() {
+        return Err("Seuls les fichiers ordinaires sont modifiables.".into());
+    }
+    let missing = "Métadonnées SFTP incomplètes.";
+    let mode = meta.permissions.ok_or(missing)? & 0o7777;
+    if mode & 0o7000 != 0 {
+        return Err("Fichier à permissions spéciales protégé.".into());
+    }
+    Ok(Version {
+        uid: meta.uid.ok_or(missing)?,
+        gid: meta.gid.ok_or(missing)?,
+        mode,
+        size: meta.size.ok_or(missing)?,
+        mtime: meta.mtime.ok_or(missing)?,
+    })
+}
+pub(crate) async fn inspect(
+    sftp: &russh_sftp::client::SftpSession,
+    path: &str,
+) -> Result<Option<Version>, String> {
+    match sftp.symlink_metadata(path).await {
+        Ok(meta) => version(&meta).map(Some),
+        Err(Error::Status(st)) if st.status_code == StatusCode::NoSuchFile => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+pub(crate) async fn stage(
+    sftp: &russh_sftp::client::SftpSession,
+    path: &str,
+) -> Result<(String, russh_sftp::client::fs::File), String> {
+    let (parent, _) = split_parent_and_name(path);
+    let temp = join_posix(
+        &parent,
+        &format!(".nooki-{}", uuid::Uuid::new_v4().simple()),
+    );
+    let mut attrs = FileAttributes::empty();
+    attrs.permissions = Some(0o600);
+    let file = sftp
+        .open_with_flags_and_attributes(
+            &temp,
+            OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
+            attrs,
+        )
         .await
-        .map_err(|e| format!("Impossible d'ouvrir « {path} » en écriture : {e}"))?;
-    file.write_all(content)
-        .await
-        .map_err(|e| format!("Erreur d'écriture sur « {path} » : {e}"))?;
-    file.flush()
-        .await
-        .map_err(|e| format!("Erreur de flush sur « {path} » : {e}"))?;
+        .map_err(|e| e.to_string())?;
+    Ok((temp, file))
+}
+fn check_replacement(old: &Version, new: &Version) -> Result<(), String> {
+    if old.uid != new.uid || old.gid != new.gid {
+        return Err("Remplacement refusé pour préserver propriétaire et groupe.".into());
+    }
+    Ok(())
+}
+pub(crate) async fn publish(
+    sftp: &russh_sftp::client::SftpSession,
+    path: &str,
+    temp: &str,
+    mut file: russh_sftp::client::fs::File,
+    expected: Option<Version>,
+    size: u64,
+) -> Result<(), String> {
+    file.flush().await.map_err(|e| e.to_string())?;
+    file.sync_all().await.map_err(|e| e.to_string())?;
+    let staged = version(&file.metadata().await.map_err(|e| e.to_string())?)?;
+    if staged.size != size {
+        return Err("Écriture SFTP incomplète.".into());
+    }
+    if let Some(old) = &expected {
+        check_replacement(old, &staged)?;
+        let mut attrs = FileAttributes::empty();
+        attrs.permissions = Some(old.mode);
+        file.set_metadata(attrs).await.map_err(|e| e.to_string())?;
+    }
+    file.close().await.map_err(|e| e.to_string())?;
+    let now = inspect(sftp, temp)
+        .await?
+        .ok_or("Fichier temporaire disparu.")?;
+    check_replacement(&staged, &now)?;
+    if now.size != size
+        || now.mode != expected.as_ref().map_or(0o600, |v| v.mode)
+        || inspect(sftp, path).await? != expected
+    {
+        return Err("Fichier ou droits modifiés pendant le transfert.".into());
+    }
+    if expected.is_some() {
+        if !sftp
+            .posix_rename(temp, path)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            return Err(
+                "Remplacement atomique indisponible sur ce serveur. Enregistre sous un autre nom."
+                    .into(),
+            );
+        }
+    } else {
+        sftp.rename(temp, path).await.map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
-/// Saves a remote text file safely:
-/// - optimistic concurrency: refuses to overwrite if the file changed since it was opened;
-/// - writes through symlinks instead of replacing them;
-/// - unpredictable temp name created with O_EXCL and mode 0600 (no symlink race, no leak);
-/// - preserves the ORIGINAL permissions (e.g. 0600 secrets never become 0644);
-/// - if the file belongs to another user, writes in place to preserve its ownership.
-///
-/// Returns the new modification time.
 pub async fn write_file_atomic(
     sftp: &SftpSession,
     raw_path: &str,
     content: &[u8],
     expected_modified_at: Option<i64>,
+    original: &str,
 ) -> Result<Option<i64>, String> {
     let requested = validate_remote_path(raw_path)?;
     let path = resolve_write_target(sftp, &requested).await?;
-    let existing = sftp.metadata(&path).await.ok();
-
-    if let Some(ref meta) = existing {
-        if meta.is_dir() {
-            return Err(format!("« {path} » est un dossier."));
-        }
-        if let (Some(expected), Some(current)) = (expected_modified_at, meta.mtime) {
-            if i64::from(current) != expected {
-                return Err(
-                    "Le fichier a été modifié sur le serveur depuis son ouverture : rouvre-le avant d'enregistrer pour ne pas écraser ces changements."
-                        .to_string(),
-                );
-            }
-        }
+    let old = inspect(sftp, &path)
+        .await?
+        .ok_or("Fichier d’origine introuvable.")?;
+    if Some(i64::from(old.mtime)) != expected_modified_at
+        || old.size != original.len() as u64
+        || original.len() > 2 * 1024 * 1024
+    {
+        return Err("Fichier modifié ou version inconnue. Rouvre le fichier.".into());
     }
-
-    let (parent, name) = split_parent_and_name(&path);
-    let tmp_path = join_posix(
-        &parent,
-        &format!(".{name}.nooki-tmp-{}", uuid::Uuid::new_v4().simple()),
-    );
-
-    let mut tmp_attrs = FileAttributes::empty();
-    tmp_attrs.permissions = Some(0o600);
-    let tmp_created = async {
-        let mut file = sftp
-            .open_with_flags_and_attributes(
-                &tmp_path,
-                OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
-                tmp_attrs,
-            )
-            .await
-            .map_err(|e| format!("Impossible de créer le fichier temporaire : {e}"))?;
-        file.write_all(content)
-            .await
-            .map_err(|e| format!("Erreur d'écriture SFTP : {e}"))?;
-        file.flush()
-            .await
-            .map_err(|e| format!("Erreur de flush SFTP : {e}"))?;
-        Ok::<(), String>(())
+    let (temp, mut file) = stage(sftp, &path).await?;
+    let result = async {
+        file.write_all(content).await.map_err(|e| e.to_string())?;
+        let (current, more) = read_bounded(sftp, &path, original.len()).await?;
+        if more
+            || current != original.as_bytes()
+            || resolve_write_target(sftp, &requested).await? != path
+        {
+            return Err("Le contenu distant a changé. Rouvre le fichier.".into());
+        }
+        publish(sftp, &path, &temp, file, Some(old), content.len() as u64).await
     }
     .await;
-
-    let mut renamed = false;
-    if tmp_created.is_ok() {
-        let tmp_meta = sftp.metadata(&tmp_path).await.ok();
-        let foreign_owner = match (&existing, &tmp_meta) {
-            (Some(orig), Some(tmp)) => matches!((orig.uid, tmp.uid), (Some(a), Some(b)) if a != b),
-            _ => false,
-        };
-        if !foreign_owner {
-            let final_mode = existing
-                .as_ref()
-                .and_then(|m| m.permissions)
-                .map(|p| p & 0o7777)
-                .unwrap_or(0o644);
-            let mut attrs = FileAttributes::empty();
-            attrs.permissions = Some(final_mode);
-            let _ = sftp.set_metadata(&tmp_path, attrs).await;
-
-            if sftp.posix_rename(&tmp_path, &path).await.unwrap_or(false)
-                || (existing.is_none() && sftp.rename(&tmp_path, &path).await.is_ok())
-            {
-                renamed = true;
-            }
-        }
-        if !renamed {
-            let _ = sftp.remove_file(&tmp_path).await;
-        }
+    if let Err(e) = result {
+        let _ = sftp.remove_file(&temp).await;
+        return Err(e);
     }
-
-    if !renamed {
-        // Fallback (no posix-rename extension, foreign owner, restricted dir):
-        // in-place truncate+write keeps inode, owner and permissions untouched.
-        if existing.is_some() {
-            write_in_place(sftp, &path, content).await?;
-        } else {
-            let mut attrs = FileAttributes::empty();
-            attrs.permissions = Some(0o644);
-            let mut file = sftp
-                .open_with_flags_and_attributes(
-                    &path,
-                    OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
-                    attrs,
-                )
-                .await
-                .map_err(|e| format!("Impossible de créer « {path} » : {e}"))?;
-            file.write_all(content)
-                .await
-                .map_err(|e| format!("Erreur d'écriture sur « {path} » : {e}"))?;
-            file.flush()
-                .await
-                .map_err(|e| format!("Erreur de flush sur « {path} » : {e}"))?;
-        }
-    }
-
     Ok(sftp
-        .metadata(&path)
+        .metadata(path)
         .await
         .ok()
         .and_then(|m| m.mtime)
@@ -522,10 +628,13 @@ pub async fn create_dir(sftp: &SftpSession, raw_path: &str) -> Result<(), String
 pub async fn create_empty_file(sftp: &SftpSession, raw_path: &str) -> Result<(), String> {
     let path = validate_remote_path(raw_path)?;
     // O_EXCL: atomic "create only if absent" (no TOCTOU, never follows a planted symlink).
+    let mut attrs = FileAttributes::empty();
+    attrs.permissions = Some(0o600);
     let mut file = sftp
-        .open_with_flags(
+        .open_with_flags_and_attributes(
             &path,
             OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
+            attrs,
         )
         .await
         .map_err(|e| format!("Impossible de créer « {path} » (existe déjà ?) : {e}"))?;
@@ -613,8 +722,11 @@ pub async fn delete_path(
             .await
             .map_err(|e| format!("Impossible de supprimer le dossier « {path} » : {e}"));
     }
-    let home = sftp.canonicalize(".").await.ok();
-    if is_protected_recursive_target(&path, home.as_deref()) {
+    let home = sftp
+        .canonicalize(".")
+        .await
+        .map_err(|_| "Suppression refusée, dossier personnel inconnu.")?;
+    if !home.starts_with('/') || is_protected_recursive_target(&path, Some(&home)) {
         return Err(format!(
             "Suppression récursive refusée par sécurité : « {path} » est un dossier système ou ton dossier personnel."
         ));
@@ -634,17 +746,19 @@ async fn remove_dir_recursive(
         return Err("Refus de supprimer un chemin système protégé.".to_string());
     }
     let entries = sftp
-        .read_dir(dir_path)
+        .bounded_dir(dir_path)
         .await
         .map_err(|e| format!("Impossible de lire « {dir_path} » : {e}"))?;
 
-    for entry in entries {
-        let name = entry.file_name();
+    for (name, _) in entries {
         if name == "." || name == ".." {
             continue;
         }
         let child = join_posix(dir_path, &name);
-        let meta = entry.metadata();
+        let meta = sftp
+            .symlink_metadata(&child)
+            .await
+            .map_err(|e| e.to_string())?;
         if meta.is_dir() && !meta.is_symlink() {
             Box::pin(remove_dir_recursive(sftp, &child, depth + 1)).await?;
         } else {
@@ -663,6 +777,21 @@ async fn remove_dir_recursive(
 mod tests {
     use super::*;
 
+    #[test]
+    fn reject_ambiguous_names_and_foreign_owners() {
+        for n in ["..", "a/b", " x", "x\n"] {
+            assert!(validate_entry(n).is_err());
+        }
+        let old = Version {
+            uid: 1,
+            gid: 2,
+            mode: 0o600,
+            size: 1,
+            mtime: 0,
+        };
+        let foreign = Version { uid: 2, ..old };
+        assert!(check_replacement(&old, &foreign).is_err());
+    }
     #[test]
     fn formats_posix_permissions() {
         assert_eq!(format_permissions_display(0o040755), "drwxr-xr-x");
@@ -713,3 +842,7 @@ mod tests {
         assert!(is_probably_binary(&[0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
     }
 }
+
+#[cfg(test)]
+#[path = "sftp_publication_tests.rs"]
+mod publication_tests;

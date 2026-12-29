@@ -12,7 +12,7 @@ use nooki_notes::ensure_default_sanctuary;
 use nooki_ssh::{SshCallbacks, SshManager};
 use nooki_terminal::{TerminalCallbacks, TerminalManager};
 use serde::Serialize;
-use tauri::{Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 use crate::commands::allow_space_assets;
 use crate::tray::setup_tray;
@@ -41,12 +41,12 @@ pub fn run() {
             let sessions_handle = app.handle().clone();
             terminal_for_setup.set_callbacks(TerminalCallbacks {
                 on_output: Some(Arc::new(move |ev| {
-                    let _ = output_handle.emit("nooki:terminal-output", ev);
+                    windows::emit_terminal(&output_handle,&ev.space_id,"nooki:terminal-output",&ev);
                 })),
                 on_sessions_changed: Some(Arc::new(move |space_id| {
-                    let _ = sessions_handle.emit(
+                    windows::emit_terminal(&sessions_handle,space_id,
                         "nooki:terminal-sessions-changed",
-                        TerminalSessionsChangedPayload {
+                        &TerminalSessionsChangedPayload {
                             space_id: space_id.to_string(),
                         },
                     );
@@ -63,22 +63,22 @@ pub fn run() {
             let ssh_log_closed_handle = app.handle().clone();
             ssh_for_setup.set_callbacks(SshCallbacks {
                 on_connection_changed: Some(Arc::new(move |info| {
-                    let _ = ssh_conn_handle.emit("nooki:ssh-connection-changed", info);
+                    windows::emit_ssh(&ssh_conn_handle,"nooki:ssh-connection-changed", info);
                 })),
                 on_host_key_challenge: Some(Arc::new(move |challenge| {
-                    let _ = ssh_hk_handle.emit("nooki:ssh-host-key-challenge", challenge);
+                    windows::emit_ssh(&ssh_hk_handle,"nooki:ssh-host-key-challenge", challenge);
                 })),
                 on_auth_prompt: Some(Arc::new(move |prompt| {
-                    let _ = ssh_auth_handle.emit("nooki:ssh-auth-prompt", prompt);
+                    windows::emit_ssh(&ssh_auth_handle,"nooki:ssh-auth-prompt", prompt);
                 })),
                 on_transfer_update: Some(Arc::new(move |item| {
-                    let _ = ssh_tx_handle.emit("nooki:ssh-transfer-update", item);
+                    windows::emit_ssh(&ssh_tx_handle,"nooki:ssh-transfer-update", item);
                 })),
                 on_pty_output: Some(Arc::new(move |ev| {
-                    let _ = ssh_pty_out_handle.emit("nooki:ssh-terminal-output", ev);
+                    windows::emit_ssh(&ssh_pty_out_handle,"nooki:ssh-terminal-output", ev);
                 })),
                 on_pty_sessions_changed: Some(Arc::new(move |host_id| {
-                    let _ = ssh_pty_chg_handle.emit(
+                    windows::emit_ssh(&ssh_pty_chg_handle,
                         "nooki:ssh-terminal-sessions-changed",
                         SshPtySessionsChangedPayload {
                             host_id: host_id.to_string(),
@@ -86,10 +86,10 @@ pub fn run() {
                     );
                 })),
                 on_log_chunk: Some(Arc::new(move |ev| {
-                    let _ = ssh_log_chunk_handle.emit("nooki:ssh-log-chunk", ev);
+                    windows::emit_ssh(&ssh_log_chunk_handle,"nooki:ssh-log-chunk", ev);
                 })),
                 on_log_closed: Some(Arc::new(move |ev| {
-                    let _ = ssh_log_closed_handle.emit("nooki:ssh-log-closed", ev);
+                    windows::emit_ssh(&ssh_log_closed_handle,"nooki:ssh-log-closed", ev);
                 })),
             });
 
@@ -105,6 +105,7 @@ pub fn run() {
                 loaded
             };
 
+            nooki_core::credentials::scrub_backups(&nooki_core::config::nooki_config_dir()?,&nooki_core::secrets::OsKeyringSecretStore::new())?;
             for space in &cfg.spaces {
                 let _ = allow_space_assets(app.handle(), space);
             }
@@ -116,12 +117,31 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event,WindowEvent::Destroyed){
+                window.state::<windows::PrivateStreams>().remove(window.label());
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let label = window.label().to_string();
                 if label == "main" {
                     let close_to_tray =
                         load_nooki_config().map(|c| c.close_to_tray).unwrap_or(true);
-                    if close_to_tray {
+                    let ssh=window.state::<Arc<SshManager>>().inner().clone();
+                    let remote=ssh.list_connections().iter().filter(|c|!matches!(c.state,nooki_ssh::SshConnectionState::Disconnected|nooki_ssh::SshConnectionState::Error)).count();
+                    let tunnels=ssh.list_active_tunnels(None).len();
+                    let terminals=window.state::<Arc<TerminalManager>>().list_sessions(None).len();
+                    if remote+tunnels+terminals>0 {
+                        use tauri_plugin_dialog::{DialogExt,MessageDialogButtons};
+                        api.prevent_close();
+                        let w=window.clone();
+                        window.dialog().message(format!("{remote} connexion(s) SSH en cours ou ouvertes, {tunnels} tunnel(s), {terminals} terminal(aux) local(aux). Fermer les connexions SSH et leurs transferts avant de fermer la fenêtre ? Les terminaux locaux restent actifs tant que Nooki tourne. Pour conserver SSH, annule et minimise la fenêtre."))
+                        .title("Sessions Nooki").buttons(MessageDialogButtons::OkCancelCustom("Déconnecter et fermer".into(),"Annuler".into()))
+                        .show(move |confirmed|{
+                            if confirmed{
+                                ssh.disconnect_all_blocking_safe();
+                                if close_to_tray {let _=w.hide();}else{let _=w.destroy();}
+                            }
+                        });
+                    }else if close_to_tray {
                         let _ = window.hide();
                         api.prevent_close();
                     }
@@ -132,6 +152,7 @@ pub fn run() {
         })
         .manage(MultiSpaceWatcher::default())
         .manage(Arc::new(HarnessManager::default()))
+        .manage(windows::PrivateStreams::default())
         .manage(terminal_manager)
         .manage(ssh_manager)
         .plugin(tauri_plugin_dialog::init())
@@ -141,6 +162,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // Unified Nooki Spaces, Config, Modules, Search & Multi-Window
             commands::spaces::get_nooki_config,
+            commands::spaces::forget_credential,
             commands::spaces::set_app_icon_preview,
             commands::spaces::save_nooki_config_cmd,
             commands::spaces::apply_module_profile,
@@ -312,6 +334,7 @@ pub fn run() {
             commands::forge::list_github_repos,
             commands::forge::search_github_repos_cmd,
             // Integrated Safe PTY Terminal
+            commands::terminal::terminal_subscribe,
             commands::terminal::terminal_list_shells,
             commands::terminal::terminal_list_sessions,
             commands::terminal::terminal_create_session,

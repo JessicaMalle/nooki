@@ -11,7 +11,7 @@
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml/badge.svg?branch=main" alt="Security Audit" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
-    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.7.1/blue" alt="Latest Release" /></a>
+    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.7.2/blue" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://badgen.net/badge/license/MIT/purple" alt="MIT License" /></a>
   </p>
 </div>
@@ -64,7 +64,7 @@ All screenshots use sample studio data (*aetherloom*, *starlight-api*, *Studio N
 ## Key Features
 
 - **Clear Git & advanced workflows without the terminal** — Readable diffs, AI-assisted commit messages, simultaneous multi-remote push (GitHub, GitLab, **[GitNook](https://github.com/JessicaMalle/gitnook)**), branch & stash management, visual history organizer (reorder, reword, squash, drop), cross-branch cherry-pick, guided Git bisect, side-by-side conflict resolution, and safe `--force-with-lease` push.
-- **Integrated safe PTY terminal (`⌘5`)** — Native multi-tab shell per project (`portable-pty` + `xterm.js`) with resizable split panes (`⌘D` / `⌘⇧D`), persistent background sessions shared with detached windows, 1-click return to project root, anti-pastejacking multiline paste confirmation, OSC 52 blocking, hardened OSC 8 hyperlink handling, and strict isolation from AI/MCP and Nooki secrets.
+- **Integrated safe PTY terminal (`⌘5`)** — Native multi-tab shell per project (`portable-pty` + `xterm.js`) with resizable split panes (`⌘D` / `⌘⇧D`), persistent background sessions shared with detached windows, a new tab at the project root, anti-pastejacking multiline paste confirmation, OSC 52 blocking, hardened OSC 8 hyperlink handling, and a minimal inherited environment. See [security and upgrade notes](SECURITY.md).
 - **Finder-style SSH/SFTP Explorer & Remote DevOps (`nooki-ssh`)** — Connect to remote servers via SSH with Keychain-stored secrets, Miller columns / list / grid views, Quick Look preview & atomic editing (with mtime conflict detection and read-only guard for non-UTF-8 files), dual-pane local browser, recursive resumable drag-and-drop SFTP transfers, integrated remote PTY terminal (opt-in cwd sync & explicit *cd ici*), remote search, system metrics, `systemd` & Docker controls, live log streaming, local SSH tunnels, command snippets, disk analyzer, security audit, and simplified **remote Git** management (status, diff, stage, commit, pull/push, branches, stash).
 - **Living documentation (DocNook)** — Notion-style Markdown editor (`/` slash menu, GitHub callouts, tables, live table of contents), internal link verification, and universal search (`⌘K` / `Ctrl+K`).
 - **Grimoire notes & project tasks** — Global Markdown notebook, per-repository tasks, and quick capture directly from the menu bar / system tray.
@@ -134,7 +134,7 @@ npm run tauri build
 
 ### Publishing a new release (macOS + Windows + Linux)
 
-Run **Actions → Prepare Release → Run workflow** (`patch` / `minor` / `major` or exact version) to open a release PR that bumps every version file and updates the release badge in `README.md`. Merging that PR into `main` automatically runs the quality gate, builds and signs binaries for macOS, Windows, and Linux, generates `latest.json`, and publishes the GitHub Release.
+Merging a versioned change into main starts **Release Nooki**. For conventional fixes and features without a version bump, the workflow creates the version and changelog commit directly on a new tag. This keeps main protected and requires no personal access token. The tag and the published release are authoritative for those versions. **Actions → Release Nooki** also accepts a manual bump. Use **Prepare Release** only when a separate version PR is desired. The release gate checks all signed updater packages and the presence of the macOS disk image before publication.
 
 Or from the CLI:
 

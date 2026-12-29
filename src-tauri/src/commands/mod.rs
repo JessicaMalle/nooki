@@ -68,11 +68,20 @@ pub fn to_docnook_repo_entry(space: &SpaceEntry) -> RepoEntry {
     }
 }
 
+fn checked_asset(root: &Path, path: &Path) -> Result<std::path::PathBuf, String> {
+    let real = path.canonicalize().map_err(|e| e.to_string())?;
+    if real == root || !real.starts_with(root) || real != path {
+        return Err("Ressource hors périmètre ou lien symbolique.".into());
+    }
+    Ok(real)
+}
+
 pub fn allow_space_assets(app: &AppHandle, space: &SpaceEntry) -> Result<(), String> {
     let root = Path::new(&space.path);
     if !root.is_dir() {
         return Ok(());
     }
+    let root = &root.canonicalize().map_err(|e| e.to_string())?;
     match space.kind {
         SpaceKind::Project => {
             let manifest = load_manifest(root);
@@ -85,7 +94,7 @@ pub fn allow_space_assets(app: &AppHandle, space: &SpaceEntry) -> Result<(), Str
             for d in dirs {
                 if d.is_dir() {
                     app.asset_protocol_scope()
-                        .allow_directory(&d, true)
+                        .allow_directory(checked_asset(root, &d)?, true)
                         .map_err(|e| format!("Impossible d'autoriser les assets du projet: {e}"))?;
                 }
             }
@@ -93,7 +102,7 @@ pub fn allow_space_assets(app: &AppHandle, space: &SpaceEntry) -> Result<(), Str
                 let p = root.join(root_file);
                 if p.is_file() {
                     app.asset_protocol_scope()
-                        .allow_file(&p)
+                        .allow_file(checked_asset(root, &p)?)
                         .map_err(|e| format!("Impossible d'autoriser un fichier racine: {e}"))?;
                 }
             }
@@ -319,4 +328,24 @@ pub fn rebuild_universal_search_index(cfg: &NookiConfig) -> Result<usize, String
     let mut idx = UniversalSearchIndex::open_default()?;
     idx.replace_all(&docs)?;
     Ok(count)
+}
+
+#[test]
+fn assets_must_be_contained_without_aliases() {
+    let root = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(uuid::Uuid::new_v4().to_string());
+    let docs = root.join("docs");
+    fs::create_dir_all(&docs).unwrap();
+    assert!(checked_asset(&root, &docs).is_ok());
+    assert!(checked_asset(&root, &root).is_err());
+    assert!(checked_asset(&root, &root.join("..")).is_err());
+    #[cfg(unix)]
+    {
+        let link = root.join("assets");
+        std::os::unix::fs::symlink(&docs, &link).unwrap();
+        assert!(checked_asset(&root, &link).is_err());
+    }
+    fs::remove_dir_all(&root).unwrap();
 }

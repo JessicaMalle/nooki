@@ -94,6 +94,8 @@ pub struct GitNookSecurityStatus {
 
 fn http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| format!("Impossible de configurer le client GitNook: {e}"))
@@ -105,6 +107,7 @@ fn require_cfg(cfg: &GitNookConfig) -> Result<(String, String), String> {
     if base.is_empty() || tok.is_empty() {
         return Err("Serveur GitNook non configuré".to_string());
     }
+    nooki_core::credentials::https_origin(&base)?;
     Ok((base, tok))
 }
 
@@ -122,6 +125,7 @@ fn resolved_ssh_host(base: &str, configured: &str) -> String {
 
 pub async fn test_connection(url: &str, token: &str) -> Result<GitNookConnectionInfo, String> {
     let base = url.trim().trim_end_matches('/').to_string();
+    nooki_core::credentials::https_origin(&base)?;
     let tok = token.trim().to_string();
     if base.is_empty() || tok.is_empty() {
         return Err("URL du serveur GitNook et token requis".to_string());

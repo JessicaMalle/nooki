@@ -1,4 +1,5 @@
-use nooki_core::config::{find_space_by_id, load_nooki_config};
+use nooki_core::config::find_space_by_id;
+use nooki_core::credentials::{authenticated, Purpose};
 use nooki_forge::{
     add_ssh_key, create_repo, create_token, delete_ssh_key, delete_token,
     detect_github_local_config, fetch_github_username, get_remote_blob, get_remote_commits,
@@ -14,12 +15,23 @@ pub async fn test_gitnook_connection(
     url: String,
     token: String,
 ) -> Result<GitNookConnectionInfo, String> {
+    let token = if token.is_empty() {
+        let cfg = authenticated(Purpose::GitNook)?;
+        if nooki_core::credentials::https_origin(&url)?
+            != nooki_core::credentials::https_origin(&cfg.gitnook.url)?
+        {
+            return Err("Nouveau serveur, saisis un nouveau jeton.".into());
+        }
+        cfg.gitnook.token
+    } else {
+        token
+    };
     test_connection(&url, &token).await
 }
 
 #[tauri::command]
 pub async fn list_gitnook_repos() -> Result<Vec<RemoteRepoItem>, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     list_repos(&cfg.gitnook).await
 }
 
@@ -29,7 +41,7 @@ pub async fn create_gitnook_repo(
     description: String,
     is_private: bool,
 ) -> Result<RemoteRepoItem, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     create_repo(&cfg.gitnook, &name, &description, is_private).await
 }
 
@@ -41,7 +53,7 @@ pub async fn update_gitnook_repo(
     is_private: Option<bool>,
     pinned: Option<bool>,
 ) -> Result<(), String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     update_repo(
         &cfg.gitnook,
         &owner,
@@ -63,7 +75,7 @@ pub async fn link_gitnook_repo_cmd(
     is_private: bool,
     protocol: String,
 ) -> Result<GitNookLinkResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     let rp = match (repo_path, space_id) {
         (Some(p), _) if !p.trim().is_empty() => p,
         (_, Some(sid)) => find_space_by_id(&cfg, &sid)?.path.clone(),
@@ -88,7 +100,7 @@ pub async fn get_gitnook_remote_tree(
     branch: Option<String>,
     path: Option<String>,
 ) -> Result<Vec<RemoteTreeEntry>, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     get_remote_tree(
         &cfg.gitnook,
         &owner,
@@ -106,7 +118,7 @@ pub async fn get_gitnook_remote_blob(
     branch: Option<String>,
     path: String,
 ) -> Result<RemoteBlobContent, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     get_remote_blob(&cfg.gitnook, &owner, &name, branch.as_deref(), &path).await
 }
 
@@ -116,13 +128,13 @@ pub async fn get_gitnook_remote_commits(
     name: String,
     branch: Option<String>,
 ) -> Result<Vec<RemoteCommitItem>, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     get_remote_commits(&cfg.gitnook, &owner, &name, branch.as_deref()).await
 }
 
 #[tauri::command]
 pub async fn list_gitnook_tokens() -> Result<Vec<GitNookPatItem>, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     list_tokens(&cfg.gitnook).await
 }
 
@@ -131,37 +143,37 @@ pub async fn create_gitnook_token(
     name: String,
     expires_in_days: Option<u32>,
 ) -> Result<String, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     create_token(&cfg.gitnook, &name, expires_in_days).await
 }
 
 #[tauri::command]
 pub async fn delete_gitnook_token(id: i64) -> Result<(), String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     delete_token(&cfg.gitnook, id).await
 }
 
 #[tauri::command]
 pub async fn list_gitnook_ssh_keys() -> Result<Vec<GitNookSshKeyItem>, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     list_ssh_keys(&cfg.gitnook).await
 }
 
 #[tauri::command]
 pub async fn add_gitnook_ssh_key(name: String, public_key: String) -> Result<(), String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     add_ssh_key(&cfg.gitnook, &name, &public_key).await
 }
 
 #[tauri::command]
 pub async fn delete_gitnook_ssh_key(id: i64) -> Result<(), String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     delete_ssh_key(&cfg.gitnook, id).await
 }
 
 #[tauri::command]
 pub async fn get_gitnook_security_status() -> Result<GitNookSecurityStatus, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     get_security_status(&cfg.gitnook).await
 }
 
@@ -169,7 +181,7 @@ pub async fn get_gitnook_security_status() -> Result<GitNookSecurityStatus, Stri
 
 #[tauri::command]
 pub async fn detect_github_config() -> Result<GitHubLocalConfig, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitHub)?;
     tokio::task::spawn_blocking(move || detect_github_local_config(&cfg.github))
         .await
         .map_err(|e| format!("Détection GitHub interrompue: {e}"))
@@ -177,6 +189,11 @@ pub async fn detect_github_config() -> Result<GitHubLocalConfig, String> {
 
 #[tauri::command]
 pub async fn test_github_connection(token: String) -> Result<String, String> {
+    let token = if token.is_empty() {
+        authenticated(Purpose::GitHub)?.github.token
+    } else {
+        token
+    };
     fetch_github_username(&token).await
 }
 
@@ -190,7 +207,7 @@ pub async fn link_github_repo_cmd(
     is_private: bool,
     protocol: String,
 ) -> Result<GitHubLinkResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitHub)?;
     let rp = match (repo_path, space_id) {
         (Some(p), _) if !p.trim().is_empty() => p,
         (_, Some(sid)) => find_space_by_id(&cfg, &sid)?.path.clone(),
@@ -210,12 +227,12 @@ pub async fn link_github_repo_cmd(
 
 #[tauri::command]
 pub async fn list_github_repos() -> Result<Vec<RemoteRepoItem>, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitHub)?;
     list_github_user_repos(&cfg.github).await
 }
 
 #[tauri::command]
 pub async fn search_github_repos_cmd(query: String) -> Result<Vec<RemoteRepoItem>, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitHub)?;
     search_github_repos(&query, &cfg.github).await
 }

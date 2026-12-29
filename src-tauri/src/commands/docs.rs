@@ -1,3 +1,4 @@
+use nooki_core::credentials::{authenticated, Purpose};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -293,7 +294,7 @@ pub async fn git_pull_repo(
     repo_id: String,
     remote: Option<String>,
 ) -> Result<SyncResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let gn = to_docnook_gitnook_config(&cfg);
     watcher.mark_internal_write(&repo_id);
@@ -312,7 +313,7 @@ pub async fn git_push_repo(
     repo_id: String,
     remote: Option<String>,
 ) -> Result<SyncResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let gn = to_docnook_gitnook_config(&cfg);
     let res = tokio::task::spawn_blocking(move || {
@@ -330,7 +331,7 @@ pub async fn git_clone_and_add(
     url: String,
     target_parent_dir: String,
 ) -> Result<RepoSummary, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::GitNook)?;
     let gn = to_docnook_gitnook_config(&cfg);
     let cloned_path =
         tokio::task::spawn_blocking(move || clone_repo(&url, Path::new(&target_parent_dir), &gn))
@@ -429,7 +430,7 @@ pub async fn ai_edit_doc_page(
     current_body: Option<String>,
     instruction: String,
 ) -> Result<AiDocResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let ai = to_docnook_ai_config(&cfg);
     harness::ai_edit_page(
@@ -449,7 +450,7 @@ pub async fn ai_generate_doc_page(
     section_dir: String,
     instruction: String,
 ) -> Result<AiDocResult, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let ai = to_docnook_ai_config(&cfg);
     harness::ai_generate_page(
@@ -475,7 +476,7 @@ pub async fn start_ai_edit_job(
     if instruction.trim().is_empty() {
         return Err("Instruction IA vide".to_string());
     }
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let ai = to_docnook_ai_config(&cfg);
     let run_id = Uuid::new_v4().to_string();
@@ -528,7 +529,7 @@ pub async fn start_ai_generate_job(
     if instruction.trim().is_empty() {
         return Err("Instruction IA vide".to_string());
     }
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let ai = to_docnook_ai_config(&cfg);
     let run_id = Uuid::new_v4().to_string();
@@ -599,7 +600,7 @@ pub async fn propose_bootstrap_plan(
     manager: State<'_, Arc<HarnessManager>>,
     repo_id: String,
 ) -> Result<BootstrapPlan, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let ai = to_docnook_ai_config(&cfg);
     let run_id = format!("blueprint:{repo_id}");
@@ -619,7 +620,7 @@ pub async fn start_bootstrap_run(
     pages: Vec<BlueprintPageSpec>,
     auto_apply_auto_pages: Option<bool>,
 ) -> Result<StartHarnessJobResponse, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let ai = to_docnook_ai_config(&cfg);
     let run_id = Uuid::new_v4().to_string();
@@ -678,7 +679,7 @@ pub async fn start_drift_sync_run(
     rel_paths: Vec<String>,
     auto_apply_auto_pages: Option<bool>,
 ) -> Result<StartHarnessJobResponse, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let ai = to_docnook_ai_config(&cfg);
     let run_id = Uuid::new_v4().to_string();
@@ -750,7 +751,7 @@ pub async fn retry_failed_harness_run(
     failed_run_id: String,
     auto_apply_auto_pages: Option<bool>,
 ) -> Result<StartHarnessJobResponse, String> {
-    let cfg = load_nooki_config()?;
+    let cfg = authenticated(Purpose::Ai)?;
     let space = find_space_by_id(&cfg, &repo_id)?.clone();
     let ai = to_docnook_ai_config(&cfg);
     let store = RunStore::open(Path::new(&space.path))?;

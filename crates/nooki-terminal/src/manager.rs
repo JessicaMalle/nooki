@@ -10,7 +10,7 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::shell::{build_cd_command, build_sanitized_env, resolve_shell_command};
+use crate::shell::{build_sanitized_env, resolve_shell_command};
 
 pub const MAX_SESSIONS_TOTAL: usize = 24;
 pub const MAX_SESSIONS_PER_SPACE: usize = 8;
@@ -370,6 +370,9 @@ impl TerminalManager {
             .unwrap_or(0)
     }
 
+    pub fn session_space(&self, id: &str) -> Result<String, String> {
+        Ok(self.get_session(id)?.space_id.clone())
+    }
     pub fn attach_session(&self, session_id: &str) -> Result<TerminalAttachPayload, String> {
         let sess = self.get_session(session_id)?;
         let (snapshot, seq) = {
@@ -422,16 +425,8 @@ impl TerminalManager {
                     .to_string(),
             );
         }
-        let cmd = build_cd_command(&sess.shell, &sess.cwd)?;
-        let mut writer = sess
-            .writer
-            .lock()
-            .map_err(|_| "Verrou d'écriture PTY corrompu".to_string())?;
-        writer
-            .write_all(cmd.as_bytes())
-            .map_err(|e| format!("Échec du retour à la racine du projet : {e}"))?;
-        let _ = writer.flush();
-        Ok(())
+        // An idle foreground process does not imply an empty shell prompt.
+        Err("Ouvre un nouvel onglet à la racine du projet.".into())
     }
 
     pub fn resize_session(&self, session_id: &str, cols: u16, rows: u16) -> Result<(), String> {
@@ -815,30 +810,15 @@ mod tests {
         let renamed = manager.rename_session(&info.id, "Serveur Dev").unwrap();
         assert_eq!(renamed.title, "Serveur Dev");
 
-        // Move away and verify return_to_root brings the shell back to project root
-        let expected_root = std::fs::canonicalize(tmp.path())
-            .unwrap()
-            .to_string_lossy()
-            .to_string();
-        manager.write_input(&info.id, "cd /\n").unwrap();
-        thread::sleep(Duration::from_millis(120));
-        manager.return_to_root(&info.id).unwrap();
         manager
-            .write_input(&info.id, "echo ROOT_CHECK:$(pwd)\n")
+            .write_input(&info.id, "echo PENDING_$(pwd)")
             .unwrap();
-
-        let root_deadline = Instant::now() + Duration::from_secs(5);
-        let expected_marker = format!("ROOT_CHECK:{expected_root}");
-        let mut back_at_root = false;
-        while Instant::now() < root_deadline {
-            if output_acc.lock().unwrap().contains(&expected_marker) {
-                back_at_root = true;
-                break;
-            }
-            thread::sleep(Duration::from_millis(50));
-        }
-        assert!(back_at_root, "Expected shell to return to {expected_root}");
-
+        assert!(manager.return_to_root(&info.id).is_err());
+        thread::sleep(Duration::from_millis(120));
+        assert!(!output_acc
+            .lock()
+            .unwrap()
+            .contains(&format!("PENDING_{}", info.cwd)));
         manager.close_session(&info.id).unwrap();
         assert_eq!(manager.list_sessions(Some("space-test")).len(), 0);
     }

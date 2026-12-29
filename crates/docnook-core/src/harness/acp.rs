@@ -64,7 +64,7 @@ fn return_warm_connection(mut conn: AcpConnection) {
     }
 }
 
-fn is_blocked_secret_path(rel_or_abs: &Path) -> bool {
+pub(super) fn is_blocked_secret_path(rel_or_abs: &Path) -> bool {
     for comp in rel_or_abs.components() {
         let s = comp.as_os_str().to_string_lossy().to_ascii_lowercase();
         if s == ".git"
@@ -92,37 +92,13 @@ pub fn is_readonly_permission(params: &Value, allow_tools: bool) -> bool {
     }
     let tc = &params["toolCall"];
     let kind = tc["kind"].as_str().unwrap_or("").to_ascii_lowercase();
-    if matches!(kind.as_str(), "read" | "search" | "fetch_read" | "list") {
-        return true;
-    }
-    if matches!(
-        kind.as_str(),
-        "edit" | "write" | "delete" | "execute" | "shell" | "terminal" | "move" | "other"
-    ) {
-        return false;
-    }
-    let title = tc["title"].as_str().unwrap_or("").to_ascii_lowercase();
-    let looks_read = title.starts_with("read")
-        || title.starts_with("search")
-        || title.starts_with("grep")
-        || title.starts_with("find")
-        || title.starts_with("list")
-        || title.starts_with("view");
-    let looks_write = title.contains("write")
-        || title.contains("edit")
-        || title.contains("delete")
-        || title.contains("remove")
-        || title.contains("run ")
-        || title.contains("exec")
-        || title.contains("shell")
-        || title.contains("command");
-    looks_read && !looks_write
+    matches!(kind.as_str(), "read" | "search" | "list")
 }
 
 fn pick_permission_option_id(params: &Value, allow: bool) -> Option<String> {
     let options = params["options"].as_array()?;
     let target_kinds: &[&str] = if allow {
-        &["allow_once", "allow_always"]
+        &["allow_once"]
     } else {
         &["reject_once", "reject_always"]
     };
@@ -138,7 +114,14 @@ fn pick_permission_option_id(params: &Value, allow: bool) -> Option<String> {
     None
 }
 
-fn read_sandboxed_text_file(repo_root: &Path, params: &Value) -> Result<String, String> {
+fn read_sandboxed_text_file(
+    repo_root: &Path,
+    params: &Value,
+    allow_tools: bool,
+) -> Result<String, String> {
+    if !allow_tools {
+        return Err("Lecture désactivée".into());
+    }
     let raw_path = params["path"]
         .as_str()
         .ok_or_else(|| "Paramètre `path` manquant".to_string())?;
@@ -151,17 +134,7 @@ fn read_sandboxed_text_file(repo_root: &Path, params: &Value) -> Result<String, 
     if is_blocked_secret_path(&full) {
         return Err("Lecture refusée : fichier secret ou protégé".to_string());
     }
-    let canon_root = repo_root
-        .canonicalize()
-        .map_err(|e| format!("Racine invalide: {e}"))?;
-    let canon_target = full
-        .canonicalize()
-        .map_err(|e| format!("Fichier introuvable: {e}"))?;
-    if !canon_target.starts_with(&canon_root) {
-        return Err("Lecture refusée : chemin hors du dépôt".to_string());
-    }
-    let content = std::fs::read_to_string(&canon_target)
-        .map_err(|e| format!("Lecture fichier impossible: {e}"))?;
+    let content = super::toolbelt::read_project_text(repo_root, &full)?;
 
     let start_line = params["line"].as_u64().unwrap_or(1).max(1) as usize;
     let limit = params["limit"].as_u64().map(|n| n as usize);
@@ -169,7 +142,7 @@ fn read_sandboxed_text_file(repo_root: &Path, params: &Value) -> Result<String, 
         let lines: Vec<&str> = content.lines().collect();
         let begin = (start_line - 1).min(lines.len());
         let end = match limit {
-            Some(l) => (begin + l).min(lines.len()),
+            Some(l) => (begin.saturating_add(l)).min(lines.len()),
             None => lines.len(),
         };
         Ok(lines[begin..end].join("\n"))
@@ -379,7 +352,7 @@ impl AcpConnection {
                 }))
                 .await
             }
-            "fs/read_text_file" => match read_sandboxed_text_file(repo_root, params) {
+            "fs/read_text_file" => match read_sandboxed_text_file(repo_root, params, allow_tools) {
                 Ok(content) => {
                     self.send_json(&json!({
                         "jsonrpc": "2.0",
@@ -846,5 +819,38 @@ for line in sys.stdin:
         assert!(captured.iter().any(
             |e| matches!(e, HarnessEvent::TokenDelta { delta, .. } if delta.contains("ACP Result"))
         ));
+    }
+}
+
+#[test]
+fn explicit_permissions_only() {
+    assert!(!is_readonly_permission(
+        &json!({"toolCall":{"title":"Read","kind":"unknown"}}),
+        true
+    ));
+    assert!(!is_readonly_permission(
+        &json!({"toolCall":{"kind":"read"}}),
+        false
+    ));
+    assert!(pick_permission_option_id(
+        &json!({"options":[{"kind":"allow_always","optionId":"1"}]}),
+        true
+    )
+    .is_none());
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("normal"), "hello").unwrap();
+    let p = json!({"path":"normal"});
+    assert!(read_sandboxed_text_file(dir.path(), &p, false).is_err());
+    assert_eq!(
+        read_sandboxed_text_file(dir.path(), &p, true).unwrap(),
+        "hello"
+    );
+    std::fs::write(dir.path().join("normal"), vec![0; 1048577]).unwrap();
+    assert!(read_sandboxed_text_file(dir.path(), &p, true).is_err());
+    #[cfg(unix)]
+    {
+        std::fs::write(dir.path().join(".env"), "private").unwrap();
+        std::os::unix::fs::symlink(".env", dir.path().join("alias")).unwrap();
+        assert!(read_sandboxed_text_file(dir.path(), &json!({"path":"alias"}), true).is_err());
     }
 }
