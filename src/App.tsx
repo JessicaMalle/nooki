@@ -317,6 +317,10 @@ export function App() {
       showToast('Aucun projet Git actif pour AI Commit');
       return;
     }
+    if (config.project_layouts?.[project.id]?.roots.length) {
+      showToast('Plusieurs dossiers associés. Choisis la cible dans la vue Git avant le commit.');
+      return;
+    }
     patchOp(project.id, { committing: true, badge: undefined });
     try {
       const res = await api.aiCommitNow(project.id);
@@ -327,7 +331,7 @@ export function App() {
       patchOp(project.id, { committing: false, badge: 'error' });
       showToast(String(e));
     }
-  }, [activeSpace, config.spaces, patchOp, showToast]);
+  }, [activeSpace, config.spaces, config.project_layouts, patchOp, showToast]);
 
   const handleTrayPush = useCallback(async () => {
     const project =
@@ -336,6 +340,10 @@ export function App() {
         : config.spaces.find((s) => s.kind === 'project');
     if (!project) {
       showToast('Aucun projet Git actif pour Push');
+      return;
+    }
+    if (config.project_layouts?.[project.id]?.roots.length) {
+      showToast('Plusieurs dossiers associés. Choisis la cible dans la vue Git avant le push.');
       return;
     }
     patchOp(project.id, { pushing: true, badge: undefined });
@@ -349,7 +357,7 @@ export function App() {
       patchOp(project.id, { pushing: false, badge: 'error' });
       showToast(String(e));
     }
-  }, [activeSpace, config.spaces, patchOp, showToast]);
+  }, [activeSpace, config.spaces, config.project_layouts, patchOp, showToast]);
 
   // Cross-window Tauri event bus
   useNookiSync({
@@ -796,6 +804,7 @@ export function App() {
 
                 {activeTarget.kind === 'space' && activeSpace?.kind === 'project' && (
                   <ProjectWorkspace
+                    key={activeSpace.id}
                     space={activeSpace}
                     config={config}
                     repos={repos}

@@ -12,6 +12,8 @@ tags:
 
 ## Point de départ dans le dépôt
 
+**Première évolution locale.** Le schéma v2 ajoute un registre facultatif de dossiers par identifiant de projet. Le dossier principal des projets v1 reste inchangé. Pour les projets créés sans dossier, le chemin technique désigne un stockage interne exclu du terminal. Les associations supplémentaires définies dans `crates/nooki-core/src/projects.rs` ont des identifiants distincts. La fenêtre sélectionne une cible pour Git, les pages et les sessions, tandis que le tableau et les tâches restent liés au projet. Un rattachement invalide l'ancienne cible. Voir le [guide de démarrage](../../03-guides/getting-started.md).
+
 | Élément existant | Conséquence pour la conception |
 | --- | --- |
 | `crates/nooki-core/src/models.rs` et `src/types/index.ts` | Le modèle `SpaceEntry` possède un identifiant et un chemin obligatoires. Préserver cet identifiant local et séparer le projet logique de ses emplacements. |

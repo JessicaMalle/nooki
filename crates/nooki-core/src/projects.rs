@@ -1,0 +1,207 @@
+use crate::models::{NookiConfig, SpaceEntry, SpaceKind, TicketStorageMode};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use uuid::Uuid;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectLayout {
+    pub managed: bool,
+    pub roots: Vec<SpaceEntry>,
+}
+
+/// Read-only, local report. Avoid including paths or credentials in the report.
+pub fn inventory(cfg: &NookiConfig) -> Vec<serde_json::Value> {
+    cfg.spaces.iter().filter(|s|s.kind==SpaceKind::Project).map(|s|{
+        let path=Path::new(&s.path);
+        serde_json::json!({
+            "id":s.id, "name":s.name, "group":s.group_id, "grimoire":s.linked_grimoire_id,
+            "tickets":s.tickets_storage, "available":path.is_dir(), "git":path.join(".git").exists(),
+            "managed":managed(cfg,&s.id),
+            "additionalRoots":cfg.project_layouts.get(&s.id).map_or(0,|l|l.roots.len())
+        })
+    }).collect()
+}
+
+fn entry(path: String, name: String, id: String) -> SpaceEntry {
+    SpaceEntry {
+        id,
+        path,
+        name,
+        kind: SpaceKind::Project,
+        color: None,
+        emoji: None,
+        icon_file: None,
+        lucide_icon: None,
+        push_target: "__all__".into(),
+        pinned: false,
+        group_id: None,
+        sort_order: 0,
+        pinned_paths: vec![],
+        auto_sync_enabled: false,
+        auto_sync_interval_secs: 300,
+        linked_grimoire_id: None,
+        tickets_storage: TicketStorageMode::Private,
+        last_opened_at: None,
+    }
+}
+
+/// A managed document directory is never a working directory for a terminal.
+pub fn create(cfg: &mut NookiConfig, base: &Path, name: &str) -> Result<String, String> {
+    let name = crate::rename::validate_display_name(name)?;
+    let id = Uuid::new_v4().to_string();
+    let dir = base.join("projects").join(&id);
+    crate::fsutil::ensure_private_dir(&dir)?;
+    let mut project = entry(
+        dir.canonicalize()
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            .into_owned(),
+        name,
+        id.clone(),
+    );
+    project.color = Some(crate::icons::pick_space_color(cfg.spaces.len()));
+    project.sort_order = cfg.spaces.len() as i32;
+    cfg.spaces.push(project);
+    cfg.project_layouts.entry(id.clone()).or_default().managed = true;
+    cfg.active_space_id = Some(id.clone());
+    Ok(id)
+}
+
+pub fn managed(cfg: &NookiConfig, id: &str) -> bool {
+    cfg.project_layouts
+        .get(id)
+        .is_some_and(|layout| layout.managed)
+}
+
+pub fn root<'a>(cfg: &'a NookiConfig, id: &str) -> Result<&'a SpaceEntry, String> {
+    if let Some(s) = cfg.spaces.iter().find(|s| s.id == id) {
+        return Ok(s);
+    }
+    let s = cfg
+        .project_layouts
+        .values()
+        .flat_map(|l| &l.roots)
+        .find(|s| s.id == id)
+        .ok_or("Cible retirée du projet. Choisis un autre dossier.")?;
+    let path = Path::new(&s.path);
+    if !path.is_dir() || path.canonicalize().as_deref().ok() != Some(path) {
+        return Err("Dossier déplacé ou indisponible. Rattache-le au projet.".into());
+    }
+    Ok(s)
+}
+
+pub fn root_mut<'a>(cfg: &'a mut NookiConfig, id: &str) -> Result<&'a mut SpaceEntry, String> {
+    root(cfg, id)?;
+    cfg.spaces
+        .iter_mut()
+        .chain(cfg.project_layouts.values_mut().flat_map(|l| &mut l.roots))
+        .find(|s| s.id == id)
+        .ok_or_else(|| "Cible inconnue".into())
+}
+
+/// Worktree IDs are stable selection tokens. Rebinding issues a new token so
+/// stale IPC from a different window cannot write into the replacement.
+pub fn attach(
+    cfg: &mut NookiConfig,
+    project: &str,
+    path: &Path,
+    replace: Option<&str>,
+) -> Result<String, String> {
+    let owner = crate::config::find_space_by_id(cfg, project)?;
+    if owner.kind != SpaceKind::Project {
+        return Err("Projet requis".into());
+    }
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    if !path.is_dir() || path.file_name().is_none() {
+        return Err("Sélectionne un dossier de travail.".into());
+    }
+    if cfg
+        .spaces
+        .iter()
+        .chain(cfg.project_layouts.values().flat_map(|l| &l.roots))
+        .any(|s| {
+            s.id != replace.unwrap_or("")
+                && (Path::new(&s.path) == path
+                    || Path::new(&s.path).canonicalize().ok().as_ref() == Some(&path))
+        })
+    {
+        return Err("Ce dossier est déjà associé à un projet.".into());
+    }
+    let layout = cfg.project_layouts.entry(project.into()).or_default();
+    let id = format!("{}::root:{}", project, Uuid::new_v4());
+    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    let extra = entry(path.to_string_lossy().into_owned(), name, id.clone());
+    if let Some(old) = replace {
+        let slot = layout
+            .roots
+            .iter_mut()
+            .find(|s| s.id == old)
+            .ok_or("Association introuvable")?;
+        *slot = extra;
+    } else {
+        layout.roots.push(extra);
+    }
+    Ok(id)
+}
+
+pub fn detach(cfg: &mut NookiConfig, project: &str, id: &str) -> Result<(), String> {
+    let layout = cfg
+        .project_layouts
+        .get_mut(project)
+        .ok_or("Projet inconnu")?;
+    let index = layout
+        .roots
+        .iter()
+        .position(|s| s.id == id)
+        .ok_or("Dossier déjà retiré")?;
+    layout.roots.remove(index);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn managed_project_has_no_clone_and_survives_roundtrip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cfg = NookiConfig::default();
+        let a = create(&mut cfg, tmp.path(), "Studio").unwrap();
+        let b = create(&mut cfg, tmp.path(), "Studio").unwrap();
+        assert_ne!(a, b);
+        let cfg: NookiConfig = serde_json::from_slice(&serde_json::to_vec(&cfg).unwrap()).unwrap();
+        assert!(managed(&cfg, &a));
+        assert!(cfg.project_layouts[&a].roots.is_empty());
+        assert!(!Path::new(&root(&cfg, &a).unwrap().path)
+            .join(".git")
+            .exists());
+    }
+    #[test]
+    fn old_project_remains_primary_across_attach_move_and_detach() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cfg:NookiConfig=serde_json::from_str(r#"{"config_version":1,"spaces":[{"kind":"project","id":"legacy","name":"Board","path":"missing","group_id":"g","linked_grimoire_id":"notes"}]}"#).unwrap();
+        let snapshot = serde_json::to_value(&cfg.spaces).unwrap();
+        for d in ["one", "two"] {
+            std::fs::create_dir(tmp.path().join(d)).unwrap();
+        }
+        let one = tmp.path().join("one");
+        std::fs::write(one.join("untouched"), "work").unwrap();
+        let a = attach(&mut cfg, "legacy", &one, None).unwrap();
+        assert!(attach(&mut cfg, "legacy", &one.join("."), None).is_err());
+        let b = attach(&mut cfg, "legacy", &tmp.path().join("two"), None).unwrap();
+        let to = tmp.path().join("moved");
+        std::fs::rename(one, &to).unwrap();
+        assert!(root(&cfg, &a).is_err());
+        let c = attach(&mut cfg, "legacy", &to, Some(&a)).unwrap();
+        assert!(root(&cfg, &a).is_err());
+        assert_ne!(root(&cfg, &c).unwrap().path, root(&cfg, &b).unwrap().path);
+        detach(&mut cfg, "legacy", &c).unwrap();
+        detach(&mut cfg, "legacy", &b).unwrap();
+        assert!(root(&cfg, &b).is_err());
+        assert_eq!(
+            std::fs::read_to_string(to.join("untouched")).unwrap(),
+            "work"
+        );
+        assert_eq!(snapshot, serde_json::to_value(&cfg.spaces).unwrap());
+    }
+}

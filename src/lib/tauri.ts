@@ -138,6 +138,9 @@ export const api = {
   setActiveSpace: (spaceId: string) => invoke<NookiConfig>('set_active_space', { spaceId }),
 
   addLocalRepo: (path: string) => invoke<RepoSummary>('add_local_repo', { path }),
+  createEmptyProject: (name: string) => invoke<string>('create_empty_project', { name }),
+  changeProjectRoot: (projectId: string, rootId: string | null, path: string | null) =>
+    invoke<string>('change_project_root', { projectId, rootId, path }),
   addMultipleRepos: (paths: string[]) => invoke<RepoSummary[]>('add_multiple_repos', { paths }),
   removeRepo: (repoId: string) => invoke<NookiConfig>('remove_repo', { repoId }),
   scanFolder: (parentPath: string) =>

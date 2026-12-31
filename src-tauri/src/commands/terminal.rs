@@ -1,8 +1,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use nooki_core::config::{find_space_by_id, load_nooki_config};
+use nooki_core::config::load_nooki_config;
 use nooki_core::models::SpaceKind;
+use nooki_core::projects::root as find_space_by_id;
 use nooki_terminal::{
     detect_available_shells, TerminalAttachPayload, TerminalManager, TerminalSessionInfo,
     TerminalShellOption,
@@ -81,6 +82,9 @@ pub fn terminal_create_session(
         );
     }
     let space = find_space_by_id(&cfg, &space_id)?;
+    if nooki_core::projects::managed(&cfg, &space_id) {
+        return Err("Associe d'abord un dossier de travail à ce projet.".into());
+    }
     if space.kind != SpaceKind::Project {
         return Err("Le terminal intégré est réservé aux espaces Projet.".to_string());
     }

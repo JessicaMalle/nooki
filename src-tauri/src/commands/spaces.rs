@@ -81,6 +81,7 @@ pub fn save_nooki_config_cmd(
     config.commit_email = previous.commit_email;
     config.ssh = previous.ssh;
     config.spaces = previous.spaces;
+    config.project_layouts = previous.project_layouts;
     save_nooki_config(&config)?;
     if !config.modules.terminal {
         terminal.close_all();
@@ -154,6 +155,55 @@ pub fn set_active_space(app: AppHandle, space_id: String) -> Result<NookiConfig,
 }
 
 #[tauri::command]
+pub fn create_empty_project(app: AppHandle, name: String) -> Result<String, String> {
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    let id =
+        nooki_core::projects::create(&mut cfg, &nooki_core::config::nooki_config_dir()?, &name)?;
+    save_nooki_config(&cfg)?;
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn change_project_root(
+    app: AppHandle,
+    window: WebviewWindow,
+    terminal: State<'_, Arc<TerminalManager>>,
+    watcher: State<'_, MultiSpaceWatcher>,
+    project_id: String,
+    root_id: Option<String>,
+    path: Option<String>,
+) -> Result<String, String> {
+    if window.label() != "main" {
+        return Err("Modifie les dossiers depuis la fenêtre principale.".into());
+    }
+    let _guard = config_guard()?;
+    let mut cfg = load_nooki_config()?;
+    if let Some(id) = &root_id {
+        if terminal.count_active_sessions_for_space(id) > 0 {
+            return Err("Ferme les terminaux de ce dossier avant de le retirer.".into());
+        }
+    }
+    let target = if let Some(path) = path {
+        nooki_core::projects::attach(&mut cfg, &project_id, Path::new(&path), root_id.as_deref())?
+    } else {
+        nooki_core::projects::detach(
+            &mut cfg,
+            &project_id,
+            root_id.as_deref().ok_or("Choisis un dossier")?,
+        )?;
+        project_id
+    };
+    save_nooki_config(&cfg)?;
+    if let Some(old) = root_id {
+        watcher.suspend_space_watch(&old);
+    }
+    broadcast_sync(&app, "nooki:config-updated", &cfg);
+    Ok(target)
+}
+
+#[tauri::command]
 pub fn add_local_repo(app: AppHandle, path: String) -> Result<RepoSummary, String> {
     let p = Path::new(path.trim());
     if !p.is_dir() {
@@ -172,6 +222,14 @@ pub fn add_local_repo(app: AppHandle, path: String) -> Result<RepoSummary, Strin
         .find(|s| s.path == canon && s.kind == SpaceKind::Project)
     {
         return Ok(build_project_summary(existing));
+    }
+    if cfg
+        .project_layouts
+        .values()
+        .flat_map(|l| &l.roots)
+        .any(|s| s.path == canon)
+    {
+        return Err("Ce dossier est déjà associé à un projet.".into());
     }
 
     let manifest = load_manifest(Path::new(&canon));
@@ -253,6 +311,11 @@ pub fn remove_repo(
         app.asset_protocol_scope()
             .forbid_directory(&space.path, true)
             .map_err(|e| e.to_string())?;
+    }
+    if let Some(layout) = cfg.project_layouts.remove(&repo_id) {
+        for root in layout.roots {
+            terminal.close_space_sessions(&root.id);
+        }
     }
     cfg.spaces.retain(|s| s.id != repo_id);
     for s in &mut cfg.spaces {
@@ -396,11 +459,7 @@ pub fn set_space_push_target(
 ) -> Result<NookiConfig, String> {
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
-    let space = cfg
-        .spaces
-        .iter_mut()
-        .find(|s| s.id == space_id)
-        .ok_or_else(|| "Espace introuvable".to_string())?;
+    let space = nooki_core::projects::root_mut(&mut cfg, &space_id)?;
     space.push_target = if push_target.trim().is_empty() {
         "__all__".to_string()
     } else {
@@ -860,6 +919,9 @@ pub fn rename_space(
         .ok_or_else(|| "Espace introuvable dans Nooki.".to_string())?;
 
     let space_kind = cfg.spaces[idx].kind;
+    if rename_folder && nooki_core::projects::managed(&cfg, &space_id) {
+        return Err("Le dossier interne de Nooki ne peut pas être renommé.".into());
+    }
     let old_path_str = cfg.spaces[idx].path.clone();
     let old_path = Path::new(&old_path_str);
 
@@ -882,7 +944,12 @@ pub fn rename_space(
         } = planned
         {
             // Guard: refuse if another Nooki space already points to the target path or lives inside old_path
-            for other in cfg.spaces.iter().filter(|s| s.id != space_id) {
+            for other in cfg
+                .spaces
+                .iter()
+                .chain(cfg.project_layouts.values().flat_map(|l| &l.roots))
+                .filter(|s| s.id != space_id)
+            {
                 let other_p = fs::canonicalize(&other.path)
                     .unwrap_or_else(|_| Path::new(&other.path).to_path_buf());
                 if other_p == *target_path {

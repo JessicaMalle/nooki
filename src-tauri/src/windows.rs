@@ -121,6 +121,10 @@ fn project_label(space_id: &str) -> String {
     label
 }
 pub fn terminal_access(label: &str, space_id: &str) -> bool {
+    let space_id = space_id
+        .rsplit_once("::root:")
+        .filter(|(_, token)| uuid::Uuid::parse_str(token).is_ok())
+        .map_or(space_id, |(project, _)| project);
     label == "main" || (!space_id.is_empty() && label.starts_with(&project_label(space_id)))
 }
 // Tauri's public event targets are listener-selected. Keep sensitive payloads
@@ -179,6 +183,9 @@ mod tests {
         let space = "123456789012345678901234567890";
         let label = format!("{}docs", project_label(space));
         assert!(terminal_access(&label, space));
+        let root = format!("{space}::root:{}", uuid::Uuid::new_v4());
+        assert!(terminal_access(&label, &root));
+        assert!(!terminal_access(&project_label("other"), &root));
         assert!(can_receive("main", None));
         assert!(!can_receive(&label, None));
         assert!(!can_receive(&label, Some("other")));

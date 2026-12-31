@@ -552,6 +552,7 @@ export interface MigrationSummary {
 }
 
 export interface NookiConfig {
+  project_layouts?: Record<string, { managed: boolean; roots: SpaceEntry[] }>;
   github_session?: string;
   gitnook_session?: string;
   commit_name?: string;

@@ -28,8 +28,9 @@ use docnook_core::models::{
     GitCommitItem, GitDocStatus, PersistedRunSnapshot, RepoSummary, RepoWorkspaceData,
     RunHistoryItem, RunKind, SearchHit, StartHarnessJobResponse, SyncResult,
 };
-use nooki_core::config::{config_guard, find_space_by_id, load_nooki_config, save_nooki_config};
+use nooki_core::config::{config_guard, load_nooki_config, save_nooki_config};
 use nooki_core::models::SpaceKind;
+use nooki_core::projects::root as find_space_by_id;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use uuid::Uuid;
 
@@ -72,11 +73,7 @@ pub async fn open_repo_workspace(
     let space = {
         let _guard = config_guard()?;
         let mut cfg = load_nooki_config()?;
-        let space_ref = cfg
-            .spaces
-            .iter_mut()
-            .find(|s| s.id == repo_id)
-            .ok_or_else(|| format!("Dépôt introuvable: {repo_id}"))?;
+        let space_ref = nooki_core::projects::root_mut(&mut cfg, &repo_id)?;
         space_ref.last_opened_at = Some(Utc::now().timestamp());
         let cloned = space_ref.clone();
         save_nooki_config(&cfg)?;

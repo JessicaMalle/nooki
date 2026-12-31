@@ -173,6 +173,8 @@ pub fn run() {
             commands::spaces::update_modules,
             commands::spaces::set_active_space,
             commands::spaces::add_local_repo,
+            commands::spaces::create_empty_project,
+            commands::spaces::change_project_root,
             commands::spaces::add_multiple_repos,
             commands::spaces::remove_repo,
             commands::spaces::scan_folder,

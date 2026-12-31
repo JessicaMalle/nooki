@@ -7,7 +7,7 @@ import { CommitIdentity, type ProjectAction } from './FirstProject';
 import { RepositoryPicker, sessionKey } from '../forge/RepositoryPicker';
 import { primary, action } from '../forge/ConnectAccount';
 
-type AddTab = 'local' | 'init' | 'clone';
+type AddTab = 'empty' | 'local' | 'init' | 'clone';
 
 interface AddProjectModalProps {
   config: NookiConfig;
@@ -32,6 +32,7 @@ export function AddProjectModal({
   );
   const [parentDir, setParentDir] = useState('');
   const [folderName, setFolderName] = useState('');
+  const [projectName, setProjectName] = useState('');
   const [branch, setBranch] = useState('main');
   const [createReadme, setCreateReadme] = useState(true);
   const [initialCommit, setInitialCommit] = useState(true);
@@ -49,12 +50,13 @@ export function AddProjectModal({
   }, [open]);
 
   return (
-    <Modal open={open} onClose={onClose} title="Ajouter un projet Git" maxWidth="max-w-xl">
+    <Modal open={open} onClose={onClose} title="Ajouter un projet" maxWidth="max-w-xl">
       <div className="p-5 flex flex-col gap-4 text-sm max-h-[76vh] overflow-y-auto">
         <div className="flex gap-1.5 p-1 rounded-xl bg-[var(--bg-elevated)]">
           {(
             [
               ['local', 'Dossier local'],
+              ['empty', 'Sans Git'],
               ['init', 'Nouveau dépôt'],
               ['clone', 'Cloner (GitNook / GitHub / URL)'],
             ] as const
@@ -77,10 +79,35 @@ export function AddProjectModal({
           ))}
         </div>
 
+        {tab === 'empty' && (
+          <form className="flex flex-col gap-3" onSubmit={async (event) => {
+            event.preventDefault();
+            if (busy || !projectName.trim()) return;
+            setBusy(true);
+            setError(null);
+            try {
+              onAdded(await api.createEmptyProject(projectName.trim()));
+              onClose();
+            } catch (e) {
+              setError(String(e));
+            } finally {
+              setBusy(false);
+            }
+          }}>
+            <label htmlFor="project-name">Nom du projet</label>
+            <input id="project-name" required value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              className="px-3 py-2 rounded-lg border bg-[var(--bg-elevated)]" />
+            <p className="text-xs text-[var(--text-secondary)]">
+              Nooki conserve tes documents et tickets sur cet appareil. Tu pourras associer des dossiers ou des dépôts plus tard.
+            </p>
+            <button type="submit" className={primary} disabled={busy || !projectName.trim()}>Créer le projet</button>
+          </form>
+        )}
         {tab === 'local' && (
           <div className="flex flex-col gap-3">
             <p className="text-xs text-[var(--text-secondary)]">
-              Ouvre un dépôt Git existant sur cet appareil ou scanne tout un dossier parent (ex.{' '}
+              Ouvre un dossier avec ou sans Git ou scanne tout un dossier parent (ex.{' '}
               <code>~/Projects/apps</code>) en un clic.
             </p>
             <div className="flex flex-wrap gap-2">

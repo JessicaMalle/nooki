@@ -1,6 +1,7 @@
 use docnook_core::harness::commits::{plan_ai_commits_with_drift, AiCommitPlanResponse};
-use nooki_core::config::{config_guard, find_space_by_id, load_nooki_config, save_nooki_config};
+use nooki_core::config::{config_guard, load_nooki_config, save_nooki_config};
 use nooki_core::credentials::{authenticated, Purpose};
+use nooki_core::projects::root as find_space_by_id;
 use nooki_git::{
     abort_git_operation, add_remote, apply_stash, bisect_mark, bisect_reset, bisect_start,
     cherry_pick_commit, clone_repo, continue_git_operation, create_branch, create_stash,
@@ -34,13 +35,15 @@ fn resolve_repo_path(
         return Ok(p);
     }
     let cfg = load_nooki_config()?;
-    if let Some(sid) = space_id {
-        return Ok(find_space_by_id(&cfg, &sid)?.path.clone());
-    }
-    if let Some(ref active) = cfg.active_space_id {
-        if let Ok(s) = find_space_by_id(&cfg, active) {
-            return Ok(s.path.clone());
+    if let Some(sid) = space_id.or_else(|| cfg.active_space_id.clone()) {
+        let target = find_space_by_id(&cfg, &sid)?;
+        if nooki_core::projects::managed(&cfg, &sid)
+            || (sid.contains("::root:")
+                && !std::path::Path::new(&target.path).join(".git").exists())
+        {
+            return Err("Sélectionne un dépôt Git associé.".into());
         }
+        return Ok(target.path.clone());
     }
     Err("Aucun projet Git sélectionné".to_string())
 }

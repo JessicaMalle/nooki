@@ -14,6 +14,16 @@ Après le choix d’un profil avec Git, l’assistant **Ton premier projet** per
 
 L’identité Git est facultative au démarrage. Le nom et le courriel apparaîtront dans tes commits. Nooki utilise les valeurs déjà configurées dans Git en priorité et conserve les valeurs de secours dans ses réglages.
 
+## Créer un projet sans Git et associer des dépôts
+
+Depuis **Ajouter un projet → Sans Git**, saisis le nom et choisis **Créer le projet**. Les documents utilisent un dossier interne de Nooki et le tableau est privé. Aucun dépôt Git n'est initialisé. Pour travailler dans un dossier existant avec ou sans Git, choisis **Dossier local**.
+
+Dans le projet, **Associer un dossier ou dépôt** ajoute un dossier de travail existant. Sélectionne la racine du clone. Le sélecteur **Dossier actif** change la cible de Git, de la documentation et du terminal dans la fenêtre courante. Les tickets et tâches restent ceux du projet principal. Pour éviter une cible ambiguë, utilise la vue Git du dossier au lieu des raccourcis de la zone de notification.
+
+**Rattacher** rétablit une association après un déplacement. **Détacher** retire seulement le lien vers un dossier supplémentaire. Ferme ses terminaux d'abord. Le dossier principal des anciens projets reste en place pour préserver les documents et tickets existants.
+
+Au passage de la configuration v1 à la v2, Nooki écrit un inventaire et une sauvegarde dans son répertoire de configuration. Pour revenir à la version précédente, quitte Nooki, conserve une copie de la configuration courante, puis restaure le contenu de **config.v1.bak.json** dans **config.json**. Les associations et projets créés après la sauvegarde ne seront plus affichés. Conserve leurs fichiers et la configuration v2.
+
 ## Connecter un compte
 
 - **GitHub** — Dans la version officielle 0.8.0, confirme le compte GitHub CLI ou ouvre **Autres méthodes de connexion** pour utiliser un compte enregistré dans Git ou un jeton personnel. Si tu viens d’installer GitHub CLI, exécute `gh auth login` pour connecter ton compte, puis reviens dans Nooki. Si un dépôt manque, vérifie les droits du compte et du jeton, puis actualise la liste.

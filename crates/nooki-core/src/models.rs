@@ -12,7 +12,7 @@ fn default_auto_sync_interval() -> u64 {
     300
 }
 
-pub const CURRENT_CONFIG_VERSION: u32 = 1;
+pub const CURRENT_CONFIG_VERSION: u32 = 2;
 
 fn default_theme() -> String {
     "system".to_string()
@@ -540,6 +540,8 @@ pub struct NookiConfig {
     #[serde(default)]
     pub config_version: u32,
     pub spaces: Vec<SpaceEntry>,
+    /// Only extra worktrees and managed storage. Legacy project IDs and paths stay intact.
+    pub project_layouts: std::collections::BTreeMap<String, crate::projects::ProjectLayout>,
     pub active_space_id: Option<String>,
     pub sanctuary_space_id: Option<String>,
     #[serde(default)]
@@ -594,6 +596,7 @@ impl Default for NookiConfig {
         Self {
             config_version: CURRENT_CONFIG_VERSION,
             spaces: Vec::new(),
+            project_layouts: Default::default(),
             active_space_id: None,
             sanctuary_space_id: None,
             project_groups: Vec::new(),

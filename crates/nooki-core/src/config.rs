@@ -126,16 +126,25 @@ pub fn load_nooki_config() -> Result<NookiConfig, String> {
     if cfg.config_version < CURRENT_CONFIG_VERSION {
         if let Some(dir) = path.parent() {
             let backup = dir.join(format!("config.v{}.bak.json", cfg.config_version));
+            let report = dir.join(format!("projects.v{}.inventory.json", cfg.config_version));
+            if !report.exists() {
+                write_atomic(
+                    &report,
+                    &serde_json::to_vec_pretty(&crate::projects::inventory(&cfg))
+                        .map_err(|e| e.to_string())?,
+                    Some(0o600),
+                )?;
+            }
             if !backup.exists() {
-                let _ = write_atomic(
+                write_atomic(
                     &backup,
                     &serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?,
                     Some(0o600),
-                );
+                )?;
             }
         }
         cfg.config_version = CURRENT_CONFIG_VERSION;
-        let _ = save_nooki_config(&cfg);
+        save_nooki_config(&cfg)?;
     }
 
     // Enforce safety invariant: code projects can never enable background auto-sync.
@@ -214,6 +223,10 @@ mod tests {
         let loaded = load_nooki_config().unwrap();
         assert_eq!(loaded.config_version, CURRENT_CONFIG_VERSION);
         assert!(tmp.path().join("config.v0.bak.json").is_file());
+        assert!(tmp.path().join("projects.v0.inventory.json").is_file());
+        let migrated = fs::read(&cfg_file).unwrap();
+        load_nooki_config().unwrap();
+        assert_eq!(migrated, fs::read(&cfg_file).unwrap());
 
         unsafe {
             match prev {

@@ -11,6 +11,8 @@
           "update_modules",
           "set_active_space",
           "add_local_repo",
+          "create_empty_project",
+          "change_project_root",
           "add_multiple_repos",
           "remove_repo",
           "scan_folder",

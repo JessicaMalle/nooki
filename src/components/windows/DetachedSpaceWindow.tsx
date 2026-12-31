@@ -51,10 +51,10 @@ export function DetachedSpaceWindow({
   useNookiSync({
     onConfigUpdated: (cfg) => setConfig(cfg),
     onGitStatusChanged: (sid) => {
-      if (sid === spaceId) setRefreshSignal((n) => n + 1);
+      if (sid === spaceId || sid?.startsWith(spaceId + '::root:')) setRefreshSignal((n) => n + 1);
     },
     onSpaceFsChanged: (ev) => {
-      if (ev.space_id === spaceId) setRefreshSignal((n) => n + 1);
+      if (ev.space_id === spaceId || ev.space_id?.startsWith(spaceId + '::root:')) setRefreshSignal((n) => n + 1);
     },
     onTasksUpdated: (sid) => {
       if (sid === spaceId) setRefreshSignal((n) => n + 1);

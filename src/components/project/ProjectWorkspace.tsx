@@ -18,6 +18,7 @@ import { useModules } from '@/context/ModulesContext';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground, getLucideIconById } from '@/lib/projectIcons';
 import { api } from '@/lib/tauri';
+import { ProjectRoots } from './ProjectRoots';
 import type {
   NookiConfig,
   ProjectOpState,
@@ -107,7 +108,24 @@ export function ProjectWorkspace({
   onToast,
 }: ProjectWorkspaceProps) {
   const modules = useModules();
-  const fallbackTab: ProjectTabMode = modules.git
+  const layout = config.project_layouts?.[space.id];
+  const [selected, setSelected] = useState(space.id);
+  const target = selected === space.id ? space : layout?.roots.find(root => root.id === selected);
+  const managed = selected === space.id && !!layout?.managed;
+  const [inspection, setInspection] = useState<{id: string; git: boolean; exists: boolean} | null>(null);
+  useEffect(() => {
+    if (!target || managed) return;
+    let active = true;
+    api.inspectDirectory(target.path).then(result => {
+      if (active) setInspection({id: target.id, git: result.is_git_repo, exists: result.is_dir});
+    }).catch(() => {
+      if (active) setInspection({id: target.id, git: false, exists: false});
+    });
+    return () => { active = false; };
+  }, [target, managed, refreshSignal]);
+  const available = !!target && (managed || (inspection?.id === selected && inspection.exists));
+  const gitAvailable = available && !managed && inspection?.git;
+  const fallbackTab: ProjectTabMode = modules.git && !managed
     ? 'git'
     : modules.docs
       ? 'docs'
@@ -215,7 +233,7 @@ export function ProjectWorkspace({
     let active = true;
     const refreshCount = () => {
       void api
-        .terminalListSessions(space.id)
+        .terminalListSessions(selected)
         .then((list) => {
           if (active) {
             setActiveTerminalCount(list.filter((s) => s.alive).length);
@@ -227,7 +245,7 @@ export function ProjectWorkspace({
 
     let unlisten: (() => void) | null = null;
     void listen<TerminalSessionsChangedEvent>('nooki:terminal-sessions-changed', (ev) => {
-      if (active && ev.payload.space_id === space.id) {
+      if (active && ev.payload.space_id === selected) {
         refreshCount();
       }
     })
@@ -241,7 +259,7 @@ export function ProjectWorkspace({
       active = false;
       unlisten?.();
     };
-  }, [space.id, modules.terminal]);
+  }, [selected, modules.terminal]);
 
   useEffect(() => {
     if (mode === 'git' && !modules.git) setMode(fallbackTab);
@@ -293,7 +311,7 @@ export function ProjectWorkspace({
   const LucideIcon = getLucideIconById(space.lucide_icon);
   const bg = space.color || '#7c3aed';
   const fg = getContrastForeground(bg);
-  const shortPath = formatShortPath(space.path);
+  const shortPath = managed ? 'Local' : formatShortPath(target?.path ?? '');
 
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
@@ -340,7 +358,7 @@ export function ProjectWorkspace({
               </button>
             )}
             <span
-              title={space.path}
+              title={managed ? 'Stockage privé Nooki' : target?.path}
               className="text-[11px] font-mono text-[var(--text-muted)] truncate hidden xl:inline"
             >
               {shortPath}
@@ -663,6 +681,11 @@ export function ProjectWorkspace({
         </div>
       </header>
 
+      <ProjectRoots project={space} roots={layout?.roots ?? []} managed={!!layout?.managed}
+        selected={selected} readOnly={!!isDetached} onSelect={(id) => {
+          setJumpRelPath(null);
+          setSelected(id);
+        }} onChanged={onConfigChanged} onToast={onToast} />
       {/* Active Mode Body */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <Suspense
@@ -672,13 +695,24 @@ export function ProjectWorkspace({
             </div>
           }
         >
-          {mode === 'git' && modules.git && (
+          {['git', 'docs', 'terminal'].includes(mode) && (
+            !available || (mode === 'git' && !gitAvailable) || (mode === 'terminal' && managed)
+          ) && (
+            <div className="m-auto text-center text-sm text-[var(--text-secondary)] p-6">
+              {!managed && target && inspection?.id !== selected ? 'Vérification du dossier…'
+                : !available ? 'Dossier indisponible. Choisis une autre cible ou rattache le dossier déplacé.'
+                : mode === 'terminal' ? 'Associe un dossier de travail pour ouvrir le terminal.'
+                : 'Ce projet peut fonctionner sans Git. Sélectionne un dépôt pour accéder à cette vue.'}
+            </div>
+          )}
+          {mode === 'git' && modules.git && target && gitAvailable && (
             <GitWorkspace
-              space={space}
+              key={selected}
+              space={target}
               config={config}
               opState={opState}
               refreshSignal={refreshSignal}
-              onPatchOp={onPatchOp}
+              onPatchOp={(_, patch) => onPatchOp(space.id, patch)}
               onOpenDocsDriftSync={(relPaths) => {
                 setJumpRelPath(relPaths[0] ?? null);
                 setMode('docs');
@@ -689,10 +723,11 @@ export function ProjectWorkspace({
             />
           )}
 
-          {mode === 'docs' && modules.docs && (
+          {mode === 'docs' && modules.docs && available && (
             <WorkspaceLayout
+              key={selected}
               repos={repos}
-              activeRepoId={space.id}
+              activeRepoId={selected}
               initialRelPath={jumpRelPath}
               embeddedInNooki
               onSwitchRepo={onSwitchRepo}
@@ -726,6 +761,7 @@ export function ProjectWorkspace({
               allSpaces={config.spaces}
               refreshSignal={refreshSignal}
               onJumpToFile={(_sid, rel) => {
+                setSelected(space.id);
                 setJumpRelPath(rel);
                 if (modules.docs) setMode('docs');
               }}
@@ -733,8 +769,8 @@ export function ProjectWorkspace({
             />
           )}
 
-          {mode === 'terminal' && modules.terminal && (
-            <TerminalWorkspace space={space} config={config} onToast={onToast} />
+          {mode === 'terminal' && modules.terminal && available && target && !managed && (
+            <TerminalWorkspace key={selected} space={target} config={config} onToast={onToast} />
           )}
 
           {mode === 'linked_notes' && modules.grimoires && linkedGrimoire && (

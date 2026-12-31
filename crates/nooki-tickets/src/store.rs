@@ -97,8 +97,14 @@ pub fn resolve_project_board_location(
         for space in cfg.spaces.iter().filter(|s| s.kind == SpaceKind::Project) {
             let space_canon =
                 fs::canonicalize(&space.path).unwrap_or_else(|_| PathBuf::from(&space.path));
-            if space_canon == canon_repo {
-                let dir = resolve_board_dir(repo_root, Some(&space.id), space.tickets_storage)?;
+            let linked = cfg.project_layouts.get(&space.id).is_some_and(|layout| {
+                layout
+                    .roots
+                    .iter()
+                    .any(|root| Path::new(&root.path) == canon_repo)
+            });
+            if space_canon == canon_repo || linked {
+                let dir = resolve_board_dir(&space_canon, Some(&space.id), space.tickets_storage)?;
                 return Ok((dir, space.tickets_storage, space.name.clone()));
             }
         }
