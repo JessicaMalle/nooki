@@ -293,6 +293,39 @@ function admin(parent) {
     await refresh();
   };
   edit('Modules du projet', policy.modules, (rights) => update('modules', { rights }));
+  if (!policy.archived) {
+    form(
+      details(parent, 'Créer un profil sans droits'),
+      [['profile', 'Nom du profil']],
+      'Créer',
+      ({ profile }) => update('profile', { profile, rights: {} })
+    );
+    for (const profile of policy.profiles) {
+      edit('Profil · ' + profile.name, profile.rights, (rights) =>
+        update('profile', { profile: profile.name, rights })
+      );
+      const group = details(parent, 'Affecter le profil ' + profile.name);
+      for (const member of policy.members) {
+        const diff = Object.keys(labels)
+          .filter((k) => (member.rights[k] || 0) !== (profile.rights[k] || 0))
+          .map((k) => labels[k] + ' ' + (member.rights[k] || 0) + ' → ' + (profile.rights[k] || 0));
+        group.append(
+          button(
+            member.name +
+              ' · ' +
+              (diff.join(', ') || 'Mêmes niveaux') +
+              ' · remplacer les exceptions',
+            () =>
+              update('assign_profile', {
+                profile: profile.name,
+                accounts: [member.id],
+                overrides: {},
+              })
+          )
+        );
+      }
+    }
+  }
   parent.append(button('Annuler le transfert en attente', () => update('cancel_transfer')));
   for (const person of policy.members)
     parent.append(
@@ -342,7 +375,14 @@ function admin(parent) {
     parent.prepend(p);
   });
   for (const person of policy.members)
-    edit(person.name, person.rights, (rights) => update('grant', { account: person.id, rights }));
+    edit(
+      person.name +
+        (person.profile
+          ? ' · remplacer le profil ' + person.profile + ' par des droits directs'
+          : ''),
+      person.rights,
+      (rights) => update('grant', { account: person.id, rights })
+    );
   for (const person of policy.members)
     parent.append(button('Retirer ' + person.name, () => update('remove', { account: person.id })));
 }

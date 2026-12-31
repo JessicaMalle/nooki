@@ -35,7 +35,8 @@ export interface Policy {
   archived: boolean;
   modules: Rights;
   chat: boolean;
-  members: { id: string; name: string; rights: Rights }[];
+  profiles: { name: string; rights: Rights }[];
+  members: { id: string; name: string; rights: Rights; profile?: string; overrides?: Rights }[];
   invites: { id: string }[];
 }
 export interface Connection {
@@ -52,10 +53,14 @@ function Levels({
   initial,
   onSave,
   button,
+  inherit = false,
+  preview,
 }: {
   initial: Rights;
   onSave: (rights: Rights) => void;
   button: string;
+  inherit?: boolean;
+  preview?: (rights: Rights) => React.ReactNode;
 }) {
   const [rights, set] = useState(initial);
   return (
@@ -65,9 +70,12 @@ function Levels({
           {title}
           <select
             className={input}
-            value={rights[m as keyof Rights] ?? 0}
-            onChange={(e) => set({ ...rights, [m]: Number(e.target.value) })}
+            value={rights[m as keyof Rights] ?? (inherit ? '' : 0)}
+            onChange={(e) =>
+              set({ ...rights, [m]: e.target.value === '' ? undefined : Number(e.target.value) })
+            }
           >
+            {inherit && <option value="">Hériter</option>}
             {['Aucun', 'Lecture', 'Commentaire', 'Modification', 'Gestion'].map((level, i) => (
               <option key={i} value={i}>
                 {level}
@@ -76,6 +84,7 @@ function Levels({
           </select>
         </label>
       ))}
+      {preview?.(rights)}
       <button className={action} onClick={() => onSave(rights)}>
         {button}
       </button>
@@ -83,6 +92,123 @@ function Levels({
   );
 }
 
+function Profiles({
+  policy,
+  update,
+}: {
+  policy: Policy;
+  update: (op: string, fields: object) => void;
+}) {
+  const [name, setName] = useState('');
+  const [accounts, setAccounts] = useState<string[]>([]);
+  const selected = policy.profiles.find((p) => p.name === name.trim());
+  const changes = (members: Policy['members'], base: Rights, overrides?: Rights) => (
+    <div className="w-full text-xs">
+      {members.map((m) => {
+        const diff = (Object.keys(modules) as (keyof Rights)[]).flatMap((k) => {
+          const max = policy.rights[k] ?? 0;
+          const before = Math.min(max, m.rights[k] ?? 0),
+            after = Math.min(max, (overrides ?? m.overrides)?.[k] ?? base[k] ?? 0);
+          return before === after ? [] : [modules[k] + ' ' + before + ' → ' + after];
+        });
+        return (
+          <p key={m.id}>
+            {m.name} · {diff.join(', ') || 'Aucun changement effectif'}
+          </p>
+        );
+      })}
+    </div>
+  );
+  return (
+    <details>
+      <summary>Profils et exceptions</summary>
+      <p className="text-xs">
+        Les profils appartiennent à ce projet. Une exception individuelle remplace le niveau hérité.
+        Le niveau du projet fixe le plafond.
+      </p>
+      {policy.profiles.map((p) => (
+        <button
+          key={p.name}
+          className={action}
+          onClick={() => {
+            setAccounts([]);
+            setName(p.name);
+          }}
+        >
+          {p.name}
+        </button>
+      ))}
+      <input
+        className={input}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Nom du profil"
+      />
+      {name.trim() && (
+        <Levels
+          key={selected?.name ?? ''}
+          initial={selected?.rights ?? {}}
+          button={selected ? 'Modifier le profil' : 'Créer le profil'}
+          onSave={(rights) => update('profile', { profile: name.trim(), rights })}
+          preview={(rights) =>
+            changes(
+              policy.members.filter((m) => m.profile === name.trim()),
+              rights
+            )
+          }
+        />
+      )}
+      {selected && (
+        <>
+          <button
+            className={action}
+            onClick={() => update('delete_profile', { profile: selected.name })}
+          >
+            Supprimer le profil inutilisé
+          </button>
+          <p>Choisir les destinataires et leurs exceptions communes</p>
+          {policy.members.map((m) => (
+            <label key={m.id} className="block">
+              <input
+                type="checkbox"
+                checked={accounts.includes(m.id)}
+                onChange={(e) =>
+                  setAccounts(
+                    e.target.checked ? [...accounts, m.id] : accounts.filter((id) => id !== m.id)
+                  )
+                }
+              />{' '}
+              {m.name} · {m.profile || 'Droits directs'}
+            </label>
+          ))}
+          {!!accounts.length && (
+            <Levels
+              key={selected.name + accounts.join()}
+              inherit
+              initial={
+                accounts.length === 1
+                  ? (policy.members.find((m) => m.id === accounts[0] && m.profile === selected.name)
+                      ?.overrides ?? {})
+                  : {}
+              }
+              preview={(overrides) =>
+                changes(
+                  policy.members.filter((m) => accounts.includes(m.id)),
+                  selected.rights,
+                  overrides
+                )
+              }
+              button="Appliquer le profil et remplacer les exceptions"
+              onSave={(overrides) =>
+                update('assign_profile', { profile: selected.name, accounts, overrides })
+              }
+            />
+          )}
+        </>
+      )}
+    </details>
+  );
+}
 interface Preview {
   team: string;
   project: string;
@@ -447,6 +573,7 @@ export function Teams({ address, projectId }: { address: string | null; projectI
             {policy?.owner && (
               <details key={selected + policy.version}>
                 <summary>Gérer les modules et les accès</summary>
+                {!policy.archived && <Profiles policy={policy} update={update} />}
                 <button className={action} onClick={() => update('cancel_transfer')}>
                   Annuler le transfert en attente
                 </button>
@@ -518,13 +645,15 @@ export function Teams({ address, projectId }: { address: string | null; projectI
                 ))}
                 {policy.members.map((m) => (
                   <div key={m.id} className="border-t py-2">
-                    {m.name}{' '}
+                    {m.name} · {m.profile || 'Droits directs'}{' '}
                     <button className={action} onClick={() => update('remove', { account: m.id })}>
                       Retirer
                     </button>
                     <Levels
                       initial={m.rights}
-                      button="Mettre à jour"
+                      button={
+                        m.profile ? 'Remplacer le profil par des droits directs' : 'Mettre à jour'
+                      }
                       onSave={(rights) => update('grant', { account: m.id, rights })}
                     />
                     <details className="text-xs">

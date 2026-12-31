@@ -26,6 +26,8 @@ pub(crate) fn init(conn: &Connection) -> Result<()> {
     CREATE TABLE IF NOT EXISTS grants(project TEXT,account TEXT,rights TEXT,PRIMARY KEY(project,account));
     CREATE TABLE IF NOT EXISTS invites(fingerprint BLOB PRIMARY KEY,project TEXT,rights TEXT,expires INTEGER,issuer TEXT,reference TEXT);
     CREATE TABLE IF NOT EXISTS handovers(team TEXT PRIMARY KEY,project TEXT,issuer TEXT,account TEXT,expires INTEGER);
+    CREATE TABLE IF NOT EXISTS profiles(project TEXT,name TEXT,rights TEXT,PRIMARY KEY(project,name));
+    CREATE TABLE IF NOT EXISTS assignments(project TEXT,account TEXT,profile TEXT,overrides TEXT,PRIMARY KEY(project,account));
     CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,actor TEXT,action TEXT,project TEXT,at INTEGER DEFAULT(unixepoch()));
     INSERT OR IGNORE INTO accounts VALUES('owner','Propriétaire');").map_err(err)
 }
@@ -44,7 +46,7 @@ pub(crate) fn field<'a>(input: &'a Value, k: &str) -> Result<&'a str> {
         .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
         .ok_or_else(|| format!("Champ invalide · {k}"))
 }
-fn levels(v: &Value) -> Result<String> {
+pub(crate) fn levels(v: &Value) -> Result<String> {
     let rights: Rights = serde_json::from_value(v.clone()).map_err(err)?;
     if rights
         .iter()
@@ -349,7 +351,8 @@ impl Database {
                             result["handover"]=tx.query_row("SELECT EXISTS(SELECT 1 FROM handovers WHERE project=? AND account=? AND expires>unixepoch())",params![project,user],|r|r.get::<_,bool>(0)).map_err(err)?.into();
                             if access.owner{
                                 result["repoAccess"]=query(&tx,"SELECT json_object('repo',repo,'account',account) FROM repo_access WHERE project=?",[project])?;
-                                result["members"]=query(&tx,"SELECT json_object('id',a.id,'name',a.name,'rights',json(g.rights)) FROM accounts a JOIN grants g ON g.account=a.id WHERE g.project=?",[project])?;
+                                result["members"]=query(&tx,"SELECT json_object('id',a.id,'name',a.name,'rights',json(g.rights),'profile',s.profile,'overrides',json(s.overrides)) FROM accounts a JOIN grants g ON g.account=a.id LEFT JOIN assignments s ON s.project=g.project AND s.account=g.account WHERE g.project=?",[project])?;
+                                result["profiles"]=query(&tx,"SELECT json_object('name',name,'rights',json(rights)) FROM profiles WHERE project=? ORDER BY name",[project])?;
                                 result["invites"]=query(&tx,"SELECT json_object('id',reference,'expires',expires) FROM invites WHERE project=? AND expires>unixepoch()",[project])?;
                                 result["modules"]=tx.query_row("SELECT rights FROM projects WHERE id=?",[project],|row|row.get::<_,String>(0)).map_err(err).and_then(|v|serde_json::from_str(&v).map_err(err))?;
                                 result["chat"]=tx.query_row("SELECT chat FROM teams WHERE id=(SELECT team FROM projects WHERE id=?)",[project],|r|r.get::<_,bool>(0)).map_err(err)?.into();
@@ -364,6 +367,7 @@ impl Database {
                         "policy_update" if access.owner=>{
                             if input["version"]!=access.version{return Err("Actualise les droits avant de continuer.".into());}
                             match field(&input,"op")?{
+                                "profile"|"assign_profile"|"delete_profile" if !access.archived=>crate::profiles::update(&tx,project,&input)?,
                                 "repository"|"repository_access" if !access.archived && access.level("git")==4=>crate::repositories::update(&tx,project,&input)?,
                                 "modules"=>{tx.execute("UPDATE projects SET rights=? WHERE id=?",params![levels(&input["rights"])?,project]).map_err(err)?;},
                                 "grant"=>{tx.execute("UPDATE grants SET rights=? WHERE project=? AND account=?",params![levels(&input["rights"])?,project,field(&input,"account")?]).map_err(err)?;},
@@ -385,6 +389,7 @@ impl Database {
                                 "modules"|"archive"=>{tx.execute("DELETE FROM mandates WHERE project=?",[project]).map_err(err)?;},
                                 "grant"=>{
                                     let account=field(&input,"account")?;
+                                    tx.execute("DELETE FROM assignments WHERE project=? AND account=?",params![project,account]).map_err(err)?;
                                     tx.execute("DELETE FROM mandates WHERE project=? AND issuer=?",params![project,account]).map_err(err)?;
                                 },
                                 _=>{}
@@ -422,6 +427,7 @@ fn remove_member(tx: &Transaction<'_>, project: &str, account: &str) -> Result<(
         "DELETE FROM notice_read WHERE project=? AND account=?",
         "DELETE FROM muted WHERE project=? AND account=?",
         "DELETE FROM handovers WHERE project=? AND account=?",
+        "DELETE FROM assignments WHERE project=? AND account=?",
     ] {
         tx.execute(sql, params![project, account]).map_err(err)?;
     }
@@ -440,6 +446,7 @@ fn transfer(tx: &Transaction<'_>, project: &str, owner: &str, successor: &str) -
     .map_err(err)?;
     for sql in [
         "DELETE FROM grants WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
+        "DELETE FROM assignments WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
         "DELETE FROM presence WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
         "DELETE FROM repo_access WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
     ]{tx.execute(sql,params![team,owner,successor]).map_err(err)?;}

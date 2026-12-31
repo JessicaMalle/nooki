@@ -2,6 +2,7 @@
 mod access;
 mod agents;
 pub mod journal;
+mod profiles;
 mod records;
 mod repositories;
 use axum::{
