@@ -1,0 +1,49 @@
+---
+title: Essayer le serveur de collaboration
+icon: 🛠️
+status: draft
+order: 4
+tags:
+  - collaboration
+  - serveur
+---
+
+> [!IMPORTANT]
+> Version de développement. Utiliser une instance isolée et des données fictives. Les [spécifications](../01-overview/collaboration/index.md) décrivent également des fonctions à venir.
+
+## Démarrer en local
+
+Depuis la fenêtre principale d'un projet, ouvrir **Équipe → Héberger sur cet ordinateur**. Choisir un port libre puis **Démarrer**. La fenêtre affiche l'adresse du service. Laisser Nooki en arrière-plan pour conserver l'accès. La veille de l'ordinateur interrompt la connexion.
+
+Pour une instance autonome, depuis la racine du dépôt, choisir un dossier privé accessible en écriture et exécuter les commandes suivantes dans PowerShell.
+
+```powershell
+$env:NOOKI_DATA = Join-Path $HOME 'nooki-pilote'
+cargo run --locked -p nooki-server
+```
+
+Le service écoute sur `127.0.0.1:7490`. Vérifier la réponse JSON sur `/api/v1/capabilities`. Deux processus ne doivent pas ouvrir les mêmes données. Choisir un port distinct pour tester un second service.
+
+## Docker et réseau
+
+Le fichier Compose publie uniquement le port local 7490. Configurer sur l'hôte un proxy inverse HTTPS vers ce port. Indiquer son origine publique exacte sans chemin et avec un certificat reconnu par les appareils. Le port interne transporte du HTTP. Ne pas l'exposer directement à Internet.
+
+```powershell
+$env:NOOKI_ORIGIN = 'https://collaboration.example.org'
+docker compose -f crates/nooki-server/compose.yaml up --build -d
+```
+
+Remplacer le domaine d'exemple par celui de l'instance. Si la page des capacités ne répond pas sur un second poste, vérifier la résolution du nom, le certificat, le proxy et la disponibilité de la machine. L'application ne configure ni DNS ni pare-feu.
+
+## Sauvegarder et restaurer
+
+Dans Desktop, **Sauvegarder** crée une copie SQLite à l'emplacement affiché. Protéger cette copie comme les données de l'équipe. Pour le binaire autonome, arrêter le service avant la commande de sauvegarde. Restaurer dans un nouveau dossier.
+
+```powershell
+$copie = Join-Path $HOME 'nooki-pilote-backup.sqlite'
+cargo run --locked -p nooki-server -- backup $copie
+$env:NOOKI_DATA = Join-Path $HOME 'nooki-pilote-restaure'
+cargo run --locked -p nooki-server -- restore $copie
+```
+
+Le service refuse une destination existante. Contrôler les projets et les accès restaurés avant de reprendre les écritures. Ne jamais exploiter simultanément la copie et l'original. Les configurations privées, les clones et les modifications non reçues restent sur chaque poste.

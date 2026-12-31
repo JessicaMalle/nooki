@@ -155,6 +155,7 @@ pub fn run() {
             }
         })
         .manage(MultiSpaceWatcher::default())
+        .manage(commands::collab::Host::default())
         .manage(Arc::new(HarnessManager::default()))
         .manage(windows::PrivateStreams::default())
         .manage(terminal_manager)
@@ -167,6 +168,7 @@ pub fn run() {
             // Unified Nooki Spaces, Config, Modules, Search & Multi-Window
             commands::spaces::get_nooki_config,
             commands::collab::collaboration_local,
+            commands::collab::collaboration_host,
             commands::spaces::forget_credential,
             commands::spaces::set_app_icon_preview,
             commands::spaces::save_nooki_config_cmd,

@@ -2,6 +2,7 @@
 members = [
   "crates/nooki-core",
   "crates/nooki-collab",
+  "crates/nooki-server",
   "crates/nooki-git",
   "crates/nooki-forge",
   "crates/nooki-notes",

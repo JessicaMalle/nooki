@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FolderPlus } from 'lucide-react';
+import { Collaboration } from '@/components/collaboration/Collaboration';
 import { api, pickDirectory } from '@/lib/tauri';
 import type { SpaceEntry } from '@/types';
 
@@ -59,6 +60,7 @@ export function ProjectRoots({ project, roots, managed, selected, readOnly, onSe
         </>)}
       </>}
       <span className="ml-auto truncate text-[var(--text-muted)]">Tickets et tâches communs au projet</span>
+      {!readOnly && <Collaboration projectId={project.id}/>}
     </div>
   );
 }

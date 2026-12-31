@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectRoots } from './ProjectRoots';
 import { api } from '@/lib/tauri';
 import type { SpaceEntry } from '@/types';
+vi.mock('@/components/collaboration/Collaboration', () => ({Collaboration:()=>null}));
 
 vi.mock('@/lib/tauri', () => ({
   pickDirectory: vi.fn(async () => '/work/mobile'),

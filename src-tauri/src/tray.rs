@@ -110,6 +110,35 @@ pub fn setup_tray(
                 let _ = app.emit("tray-check-updates", ());
             }
             "quit" => {
+                let host = app.state::<crate::commands::collab::Host>();
+                let Ok(service) = host.0.try_lock() else {
+                    return;
+                };
+                if service.is_some() {
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+                    let handle = app.clone();
+                    app.dialog()
+                        .message(
+                            "Quitter interrompt la synchronisation de l’équipe et l’accès Web.",
+                        )
+                        .title("Nooki Server")
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            "Arrêter et quitter".into(),
+                            "Rester en ligne".into(),
+                        ))
+                        .show(move |confirmed| {
+                            if confirmed {
+                                tauri::async_runtime::spawn(async move {
+                                    let host = handle.state::<crate::commands::collab::Host>();
+                                    if let Some(server) = host.0.lock().await.take() {
+                                        let _ = server.shutdown().await;
+                                    }
+                                    handle.exit(0);
+                                });
+                            }
+                        });
+                    return;
+                }
                 if let Some(s) = app.try_state::<Arc<SshManager>>() {
                     s.disconnect_all_blocking_safe();
                 }

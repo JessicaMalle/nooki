@@ -13,6 +13,7 @@
           "add_local_repo",
           "create_empty_project",
           "collaboration_local",
+          "collaboration_host",
           "change_project_root",
           "add_multiple_repos",
           "remove_repo",

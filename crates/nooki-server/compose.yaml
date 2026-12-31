@@ -1,0 +1,15 @@
+services:
+  nooki:
+    build:
+      context: ../..
+      dockerfile: crates/nooki-server/Dockerfile
+    environment:
+      NOOKI_ORIGIN: ${NOOKI_ORIGIN:?Indiquer une origine HTTPS sans chemin}
+    ports:
+      - "127.0.0.1:7490:7490"
+    volumes:
+      - nooki-data:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+volumes:
+  nooki-data:
