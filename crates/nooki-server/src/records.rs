@@ -32,7 +32,10 @@ fn validate(
 ) -> Result<()> {
     if !r.fields.values().all(Value::is_string)
         || r.fields.len() > 32
-        || !matches!(r.kind.as_str(), "ticket" | "task" | "comment")
+        || !matches!(
+            r.kind.as_str(),
+            "ticket" | "task" | "comment" | "page" | "note" | "file"
+        )
     {
         return Err("Objet invalide".into());
     }
@@ -55,6 +58,12 @@ fn validate(
     } else {
         r.fields.remove("number");
         r.fields.insert("author".into(), user.into());
+    }
+    if r.kind == "file" {
+        let complete:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM blobs WHERE project=? AND id=? AND owner=? AND length(data)=size)",params![project,r.id,user],|row|row.get(0)).map_err(err)?;
+        if !complete || old.is_some() {
+            return Err("Fichier incomplet ou déjà publié".into());
+        }
     }
     if r.kind == "comment" {
         let parent = r
@@ -134,6 +143,91 @@ pub fn mutate(
     serde_json::to_value(outcome).map_err(err)
 }
 
+pub fn content(
+    tx: &Transaction<'_>,
+    project: &str,
+    user: &str,
+    access: &Access,
+    input: &Value,
+) -> Result<Value> {
+    let id = crate::access::field(input, "id")?;
+    let existing = journal::read(tx, project, id, None)?;
+    if input["action"] == "upload" {
+        if access.archived || access.level("file") < 3 || existing.is_some() {
+            return Err(DENIED.into());
+        }
+        let size = input["size"]
+            .as_i64()
+            .filter(|n| (1..=12_000_000).contains(n))
+            .ok_or("Fichier trop volumineux")?;
+        let chunk = input["chunk"]
+            .as_str()
+            .filter(|s| {
+                s.len() <= 131072
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+            })
+            .ok_or("Fragment invalide")?;
+        tx.execute("DELETE FROM blobs WHERE project=? AND updated<unixepoch()-86400 AND NOT EXISTS(SELECT 1 FROM events e WHERE e.project=blobs.project AND e.entity=blobs.id)",[project]).map_err(err)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO blobs VALUES(?,?,?,'',?,unixepoch())",
+            params![project, id, user, size],
+        )
+        .map_err(err)?;
+        let quota: i64 = tx
+            .query_row(
+                "SELECT sum(size) FROM blobs WHERE project=?",
+                [project],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        if quota > 128_000_000 {
+            return Err("Quota du projet atteint".into());
+        }
+        let offset: i64 = tx
+            .query_row(
+                "SELECT length(data) FROM blobs WHERE project=? AND id=? AND owner=? AND size=?",
+                params![project, id, user, size],
+                |r| r.get(0),
+            )
+            .map_err(|_| DENIED)?;
+        if input["offset"] != offset {
+            return Ok(json!({"offset":offset}));
+        }
+        let end = offset + chunk.len() as i64;
+        if end > size {
+            return Err("Taille dépassée".into());
+        }
+        tx.execute(
+            "UPDATE blobs SET data=data||?,updated=unixepoch() WHERE project=? AND id=?",
+            params![chunk, project, id],
+        )
+        .map_err(err)?;
+        return Ok(json!({"offset":end}));
+    }
+    let item = existing
+        .filter(|r| !r.deleted && visible(access, r, user))
+        .ok_or(DENIED)?;
+    if input["action"] == "download" && item.kind == "file" {
+        let data: String = tx
+            .query_row(
+                "SELECT data FROM blobs WHERE project=? AND id=? AND size=length(data)",
+                [project, id],
+                |row| row.get(0),
+            )
+            .map_err(|_| DENIED)?;
+        return Ok(json!({"data":data}));
+    }
+    if input["action"] == "history" && matches!(item.kind.as_str(), "page" | "note") {
+        return crate::access::query(
+            tx,
+            "SELECT body FROM events WHERE project=? AND entity=? ORDER BY revision DESC LIMIT 20",
+            [project, id],
+        );
+    }
+    Err(DENIED.into())
+}
+
 pub fn changes(
     tx: &Transaction<'_>,
     project: &str,
@@ -190,6 +284,38 @@ mod tests {
     use super::*;
     use crate::Database;
     use nooki_collab::{id, Outcome};
+    #[test]
+    fn interrupted_upload_is_invisible_and_retries_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        let admin = db.owner_session().unwrap();
+        let project = db
+            .action(
+                &admin,
+                json!({"action":"create","team":"T","name":"Board","rights":{"file":4}}),
+            )
+            .unwrap()["project"]
+            .clone();
+        let mut part =
+            json!({"action":"upload","id":"f","project":project,"chunk":"YQ","offset":0,"size":4});
+        for _ in 0..2 {
+            assert_eq!(db.action(&admin, part.clone()).unwrap()["offset"], 2);
+        }
+        let publish = json!({"action":"apply","project":project,"change":{"key":"o","edit":{"kind":"file","revision":0,"id":"f","fields":{"title":"a"}}}});
+        assert!(db.action(&admin, publish.clone()).is_err());
+        part["offset"] = 2.into();
+        part["chunk"] = "==".into();
+        db.action(&admin, part).unwrap();
+        db.action(&admin, publish).unwrap();
+        assert_eq!(
+            db.action(
+                &admin,
+                json!({"action":"download","id":"f","project":project})
+            )
+            .unwrap()["data"],
+            "YQ=="
+        );
+    }
     #[test]
     fn two_clients_reconnect_merge_and_arbitrate() {
         let dir = tempfile::tempdir().unwrap();

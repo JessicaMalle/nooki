@@ -12,6 +12,7 @@ pub(crate) const DENIED: &str = "Accès refusé";
 
 pub(crate) fn init(conn: &Connection) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,name TEXT);
+    CREATE TABLE IF NOT EXISTS blobs(project TEXT,id TEXT,owner TEXT,data TEXT,size INTEGER,updated INTEGER,PRIMARY KEY(project,id));
     CREATE TABLE IF NOT EXISTS sessions(fingerprint BLOB PRIMARY KEY,account TEXT,expires INTEGER,device TEXT);
     CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,owner TEXT,chat INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,team TEXT,name TEXT,rights TEXT,version INTEGER DEFAULT 1,archived INTEGER DEFAULT 0);
@@ -174,6 +175,7 @@ impl Database {
                     let access=access(&tx,&user,project)?;
                     match action{
                         "changes"=>crate::records::changes(&tx,project,&user,&access,&input)?,
+                        "upload"|"download"|"history"=>crate::records::content(&tx,project,&user,&access,&input)?,
                         "apply"=>crate::records::mutate(&tx,project,&user,&access,&input)?,
                         "policy"=>{
                             let mut result=json!({"version":access.version,"rights":access.rights,"owner":access.owner,"archived":access.archived});

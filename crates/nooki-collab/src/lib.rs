@@ -51,6 +51,30 @@ pub enum Outcome {
     Rejected(String),
 }
 
+// Conservatively merge independent Markdown paragraphs. Structural changes
+// require review when both authors edited the body.
+fn paragraphs(base: Option<&Value>, a: Option<&Value>, b: Option<&Value>) -> Option<Value> {
+    let split = |s: &Value| {
+        s.as_str()
+            .map(|t| t.split("\n\n").map(String::from).collect::<Vec<_>>())
+    };
+    let (base, a, b) = (split(base?)?, split(a?)?, split(b?)?);
+    if base.len() != a.len() || a.len() != b.len() {
+        return None;
+    }
+    let mut result = vec![];
+    for ((old, left), right) in base.into_iter().zip(a).zip(b) {
+        if left == old {
+            result.push(right);
+        } else if right == old || left == right {
+            result.push(left);
+        } else {
+            return None;
+        }
+    }
+    Some(result.join("\n\n").into())
+}
+
 /// Compare against the authoritative base revision, never against a client clock.
 pub fn merge(
     base: &Record,
@@ -89,6 +113,12 @@ pub fn merge(
             continue;
         }
         if before != theirs {
+            if matches!(base.kind.as_str(), "page" | "note") && key == "body" {
+                if let Some(text) = paragraphs(before, ours, theirs) {
+                    result.fields.insert(key.clone(), text);
+                    continue;
+                }
+            }
             conflicts.push(key.clone());
             continue;
         }
@@ -111,6 +141,20 @@ pub fn merge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn independent_paragraphs_and_overlaps() {
+        let base = Value::from("a\n\nb");
+        let a = Value::from("A\n\nb");
+        let b = Value::from("a\n\nB");
+        assert_eq!(
+            paragraphs(Some(&base), Some(&a), Some(&b)),
+            Some("A\n\nB".into())
+        );
+        assert_eq!(
+            paragraphs(Some(&base), Some(&a), Some(&Value::from("X\n\nb"))),
+            None
+        );
+    }
     #[test]
     fn conflicts_do_not_depend_on_clocks() {
         let a = Record {

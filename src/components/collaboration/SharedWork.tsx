@@ -4,7 +4,8 @@ import { api } from '@/lib/tauri';
 import type { Ticket } from '@/types';
 import { action, primary } from '@/components/forge/ConnectAccount';
 import { local, Queue, visibleRecords, type Scope, type SharedRecord, type Replica } from './Replica';
-import type { Connection, Rights } from './Teams';
+import type { Connection, Rights, Send } from './Teams';
+import { Contents } from './Contents';
 
 export type Save = (record:SharedRecord)=>Promise<void>;
 export function createRecord(kind:string,fields:Record<string,string>):SharedRecord {
@@ -71,7 +72,7 @@ export function Board({records,save,level}:{records:SharedRecord[];save:Save;lev
   </section>;
 }
 
-export function SharedWork({connection,project,localId}:{connection:Connection;project:string;localId:string}){
+export function SharedWork({connection,project,localId,send}:{connection:Connection;project:string;localId:string;send:Send}){
   const scope=useMemo<Scope>(()=>[connection.origin,connection.user,project],[connection,project]);
   const cache=JSON.stringify(scope)+'.rights';
   const [rights,setRights]=useState<Rights>(()=>JSON.parse(localStorage.getItem(cache)??'{}'));
@@ -118,6 +119,7 @@ export function SharedWork({connection,project,localId}:{connection:Connection;p
     }}/>
     {error && <p role="alert" className="text-xs">{error}</p>}
     {!!rights.ticket && <Board records={records} level={rights.ticket} save={save}/>}
+    <Contents send={send} records={records} rights={rights} save={save}/>
     {(rights.ticket??0)>=4 && <details>
       <summary>Copier des tickets locaux dans le projet partagé</summary>
       <p className="text-xs">Choisis les tickets à copier. Les originaux resteront indépendants. Vérifie les informations avant publication.</p>

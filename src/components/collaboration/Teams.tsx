@@ -136,6 +136,6 @@ export function Teams({address,projectId}:{address:string|null;projectId:string}
       </details>}
     </>}
     </fieldset>
-    {connection && selected && <SharedWork key={connection.device+selected} connection={connection} project={selected} localId={projectId}/>}
+    {connection && selected && <SharedWork key={connection.device+selected} connection={connection} project={selected} localId={projectId} send={send}/>}
   </div>;
 }
