@@ -13,6 +13,9 @@ pub(crate) const DENIED: &str = "Accès refusé";
 pub(crate) fn init(conn: &Connection) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,name TEXT);
     CREATE TABLE IF NOT EXISTS presence(project TEXT,account TEXT,status TEXT,seen INTEGER,PRIMARY KEY(project,account));
+    CREATE TABLE IF NOT EXISTS mandates(fingerprint BLOB PRIMARY KEY,project TEXT,ticket TEXT,issuer TEXT,name TEXT,expires INTEGER,claimed INTEGER);
+    CREATE TABLE IF NOT EXISTS repositories(project TEXT,id TEXT,name TEXT,url TEXT,PRIMARY KEY(project,id));
+    CREATE TABLE IF NOT EXISTS repo_access(project TEXT,repo TEXT,account TEXT,PRIMARY KEY(project,repo,account));
     CREATE TABLE IF NOT EXISTS blobs(project TEXT,id TEXT,owner TEXT,data TEXT,size INTEGER,updated INTEGER,PRIMARY KEY(project,id));
     CREATE TABLE IF NOT EXISTS sessions(fingerprint BLOB PRIMARY KEY,account TEXT,expires INTEGER,device TEXT);
     CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,owner TEXT,chat INTEGER DEFAULT 0);
@@ -22,12 +25,12 @@ pub(crate) fn init(conn: &Connection) -> Result<()> {
     CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,actor TEXT,action TEXT,project TEXT,at INTEGER DEFAULT(unixepoch()));
     INSERT OR IGNORE INTO accounts VALUES('owner','Propriétaire');").map_err(err)
 }
-fn digest(token: &str) -> Vec<u8> {
+pub(crate) fn digest(token: &str) -> Vec<u8> {
     ring::digest::digest(&ring::digest::SHA256, token.as_bytes())
         .as_ref()
         .to_vec()
 }
-fn secret() -> String {
+pub(crate) fn secret() -> String {
     format!("{}{}", id(), id())
 }
 pub(crate) fn field<'a>(input: &'a Value, k: &str) -> Result<&'a str> {
@@ -69,6 +72,7 @@ pub(crate) fn query(db: &Connection, sql: &str, bindings: impl rusqlite::Params)
 }
 
 pub(crate) struct Access {
+    pub repositories: Value,
     pub owner: bool,
     pub rights: Rights,
     pub version: i64,
@@ -99,6 +103,11 @@ pub(crate) fn access(tx: &Transaction<'_>, user: &str, project: &str) -> Result<
         rights.insert("chat".into(), 0);
     }
     Ok(Access {
+        repositories: if rights.get("git").copied().unwrap_or_default() > 0 {
+            query(tx,"SELECT json_object('id',r.id,'name',r.name,'url',r.url) FROM repositories r WHERE r.project=? AND (? OR EXISTS(SELECT 1 FROM repo_access a WHERE a.project=r.project AND a.repo=r.id AND a.account=?)) ORDER BY r.name",params![project,owner,user])?
+        } else {
+            json!([])
+        },
         owner,
         rights,
         version,
@@ -121,7 +130,9 @@ impl Database {
             )
             .optional()
             .map_err(err)?;
-        let response = if action == "accept" {
+        let response = if action == "agent" {
+            crate::agents::run(&tx, token, &input)?
+        } else if action == "accept" {
             let proof = digest(field(&input, "invite")?);
             let (project,grant):(String,String)=tx.query_row("SELECT i.project,i.rights FROM invites i JOIN projects p ON p.id=i.project JOIN teams t ON t.id=p.team WHERE fingerprint=? AND expires>unixepoch() AND issuer=t.owner AND p.archived=0",[&proof],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Invitation expirée ou indisponible")?;
             let account = match actor {
@@ -176,6 +187,7 @@ impl Database {
                     let access=access(&tx,&user,project)?;
                     match action{
                         "changes"=>crate::records::changes(&tx,project,&user,&access,&input)?,
+                        "mandate"|"cancel_mandate"=>crate::agents::mandate(&tx,project,&user,&input)?,
                         "presence" if access.level("chat")>0=>{
                             let status=field(&input,"status")?;
                             if !matches!(status,"available"|"busy"|"away"|"invisible"){return Err("État invalide".into());}
@@ -185,8 +197,9 @@ impl Database {
                         "upload"|"download"|"history"=>crate::records::content(&tx,project,&user,&access,&input)?,
                         "apply"=>crate::records::mutate(&tx,project,&user,&access,&input)?,
                         "policy"=>{
-                            let mut result=json!({"version":access.version,"rights":access.rights,"owner":access.owner,"archived":access.archived});
+                            let mut result=json!({"version":access.version,"rights":access.rights,"owner":access.owner,"archived":access.archived,"repositories":access.repositories});
                             if access.owner{
+                                result["repoAccess"]=query(&tx,"SELECT json_object('repo',repo,'account',account) FROM repo_access WHERE project=?",[project])?;
                                 result["members"]=query(&tx,"SELECT json_object('id',a.id,'name',a.name,'rights',json(g.rights)) FROM accounts a JOIN grants g ON g.account=a.id WHERE g.project=?",[project])?;
                                 result["invites"]=query(&tx,"SELECT json_object('id',reference,'expires',expires) FROM invites WHERE project=? AND expires>unixepoch()",[project])?;
                                 result["modules"]=tx.query_row("SELECT rights FROM projects WHERE id=?",[project],|row|row.get::<_,String>(0)).map_err(err).and_then(|v|serde_json::from_str(&v).map_err(err))?;
@@ -202,6 +215,7 @@ impl Database {
                         "policy_update" if access.owner=>{
                             if input["version"]!=access.version{return Err("Actualise les droits avant de continuer.".into());}
                             match field(&input,"op")?{
+                                "repository"|"repository_access" if !access.archived && access.level("git")==4=>crate::repositories::update(&tx,project,&input)?,
                                 "modules"=>{tx.execute("UPDATE projects SET rights=? WHERE id=?",params![levels(&input["rights"])?,project]).map_err(err)?;},
                                 "grant"=>{tx.execute("UPDATE grants SET rights=? WHERE project=? AND account=?",params![levels(&input["rights"])?,project,field(&input,"account")?]).map_err(err)?;},
                                 "remove"=>{tx.execute("DELETE FROM grants WHERE project=? AND account=?",params![project,field(&input,"account")?]).map_err(err)?;},
@@ -212,6 +226,15 @@ impl Database {
                                     tx.execute("UPDATE projects SET version=version+1 WHERE team=(SELECT team FROM projects WHERE id=?) AND id<>?",[project,project]).map_err(err)?;
                                 },
                                 _=>return Err(DENIED.into())
+                            }
+                            match field(&input,"op")?{
+                                "modules"|"archive"=>{tx.execute("DELETE FROM mandates WHERE project=?",[project]).map_err(err)?;},
+                                "grant"|"remove"=>{
+                                    let account=field(&input,"account")?;
+                                    tx.execute("DELETE FROM mandates WHERE project=? AND issuer=?",params![project,account]).map_err(err)?;
+                                    if input["op"]=="remove"{tx.execute("DELETE FROM repo_access WHERE project=? AND account=?",params![project,account]).map_err(err)?;}
+                                },
+                                _=>{}
                             }
                             tx.execute("UPDATE projects SET version=version+1 WHERE id=?",[project]).map_err(err)?;
                             tx.execute("INSERT INTO audit(actor,action,project) VALUES(?,?,?)",params![user,field(&input,"op")?,project]).map_err(err)?;

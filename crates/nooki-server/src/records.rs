@@ -18,6 +18,16 @@ fn module(r: &Record) -> &str {
 }
 
 fn visible(access: &Access, r: &Record, user: &str) -> bool {
+    if module(r) == "git"
+        && (access.level("ticket") == 0
+            || !access.repositories.as_array().is_some_and(|repos| {
+                repos
+                    .iter()
+                    .any(|repo| Some(&repo["id"]) == r.fields.get("repo"))
+            }))
+    {
+        return false;
+    }
     if r.kind == "chat"
         && r.fields
             .get("recipients")
@@ -41,7 +51,7 @@ fn validate(
         || r.fields.len() > 32
         || !matches!(
             r.kind.as_str(),
-            "ticket" | "task" | "comment" | "page" | "note" | "file" | "chat" | "portal"
+            "ticket" | "task" | "comment" | "page" | "note" | "file" | "chat" | "portal" | "git"
         )
     {
         return Err("Objet invalide".into());
@@ -57,7 +67,7 @@ fn validate(
         return Err(DENIED.into());
     }
     if let Some(base) = old {
-        for field in ["author", "number", "parent", "module"] {
+        for field in ["author", "number", "parent", "module", "repo"] {
             if r.fields.get(field) != base.fields.get(field) {
                 return Err(DENIED.into());
             }
@@ -65,6 +75,29 @@ fn validate(
     } else {
         r.fields.remove("number");
         r.fields.insert("author".into(), user.into());
+    }
+    if r.kind == "git" {
+        let ticket = r
+            .fields
+            .get("ticket")
+            .and_then(Value::as_str)
+            .ok_or(DENIED)?;
+        let linked = journal::read(tx, project, ticket, None)?.ok_or(DENIED)?;
+        let hash = r
+            .fields
+            .get("commit")
+            .and_then(Value::as_str)
+            .ok_or(DENIED)?;
+        if old.is_some()
+            || !matches!(hash.len(), 40 | 64)
+            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+            || linked.kind != "ticket"
+            || linked.deleted
+            || !visible(access, &linked, user)
+            || linked.fields.contains_key("internal")
+        {
+            return Err(DENIED.into());
+        }
     }
     if r.kind == "portal" {
         if let Some(previous) = old {
@@ -164,6 +197,7 @@ fn validate(
         let linked = journal::read(tx, project, parent, None)?.ok_or(DENIED)?;
         if matches!(linked.kind.as_str(), "comment" | "chat")
             || linked.kind != module(r)
+            || (linked.kind == "git" && linked.fields.get("repo") != r.fields.get("repo"))
             || linked.deleted
             || !visible(access, &linked, user)
             || linked.fields.get("internal") != r.fields.get("internal")
@@ -373,7 +407,9 @@ pub fn changes(
         reset: at.is_none(),
         records,
     };
-    Ok(json!({"page":page,"more":more,"rights":access.rights,"archived":access.archived}))
+    Ok(
+        json!({"page":page,"more":more,"rights":access.rights,"archived":access.archived,"repositories":access.repositories}),
+    )
 }
 
 #[cfg(test)]
@@ -435,6 +471,7 @@ mod tests {
     #[test]
     fn private_audience_is_checked_even_for_owner() {
         let access = Access {
+            repositories: json!([]),
             owner: true,
             rights: [("chat".to_string(), 4)].into(),
             version: 1,

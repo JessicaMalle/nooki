@@ -11,8 +11,73 @@ use crate::index::index_repository;
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
+/// Both the destination and the credential come from the operator, never from tool input.
+pub async fn shared_ticket_operation(op: &str, text: Option<&str>) -> Result<Value, String> {
+    if !matches!(op, "claim" | "report")
+        || (op == "report" && text.is_none_or(|s| s.trim().is_empty()))
+    {
+        return Err("Indique claim ou report avec un texte.".into());
+    }
+    let origin = std::env::var("NOOKI_AGENT_SERVER").map_err(|_| "NOOKI_AGENT_SERVER absent")?;
+    let token = std::env::var("NOOKI_AGENT_TOKEN").map_err(|_| "NOOKI_AGENT_TOKEN absent")?;
+    let url = reqwest::Url::parse(&origin).map_err(|_| "Origine invalide")?;
+    if url.origin().ascii_serialization() != origin
+        || !(url.scheme() == "https"
+            || (url.scheme() == "http" && url.host_str() == Some("127.0.0.1")))
+    {
+        return Err("Origine HTTPS sans chemin ou adresse locale requise".into());
+    }
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(|_| "Client indisponible")?;
+    let response = client
+        .post(format!("{origin}/api/v1/actions"))
+        .bearer_auth(token)
+        .json(&json!({"protocol":1,"action":"agent","op":op,"text":text}))
+        .send()
+        .await
+        .map_err(|_| "Serveur indisponible")?;
+    let ok = response.status().is_success();
+    let reply: Value = response.json().await.map_err(|_| "Réponse invalide")?;
+    if ok {
+        Ok(reply)
+    } else {
+        Err(reply["error"]
+            .as_str()
+            .unwrap_or("Mandat refusé")
+            .to_owned())
+    }
+}
+
+fn call_shared_ticket(args: Value) -> Value {
+    // The synchronous stdio dispatcher may already run inside the CLI's Tokio runtime.
+    let result = std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?
+            .block_on(shared_ticket_operation(
+                args["op"].as_str().unwrap_or_default(),
+                args["text"].as_str(),
+            ))
+    })
+    .join();
+    match result {
+        Ok(Ok(reply)) => tool_ok(reply.to_string()),
+        Ok(Err(message)) => tool_err(message),
+        Err(_) => tool_err("Appel interrompu"),
+    }
+}
+
 pub fn mcp_tool_definitions() -> Value {
     json!([
+        {
+            "name":"shared_ticket",
+            "description":"Claim the single ticket assigned by the operator's mandate, or submit its final report.",
+            "inputSchema":{"type":"object","properties":{"op":{"enum":["claim","report"]},"text":{"type":"string","maxLength":256}},"required":["op"],"additionalProperties":false}
+        },
         {
             "name": "get_repo_map",
             "description": "Returns the AST-indexed, PageRank-ranked RepoMap of the repository (files, exported symbols, Tauri commands, signatures) within a token-safe budget.",
@@ -1026,6 +1091,7 @@ pub fn handle_mcp_request(repo_root: &Path, request: &Value) -> Option<Value> {
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             let res = match name {
+                "shared_ticket" => call_shared_ticket(args),
                 "get_repo_map" => call_get_repo_map(repo_root, &args),
                 "get_doc_tree" => call_get_doc_tree(repo_root, &args),
                 "find_impacted_docs" => call_find_impacted_docs(repo_root, &args),
@@ -1153,7 +1219,8 @@ mod tests {
         )
         .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 17);
+        assert_eq!(tools.len(), 18);
+        assert!(tools.iter().any(|tool| tool["name"] == "shared_ticket"));
 
         // 3. get_repo_map
         let map = handle_mcp_request(

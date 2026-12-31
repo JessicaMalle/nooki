@@ -373,8 +373,8 @@ export const api = {
     createReadme: boolean;
     initialCommit: boolean;
   }) => invoke<RepoSummary>('init_git_project', params),
-  cloneRemoteProject: (url: string, parentDir: string, folderName: string) =>
-    invoke<RepoSummary>('clone_remote_project', { url, parentDir, folderName }),
+  cloneRemoteProject: (url: string, parentDir: string, folderName: string, projectId?: string) =>
+    invoke<RepoSummary>('clone_remote_project', { url, parentDir, folderName, projectId }),
 
   // ── Advanced Git: History, Branches, Stash, Bisect & Conflicts ────
   gitRewordCommit: (

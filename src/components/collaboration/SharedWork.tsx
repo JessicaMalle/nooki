@@ -7,6 +7,7 @@ import { local, Queue, visibleRecords, type Scope, type SharedRecord, type Repli
 import type { Connection, Rights, Send } from './Teams';
 import { Contents } from './Contents';
 import { Discussion } from './Discussion';
+import { Repositories, Mandates, type Repository } from './Repositories';
 
 export type Save = (record:SharedRecord)=>Promise<void>;
 export function createRecord(kind:string,fields:Record<string,string>):SharedRecord {
@@ -22,7 +23,7 @@ export function Comments({item,records,save,enabled}:{item:SharedRecord;records:
     {enabled && <form onSubmit={async e=>{
       e.preventDefault();
       if(!text.trim())return;
-      await save(createRecord('comment',{title:text.trim(),parent:item.id,module:item.kind}));
+      await save(createRecord('comment',{title:text.trim(),parent:item.id,module:item.kind,...(item.kind==='git'?{repo:item.fields.repo}:{})}));
       set('');
     }}><input className={fieldStyle} maxLength={500} placeholder="Commenter puis Entrée" value={text} onChange={e=>set(e.target.value)}/></form>}
   </div>;
@@ -82,18 +83,20 @@ export function SharedWork({connection,project,localId,send}:{connection:Connect
   const [error,setError]=useState('');
   const [task,setTask]=useState('');
   const [preview,setPreview]=useState<Ticket[]>([]);
+  const [repositories,setRepositories]=useState<Repository[]>([]);
   const lock=useRef(false);
   const sync=useCallback(async(force=false)=>{
     if(lock.current)return;
     lock.current=true;
     try{
-      const data=await invoke<{replica:Replica;rights:Rights;archived:boolean}>('collaboration_sync',{scope,device:connection.device,force});
+      const data=await invoke<{replica:Replica;rights:Rights;archived:boolean;repositories:Repository[]}>('collaboration_sync',{scope,device:connection.device,force});
+      setRepositories(data.repositories);
       const levels=data.archived?Object.fromEntries(Object.keys(data.rights).map(k=>[k,data.rights[k as keyof Rights]?1:0])):data.rights;
       setRights(levels);localStorage.setItem(cache,JSON.stringify(levels));
       setOnline(true);setError('');setReplica(data.replica);
     }catch(e){
       setOnline(false);
-      if(String(e)==='Accès retiré'){setRights({});localStorage.removeItem(cache);}
+      if(['Accès retiré','Session expirée','Accès refusé'].includes(String(e))){setRights({});setRepositories([]);localStorage.removeItem(cache);}
       setError(String(e));
       try{setReplica(await local(scope,{type:'read'}));}catch(readError){setError(String(readError));}
     }finally{lock.current=false;}
@@ -120,6 +123,8 @@ export function SharedWork({connection,project,localId,send}:{connection:Connect
     }}/>
     {error && <p role="alert" className="text-xs">{error}</p>}
     {!!rights.ticket && <Board records={records} level={rights.ticket} save={save}/>}
+    {!!rights.git && <Repositories repositories={repositories} localId={localId} level={rights.git} records={records} save={save}/>}
+    {(rights.agent??0)>=3 && (rights.ticket??0)>=3 && online && <Mandates records={records} send={send}/>}
     <Contents send={send} records={records} rights={rights} save={save}/>
     {!!rights.chat && <Discussion records={records} user={connection.user} project={project} rights={rights} send={send} save={save}/>}
     {(rights.ticket??0)>=4 && <details>

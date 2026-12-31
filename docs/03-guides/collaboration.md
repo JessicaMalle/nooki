@@ -49,7 +49,20 @@ Ouvrir l'origine du service dans un navigateur. Les deux modes d'hébergement fo
 
 Une demande crée un ticket interne. Les modifications de ce ticket restent internes. Le propriétaire peut publier un livrable dans le portail. Une révision rouvre la validation. Les fichiers partagés appartiennent au module Fichiers et sont visibles par tous ses lecteurs. Ne pas l'activer pour partager une seule pièce confidentielle.
 
-Pour tester le parcours sur une base temporaire, exécuter `cargo build --locked -p nooki-server` puis `node scripts/test-collaboration.mjs` avec les dépendances npm du dépôt installées.
+Pour tester le parcours sur une base temporaire, exécuter `cargo build --locked -p nooki-server -p docnook-cli` puis `node scripts/test-collaboration.mjs` avec les dépendances npm du dépôt installées.
+
+## Associer plusieurs dépôts au même ticket
+
+1. Activer Git au niveau administration et Tickets dans le projet. Enregistrer chaque URL HTTPS sans secret, puis cocher les membres autorisés dépôt par dépôt. Ils doivent aussi avoir le droit Git. Le serveur ne clone rien.
+2. Dans **Dépôts, publications et revues**, vérifier l'adresse de la forge, choisir les seuls dépôts nécessaires et leur destination locale. Chaque personne utilise ses propres accès à la forge. Retirer un droit Nooki ne supprime pas un clone et ne révoque pas les accès à la forge.
+3. Examiner les dossiers locaux et sélectionner ceux dont il faut récupérer les références. Cette action ne pousse aucun commit. Pour partager une référence, associer explicitement un dossier, un dépôt et un ticket synchronisé. Vérifier la correspondance avant publication.
+4. Ajouter éventuellement le chemin de `README.md` ou d'une page sous `docs/`. Contrôler l'aperçu, notamment les secrets éventuels. Seul le contenu du commit est lu. Répéter pour un autre dépôt sur le même ticket. Les copies et leurs revues nécessitent la lecture du ticket et du dépôt.
+
+## Déléguer un ticket
+
+Avec les droits d'édition sur Agents et Tickets, ouvrir **Confier un ticket à un agent**. Injecter l'origine dans `NOOKI_AGENT_SERVER` et le secret dans `NOOKI_AGENT_TOKEN` uniquement pour le processus concerné. Garder ce secret hors des fichiers du projet, de la conversation et des arguments de l'outil.
+
+`nooki shared-ticket claim` renvoie les identifiants du projet et du ticket, son titre et sa description. `nooki shared-ticket report --text "Vérifications terminées"` publie un commentaire et consomme le mandat. Avec `nooki mcp`, appeler `shared_ticket` avec `op` égal à `claim` ou `report` et un `text` court sur une ligne pour le rapport. La limite est de 256 octets. L'autorisation expire après une heure. Le mandat limite uniquement les opérations sur le serveur, sans isoler les outils locaux de l'agent.
 
 ## Sauvegarder et restaurer
 

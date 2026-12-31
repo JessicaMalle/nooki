@@ -44,6 +44,13 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
+    /// Use the operator-provided NOOKI_AGENT_SERVER and NOOKI_AGENT_TOKEN mandate
+    SharedTicket {
+        #[arg(value_parser=["claim","report"])]
+        op: String,
+        #[arg(long)]
+        text: Option<String>,
+    },
     /// Run all 4 deterministic documentation sensors + drift checks (0 LLM calls, CI-ready)
     Check {
         /// Output machine-readable JSON
@@ -835,6 +842,18 @@ async fn main() -> ExitCode {
     };
 
     match cli.command {
+        Commands::SharedTicket { op, text } => {
+            match docnook_core::mcp::shared_ticket_operation(&op, text.as_deref()).await {
+                Ok(value) => {
+                    println!("{value}");
+                    ExitCode::SUCCESS
+                }
+                Err(message) => {
+                    eprintln!("{message}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Commands::Check {
             json,
             strict,

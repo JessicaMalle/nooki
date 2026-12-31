@@ -83,6 +83,7 @@ function renderRecord(parent,r,level){
   const tools=node('div');tools.className='row';
   article.append(node('small',(f.number||labels[r.kind])+' · v'+r.revision),node('h3',f.title));
   if(f.description||f.body)article.append(node('p',f.description||f.body));
+  if(tab==='git')article.append(node('small',[f.branch,f.commit,records.find(t=>t.kind==='ticket'&&t.id===f.ticket)?.fields.title].filter(Boolean).join(' · ')));
   if(f.assignee)article.append(node('p','Responsable · '+f.assignee));
   if(tab==='ticket'){
     if(level>=3) select(tools,columns,f.status,status=>save({...r,fields:{...f,status}},r),'Statut de '+f.title);
@@ -108,11 +109,11 @@ function renderRecord(parent,r,level){
     form(details(article,'Modifier'),inputs,'Enregistrer',extra=>save({...r,fields:{...f,...extra}},r));
   }
   article.append(tools);
-  if(!['chat','git','agent'].includes(tab)){
+  if(!['chat','agent'].includes(tab)){
     const replies=records.filter(c=>c.kind==='comment'&&c.fields.parent===r.id);
     const thread=details(article,'Commentaires · '+replies.length);
     for(const c of replies)thread.append(node('p',c.fields.title));
-    if(level>=2)form(thread,[['title','Réponse']],'Commenter',data=>save(create('comment',{...data,parent:r.id,module:r.kind})));
+    if(level>=2)form(thread,[['title','Réponse']],'Commenter',data=>save(create('comment',{...data,parent:r.id,module:r.kind,...(r.kind==='git'?{repo:f.repo}:{})})));
   }
   parent.append(article);
 }

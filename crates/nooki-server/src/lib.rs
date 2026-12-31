@@ -1,7 +1,9 @@
 //! Shared self-hosted service. Only a loopback listener is opened by default.
 mod access;
+mod agents;
 pub mod journal;
 mod records;
+mod repositories;
 use axum::{
     extract::{DefaultBodyLimit, State},
     http::{header, HeaderMap, StatusCode},
@@ -97,7 +99,7 @@ impl Database {
         let temp = Connection::open(&stage).map_err(err)?;
         temp.execute("UPDATE meta SET v=? WHERE k='generation'", [id()])
             .map_err(err)?;
-        for table in ["sessions", "invites"] {
+        for table in ["sessions", "invites", "mandates", "presence"] {
             if temp.table_exists(None, table).map_err(err)? {
                 temp.execute(&format!("DELETE FROM {table}"), [])
                     .map_err(err)?;

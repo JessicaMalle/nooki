@@ -289,10 +289,26 @@ pub async fn init_git_project(
 #[tauri::command]
 pub async fn clone_remote_project(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     url: String,
     parent_dir: String,
     folder_name: String,
+    project_id: Option<String>,
 ) -> Result<docnook_core::models::RepoSummary, String> {
+    if let Some(id) = &project_id {
+        if window.label() != "main" || !load_nooki_config()?.spaces.iter().any(|s| &s.id == id) {
+            return Err("Projet indisponible".into());
+        }
+        let parsed = reqwest::Url::parse(&url).map_err(|_| "URL invalide")?;
+        if parsed.scheme() != "https"
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return Err("URL HTTPS sans identifiants requise".into());
+        }
+    }
     let cfg = super::setup::git_config(std::slice::from_ref(&url)).await?;
     let parent_for_cfg = parent_dir.clone();
     let cloned_path = tokio::task::spawn_blocking(move || {
@@ -311,6 +327,18 @@ pub async fn clone_remote_project(
     {
         let _guard = config_guard()?;
         let mut cfg2 = load_nooki_config()?;
+        if let Some(project) = project_id {
+            let id = nooki_core::projects::attach(
+                &mut cfg2,
+                &project,
+                std::path::Path::new(&cloned_path),
+                None,
+            )?;
+            let summary = super::build_project_summary(find_space_by_id(&cfg2, &id)?);
+            save_nooki_config(&cfg2)?;
+            broadcast_sync(&app, "nooki:config-updated", &cfg2);
+            return Ok(summary);
+        }
         if !parent_for_cfg.trim().is_empty() {
             cfg2.default_clone_dir = parent_for_cfg;
             let _ = save_nooki_config(&cfg2);

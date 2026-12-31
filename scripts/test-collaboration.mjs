@@ -24,7 +24,7 @@ try{
     assert.equal(response.status,200);
     return response.json();
   };
-  const {project}=await api({action:'create',team:'Studio',name:'Aetherloom',rights:{ticket:4,portal:4}});
+  const {project}=await api({action:'create',team:'Studio',name:'Aetherloom',rights:{ticket:4,portal:4,agent:4}});
   const {invite}=await api({project,action:'invite',rights:{portal:2}});
   const html=await (await fetch(origin)).text();
   const client=await (await fetch(origin+'/client.js')).text();
@@ -54,6 +54,15 @@ try{
   const snapshot=await api({action:'changes',project});
   assert.deepEqual(snapshot.page.records.map(r=>r.kind).sort(),['portal','ticket']);
   console.log('Web pilot passed: project, single-use invitation, isolated portal, request, internal ticket.');
+  const ticket=snapshot.page.records.find(r=>r.kind==='ticket').id;
+  const {token}=await api({action:'mandate',project,ticket,name:'Pilot'});
+  const cli=path.resolve('target/debug/nooki'+(process.platform==='win32'?'.exe':''));
+  const run=(args,input)=>execFileSync(cli,args,{input,env:{...env,NOOKI_AGENT_SERVER:origin,NOOKI_AGENT_TOKEN:token},encoding:'utf8',timeout:15000});
+  assert.equal(JSON.parse(run(['shared-ticket','claim'])).ticket,ticket);
+  const mcp=JSON.parse(run(['mcp'],JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'shared_ticket',arguments:{op:'report',text:'Fini'}}})+'\n'));
+  assert.ok(!mcp.error&&!mcp.result.isError);
+  assert.ok((await api({action:'changes',project})).page.records.some(r=>r.kind==='comment'&&r.fields.parent===ticket&&r.fields.title.endsWith('Fini')));
+  console.log('CLI and MCP pilot passed: scoped claim and final report.');
 }finally{
   dom?.window.close();
   if(child && child.exitCode===null){const exit=once(child,'exit');child.kill();await exit;}

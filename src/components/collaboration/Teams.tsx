@@ -1,12 +1,14 @@
 import { useState, useCallback, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { SharedWork } from './SharedWork';
+import { RepositoryAccess, type Repository } from './Repositories';
 import { action, primary } from '@/components/forge/ConnectAccount';
 
 export const modules = {ticket:'Tickets',task:'Tâches',page:'Pages',note:'Grimoire',file:'Fichiers',chat:'Messagerie',git:'Git',agent:'Agents',portal:'Portail client'};
 export type Rights = Partial<Record<keyof typeof modules,number>>;
 interface Project {id:string;name:string;team:string;teamId:string}
 export interface Policy {
+  repositories:Repository[];repoAccess:{repo:string;account:string}[];
   version:number; rights:Rights; owner:boolean; archived:boolean; modules:Rights; chat:boolean;
   members:{id:string; name:string; rights:Rights}[]; invites:{id:string}[];
 }
@@ -117,6 +119,7 @@ export function Teams({address,projectId}:{address:string|null;projectId:string}
       {policy?.owner && <details key={selected+policy.version}>
         <summary>Gérer les modules et les accès</summary>
         <Levels initial={policy.modules} onSave={rights=>update('modules',{rights})} button="Appliquer au projet"/>
+        {policy.rights.git===4 && !policy.archived && <RepositoryAccess policy={policy} update={update}/>}
         <div className="flex gap-2">
           <button className={action} onClick={()=>update('archive')}>{policy.archived?'Réouvrir':'Archiver'}</button>
           <button className={action} onClick={()=>update('chat')}>{policy.chat?'Désactiver':'Activer'} la messagerie de l'équipe</button>

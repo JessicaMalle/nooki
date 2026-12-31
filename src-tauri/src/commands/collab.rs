@@ -178,6 +178,7 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
         return Err("Accès retiré".into());
     }
     let mut rights = Value::Null;
+    let mut repositories = json!([]);
     let mut archived = false;
     for pass in 0..2 {
         for _ in 0..32 {
@@ -190,6 +191,7 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
             .await?;
             let page: Page = serde_json::from_value(resp["page"].clone()).map_err(err)?;
             rights = resp["rights"].clone();
+            repositories = resp["repositories"].clone();
             archived = resp["archived"] == true;
             db.update(key, |r| {
                 r.receive(project, page)?;
@@ -206,7 +208,14 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
                     } else {
                         (edit.kind.as_str(), if edit.kind == "chat" { 2 } else { 3 })
                     };
-                    if archived || rights[kind].as_u64().unwrap_or_default() < level {
+                    let hidden_repo = kind == "git"
+                        && (rights["ticket"].as_u64().unwrap_or_default() == 0
+                            || !repositories.as_array().is_some_and(|list| {
+                                list.iter()
+                                    .any(|repo| Some(&repo["id"]) == edit.fields.get("repo"))
+                            }));
+                    if archived || hidden_repo || rights[kind].as_u64().unwrap_or_default() < level
+                    {
                         p.blocked = Some(Outcome::Rejected(
                             "Droits modifiés ou projet archivé".into(),
                         ));
@@ -252,7 +261,7 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
         }
     }
     db.update(key, |r| {
-        Ok(json!({"replica":r,"rights":rights,"archived":archived}))
+        Ok(json!({"replica":r,"rights":rights,"archived":archived,"repositories":repositories}))
     })
 }
 
