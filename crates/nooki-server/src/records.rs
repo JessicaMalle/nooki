@@ -193,6 +193,17 @@ fn validate(
         }
     }
     if r.kind == "chat" {
+        if let Some(file) = r.fields.get("attachment").and_then(Value::as_str) {
+            let linked = journal::read(tx, project, file, None)?.ok_or(DENIED)?;
+            if access.level("chat") < 3
+                || linked.deleted
+                || linked.kind != "file"
+                || !visible(access, &linked, user)
+                || linked.fields.contains_key("internal")
+            {
+                return Err(DENIED.into());
+            }
+        }
         if old.is_some() {
             return Err("Un message publié est immuable".into());
         }
@@ -205,11 +216,31 @@ fn validate(
             if people.len() > 4096 || !people.split(',').any(|v| v == user) {
                 return Err(DENIED.into());
             }
+            let contacts = crate::chat::directory(tx, project, user)?;
             for person in people.split(',') {
-                if crate::access::access(tx, person, project)?.level("chat") == 0 {
+                if !contacts
+                    .as_array()
+                    .is_some_and(|list| list.iter().any(|entry| entry["id"] == person))
+                {
                     return Err(DENIED.into());
                 }
             }
+        } else {
+            let room = r
+                .fields
+                .get("channel")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.len() <= 128)
+                .ok_or("Salon invalide")?
+                .to_owned();
+            if room != "général" && access.level("chat") < 4 {
+                let exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM events WHERE project=? AND json_extract(body,'$.kind')='chat' AND json_extract(body,'$.fields.channel')=? AND coalesce(json_extract(body,'$.fields.recipients'),'')='')",params![project,room],|row|row.get(0)).map_err(err)?;
+                if !exists {
+                    return Err("Création du salon réservée aux gestionnaires".into());
+                }
+            }
+            r.fields.insert("channel".into(), room.into());
         }
         r.fields.insert(
             "sent".into(),
@@ -441,7 +472,18 @@ pub fn inbox(
     access: &Access,
     input: &Value,
 ) -> Result<Value> {
-    if let Some(mute) = input["mute"].as_bool() {
+    if let Some(room) = input.get("room") {
+        if access.level("chat") == 0 || !room.is_string() {
+            return Err(DENIED.into());
+        }
+        let room = crate::access::field(input, "room")?;
+        let sql = if input["mute"] == true {
+            "INSERT OR IGNORE INTO quiet_rooms VALUES(?,?,?)"
+        } else {
+            "DELETE FROM quiet_rooms WHERE project=? AND account=? AND room=?"
+        };
+        tx.execute(sql, params![project, user, room]).map_err(err)?;
+    } else if let Some(mute) = input["mute"].as_bool() {
         let sql = if mute {
             "INSERT OR IGNORE INTO muted VALUES(?,?)"
         } else {
@@ -456,8 +498,17 @@ pub fn inbox(
             |r| r.get(0),
         )
         .map_err(err)?;
+    let rooms = if access.level("chat") > 0 {
+        crate::access::query(
+            tx,
+            "SELECT json_quote(room) FROM quiet_rooms WHERE project=? AND account=?",
+            params![project, user],
+        )?
+    } else {
+        json!([])
+    };
     if muted {
-        return Ok(json!({"muted":true,"ids":[]}));
+        return Ok(json!({"muted":true,"ids":[],"rooms":rooms}));
     }
     let name: String = tx
         .query_row("SELECT name FROM accounts WHERE id=?", [user], |r| r.get(0))
@@ -483,6 +534,15 @@ pub fn inbox(
                 .and_then(Value::as_str)
                 .is_some_and(|s| !s.is_empty());
         if !private
+            && item.kind == "chat"
+            && rooms.as_array().is_some_and(|list| {
+                list.iter()
+                    .any(|room| Some(room) == item.fields.get("channel"))
+            })
+        {
+            continue;
+        }
+        if !private
             && !item.fields["title"]
                 .as_str()
                 .is_some_and(|s| s.contains(&mention))
@@ -505,7 +565,7 @@ pub fn inbox(
             }
         }
     }
-    Ok(json!({"muted":false,"ids":ids}))
+    Ok(json!({"muted":false,"ids":ids,"rooms":rooms}))
 }
 
 pub fn changes(
@@ -538,8 +598,11 @@ pub fn changes(
         scanned += 1;
         cursor = row.get(0).map_err(err)?;
         let raw: String = row.get(1).map_err(err)?;
-        let r: Record = serde_json::from_str(&raw).map_err(err)?;
+        let mut r: Record = serde_json::from_str(&raw).map_err(err)?;
         if visible(access, &r, user) {
+            if r.kind == "chat" && access.level("file") == 0 {
+                r.fields.remove("attachment");
+            }
             bytes += raw.len();
             records.push(r);
         }
@@ -707,7 +770,7 @@ mod tests {
         let project = db
             .action(
                 &admin,
-                json!({"action":"create","team":"T","name":"Board","rights":{"file":4}}),
+                json!({"action":"create","team":"T","name":"Board","rights":{"file":4,"chat":4}}),
             )
             .unwrap()["project"]
             .clone();
@@ -723,6 +786,36 @@ mod tests {
         part["chunk"] = "==".into();
         db.action(&admin, part).unwrap();
         db.action(&admin, publish).unwrap();
+        let version = db
+            .action(&admin, json!({"action":"policy","project":project}))
+            .unwrap()["version"]
+            .clone();
+        db.action(
+            &admin,
+            json!({"action":"policy_update","project":project,"version":version,"op":"chat"}),
+        )
+        .unwrap();
+        let invite = db
+            .action(
+                &admin,
+                json!({"action":"invite","project":project,"rights":{"chat":3}}),
+            )
+            .unwrap();
+        let login = db
+            .action(
+                "",
+                json!({"action":"accept","invite":invite["invite"],"name":"Alex"}),
+            )
+            .unwrap();
+        let guest = login["token"].as_str().unwrap();
+        let message = json!({"action":"apply","project":project,"change":{"key":"new","edit":{"kind":"chat","id":"msg","revision":0,"fields":{"title":"Hi","channel":"général","attachment":hash}}}});
+        assert!(db.action(guest, message.clone()).is_err());
+        db.action(&admin, message).unwrap();
+        let changes = db
+            .action(guest, json!({"action":"changes","project":project}))
+            .unwrap();
+        assert_eq!(changes["page"]["records"][0]["fields"]["title"], "Hi");
+        assert!(!changes.to_string().contains(hash));
         assert_eq!(
             db.action(
                 &admin,

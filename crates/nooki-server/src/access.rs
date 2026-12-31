@@ -15,6 +15,8 @@ pub(crate) fn init(conn: &Connection) -> Result<()> {
     CREATE TABLE IF NOT EXISTS presence(project TEXT,account TEXT,status TEXT,seen INTEGER,PRIMARY KEY(project,account));
     CREATE TABLE IF NOT EXISTS notice_read(project TEXT,account TEXT,entity TEXT,PRIMARY KEY(project,account,entity));
     CREATE TABLE IF NOT EXISTS muted(project TEXT,account TEXT,PRIMARY KEY(project,account));
+    CREATE TABLE IF NOT EXISTS quiet_rooms(project TEXT,account TEXT,room TEXT,PRIMARY KEY(project,account,room));
+    CREATE TABLE IF NOT EXISTS directory(project TEXT,account TEXT,PRIMARY KEY(project,account));
     CREATE TABLE IF NOT EXISTS mandates(fingerprint BLOB PRIMARY KEY,project TEXT,ticket TEXT,issuer TEXT,name TEXT,expires INTEGER,claimed INTEGER);
     CREATE TABLE IF NOT EXISTS repositories(project TEXT,id TEXT,name TEXT,url TEXT,PRIMARY KEY(project,id));
     CREATE TABLE IF NOT EXISTS repo_access(project TEXT,repo TEXT,account TEXT,PRIMARY KEY(project,repo,account));
@@ -338,11 +340,12 @@ impl Database {
                             json!({"protocol":nooki_collab::PROTOCOL,"version":access.version,"archived":access.archived,"reserved":reserved,"quota":128000000,"audit":audit})
                         }
                         "mandate"|"cancel_mandate"=>crate::agents::mandate(&tx,project,&user,&input)?,
-                        "presence" if access.level("chat")>0=>{
+                        "directory" if access.level("chat")>0=>crate::chat::directory(&tx,project,&user)?,
+                        "presence" if access.level("chat")>0 && !access.archived=>{
                             let status=field(&input,"status")?;
                             if !matches!(status,"available"|"busy"|"away"|"invisible"){return Err("État invalide".into());}
                             tx.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,unixepoch())",params![project,user,status]).map_err(err)?;
-                            query(&tx,"SELECT json_object('id',a.id,'name',a.name,'status',CASE WHEN pr.seen>unixepoch()-45 AND pr.status!='invisible' THEN pr.status ELSE 'offline' END) FROM accounts a LEFT JOIN presence pr ON pr.project=?1 AND pr.account=a.id WHERE a.id=(SELECT t.owner FROM teams t JOIN projects p ON p.team=t.id WHERE p.id=?1) OR EXISTS(SELECT 1 FROM grants g WHERE g.project=?1 AND g.account=a.id AND json_extract(g.rights,'$.chat')>0)",[project])?
+                            crate::chat::directory(&tx,project,&user)?
                         }
                         "upload"|"download"|"history"=>crate::records::content(&tx,project,&user,&access,&input)?,
                         "apply"=>crate::records::mutate(&tx,project,&user,&access,&input)?,
@@ -353,6 +356,7 @@ impl Database {
                                 result["repoAccess"]=query(&tx,"SELECT json_object('repo',repo,'account',account) FROM repo_access WHERE project=?",[project])?;
                                 result["members"]=query(&tx,"SELECT json_object('id',a.id,'name',a.name,'rights',json(g.rights),'profile',s.profile,'overrides',json(s.overrides)) FROM accounts a JOIN grants g ON g.account=a.id LEFT JOIN assignments s ON s.project=g.project AND s.account=g.account WHERE g.project=?",[project])?;
                                 result["profiles"]=query(&tx,"SELECT json_object('name',name,'rights',json(rights)) FROM profiles WHERE project=? ORDER BY name",[project])?;
+                                result["directory"]=query(&tx,"SELECT json_quote(account) FROM directory WHERE project=?",[project])?;
                                 result["invites"]=query(&tx,"SELECT json_object('id',reference,'expires',expires) FROM invites WHERE project=? AND expires>unixepoch()",[project])?;
                                 result["modules"]=tx.query_row("SELECT rights FROM projects WHERE id=?",[project],|row|row.get::<_,String>(0)).map_err(err).and_then(|v|serde_json::from_str(&v).map_err(err))?;
                                 result["chat"]=tx.query_row("SELECT chat FROM teams WHERE id=(SELECT team FROM projects WHERE id=?)",[project],|r|r.get::<_,bool>(0)).map_err(err)?.into();
@@ -367,6 +371,14 @@ impl Database {
                         "policy_update" if access.owner=>{
                             if input["version"]!=access.version{return Err("Actualise les droits avant de continuer.".into());}
                             match field(&input,"op")?{
+                                "directory" if !access.archived=>{
+                                    let person=field(&input,"account")?;
+                                    if input["allow"]==true{
+                                        tx.execute("INSERT OR IGNORE INTO directory SELECT project,account FROM grants WHERE project=? AND account=?",params![project,person]).map_err(err)?;
+                                    }else{
+                                        tx.execute("DELETE FROM directory WHERE project=? AND account=?",params![project,person]).map_err(err)?;
+                                    }
+                                },
                                 "profile"|"assign_profile"|"delete_profile" if !access.archived=>crate::profiles::update(&tx,project,&input)?,
                                 "repository"|"repository_access" if !access.archived && access.level("git")==4=>crate::repositories::update(&tx,project,&input)?,
                                 "modules"=>{tx.execute("UPDATE projects SET rights=? WHERE id=?",params![levels(&input["rights"])?,project]).map_err(err)?;},
@@ -426,6 +438,8 @@ fn remove_member(tx: &Transaction<'_>, project: &str, account: &str) -> Result<(
         "DELETE FROM presence WHERE project=? AND account=?",
         "DELETE FROM notice_read WHERE project=? AND account=?",
         "DELETE FROM muted WHERE project=? AND account=?",
+        "DELETE FROM quiet_rooms WHERE project=? AND account=?",
+        "DELETE FROM directory WHERE project=? AND account=?",
         "DELETE FROM handovers WHERE project=? AND account=?",
         "DELETE FROM assignments WHERE project=? AND account=?",
     ] {
@@ -447,6 +461,7 @@ fn transfer(tx: &Transaction<'_>, project: &str, owner: &str, successor: &str) -
     for sql in [
         "DELETE FROM grants WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
         "DELETE FROM assignments WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
+        "DELETE FROM directory WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
         "DELETE FROM presence WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
         "DELETE FROM repo_access WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
     ]{tx.execute(sql,params![team,owner,successor]).map_err(err)?;}

@@ -84,6 +84,23 @@ export function Discussion({
   const [body, setBody] = useState('');
   const [status, setStatus] = useState('invisible');
   const [draft, setDraft] = useState('');
+  const [file, setFile] = useState('');
+  const files = rights.file
+    ? records.filter((r) => r.kind === 'file' && r.revision > 0 && !r.fields.internal)
+    : [];
+  const [quiet, setQuiet] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    void send<{ rooms: string[] }>({ action: 'inbox' })
+      .then((data) => {
+        if (active) setQuiet(data.rooms ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [send]);
   useEffect(() => {
     let active = true;
     const run = () =>
@@ -146,15 +163,37 @@ export function Discussion({
               #{room}
             </button>
           ))}
-          <input
-            aria-label="Salon"
-            className={fieldStyle}
-            value={channel}
-            onChange={(e) => {
-              setChannel(e.target.value);
-              setSelected([]);
-            }}
-          />
+          {(rights.chat ?? 0) >= 4 && (
+            <input
+              aria-label="Salon"
+              className={fieldStyle}
+              value={channel}
+              onChange={(e) => {
+                setChannel(e.target.value);
+                setSelected([]);
+              }}
+            />
+          )}
+          {!audience && rooms.includes(channel) && (
+            <button
+              className={action}
+              onClick={() =>
+                void send<{ rooms: string[] }>({
+                  action: 'inbox',
+                  room: channel,
+                  mute: !quiet.includes(channel),
+                })
+                  .then((data) => {
+                    setQuiet(data.rooms);
+                    setError('');
+                  })
+                  .catch((e) => setError(String(e)))
+              }
+            >
+              {quiet.includes(channel) ? 'Réactiver ce salon' : 'Couper les mentions de ce salon'}
+            </button>
+          )}
+          {error && <p role="alert">{error}</p>}
           <p>Destinataires privés</p>
           {people
             .filter((p) => p.id !== user)
@@ -195,6 +234,11 @@ export function Discussion({
                   · {m.fields.sent ? new Date(m.fields.sent).toLocaleString() : 'Local'}
                 </span>
                 <p>{m.fields.title}</p>
+                {files
+                  .filter((f) => f.id === m.fields.attachment)
+                  .map((f) => (
+                    <p key={f.id}>Fichiers · {f.fields.title}</p>
+                  ))}
                 {((rights.ticket ?? 0) >= 3 || (rights.task ?? 0) >= 3) && (
                   <button className={action} onClick={() => setDraft(m.fields.title)}>
                     Préparer une copie
@@ -253,9 +297,13 @@ export function Discussion({
                     title: body.trim(),
                     channel: audience ? '' : channel.trim(),
                     recipients: audience,
+                    ...(files.some((f) => f.id === file) && (rights.chat ?? 0) >= 3
+                      ? { attachment: file }
+                      : {}),
                   })
                 );
                 setBody('');
+                setFile('');
               }}
             >
               <input
@@ -265,7 +313,27 @@ export function Discussion({
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
               />
-              <button className={primary}>Envoyer</button>
+              {(rights.chat ?? 0) >= 3 && !!files.length && (
+                <select
+                  className={fieldStyle}
+                  value={file}
+                  aria-label="Joindre un fichier déjà partagé"
+                  onChange={(e) => setFile(e.target.value)}
+                >
+                  <option value="">Sans fichier</option>
+                  {files.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.fields.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                className={primary}
+                disabled={selected.some((id) => !people.some((p) => p.id === id))}
+              >
+                Envoyer
+              </button>
             </form>
           )}
         </div>

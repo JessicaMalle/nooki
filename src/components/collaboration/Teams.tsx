@@ -26,6 +26,7 @@ interface Project {
   owner: number;
 }
 export interface Policy {
+  directory: string[];
   handover: boolean;
   repositories: Repository[];
   repoAccess: { repo: string; account: string }[];
@@ -646,6 +647,18 @@ export function Teams({ address, projectId }: { address: string | null; projectI
                 {policy.members.map((m) => (
                   <div key={m.id} className="border-t py-2">
                     {m.name} · {m.profile || 'Droits directs'}{' '}
+                    {!!m.rights.chat && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={policy.directory?.includes(m.id) ?? false}
+                          onChange={(e) =>
+                            update('directory', { account: m.id, allow: e.target.checked })
+                          }
+                        />{' '}
+                        Visible des autres membres inscrits dans l’annuaire
+                      </label>
+                    )}
                     <button className={action} onClick={() => update('remove', { account: m.id })}>
                       Retirer
                     </button>
