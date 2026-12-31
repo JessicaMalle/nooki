@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { SharedWork } from './SharedWork';
+import { forgetScopes } from './sync';
 import { RepositoryAccess, type Repository } from './Repositories';
 import { action, primary } from '@/components/forge/ConnectAccount';
 
@@ -49,6 +50,7 @@ export function Teams({address,projectId}:{address:string|null;projectId:string}
     setPolicy(null);select(project);setInvite('');
   };
   const save=(c:Connection|null)=>{
+    if(!c && connection)forgetScopes(connection.device);
     if(c) localStorage.setItem(key,JSON.stringify(c));else localStorage.removeItem(key);
     setConnection(c);
     choose(c?.projects[0]?.id??'');

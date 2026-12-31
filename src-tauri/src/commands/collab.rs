@@ -140,6 +140,12 @@ pub async fn collaboration_host(
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LocalAction {
     Read,
+    Retry {
+        key: String,
+    },
+    Discard {
+        key: String,
+    },
     Edit {
         record: Record,
         #[serde(default)]
@@ -160,12 +166,25 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
     use nooki_collab::{err, Outcome, Page};
     use std::collections::BTreeSet;
     let [origin, account, project] = scope.each_ref().map(String::as_str);
-    let token = OsKeyringSecretStore::new()
-        .get_secret(&credential(origin, &device)?)?
-        .ok_or("Session introuvable")?;
     let key = [origin, account, project];
     let mut db = store()?;
-    let who = request(origin, &token, json!({"action":"list"})).await?;
+    let Some(token) = OsKeyringSecretStore::new().get_secret(&credential(origin, &device)?)? else {
+        db.update(key, |r| {
+            r.restrict(&BTreeSet::new());
+            Ok(())
+        })?;
+        return Err("Session introuvable".into());
+    };
+    let who = match request(origin, &token, json!({"action":"list"})).await {
+        Err(e) if e == "Session expirée" => {
+            db.update(key, |r| {
+                r.restrict(&BTreeSet::new());
+                Ok(())
+            })?;
+            return Err(e);
+        }
+        other => other?,
+    };
     if who["user"] != account
         || !who["projects"]
             .as_array()
@@ -271,6 +290,8 @@ pub async fn collaboration_local(scope: [String; 3], action: LocalAction) -> Res
         store()?.update(scope.each_ref().map(String::as_str), |r| {
             match action {
                 LocalAction::Read => {}
+                LocalAction::Retry { key } => r.retry(&key)?,
+                LocalAction::Discard { key } => r.discard(&key)?,
                 LocalAction::Edit {
                     record,
                     dependencies,

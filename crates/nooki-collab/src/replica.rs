@@ -85,6 +85,17 @@ impl Replica {
             return Err("Page incompatible ou périmée".into());
         }
         if page.reset {
+            // Policy changes use the same generation. Restores do not. In the
+            // latter case the remote receipts may have rolled back as well.
+            if !self.cursor.is_empty()
+                && self.cursor.split(':').next() != page.next.split(':').next()
+            {
+                for pending in &mut self.pending {
+                    pending.blocked = Some(Outcome::Rejected(
+                        "Serveur restauré. Vérifie le brouillon avant de le renvoyer.".into(),
+                    ));
+                }
+            }
             self.confirmed.clear();
         }
         for r in page.records {
@@ -95,6 +106,13 @@ impl Replica {
     }
 
     fn apply(&mut self, record: Record) {
+        for item in &mut self.pending {
+            if let Some(Outcome::Conflict(remote)) = &mut item.blocked {
+                if remote.id == record.id && remote.revision < record.revision {
+                    remote.clone_from(&record);
+                }
+            }
+        }
         if self
             .confirmed
             .get(&record.id)
@@ -139,6 +157,9 @@ impl Replica {
             }
             self.apply(record);
         } else {
+            if let Outcome::Conflict(record) = &outcome {
+                self.apply(record.clone());
+            }
             self.pending[i].blocked = Some(outcome);
         }
         Ok(())
@@ -175,6 +196,39 @@ impl Replica {
             }
         }
         Ok(new_key)
+    }
+
+    pub fn retry(&mut self, key: &str) -> Result<()> {
+        let p = self
+            .pending
+            .iter_mut()
+            .find(|p| p.change.key == key)
+            .ok_or("Envoi introuvable")?;
+        if !matches!(p.blocked, Some(Outcome::Rejected(_))) {
+            return Err("Envoi non suspendu".into());
+        }
+        p.blocked = None;
+        p.retry_at = 0;
+        Ok(())
+    }
+
+    pub fn discard(&mut self, key: &str) -> Result<()> {
+        if self
+            .pending
+            .iter()
+            .any(|p| p.change.dependencies.iter().any(|k| k == key))
+        {
+            return Err("Des modifications dépendent de cet envoi. Retire-les en premier.".into());
+        }
+        let pos = self
+            .pending
+            .iter()
+            .position(|p| {
+                p.change.key == key && (p.blocked.is_some() || !p.change.dependencies.is_empty())
+            })
+            .ok_or("Envoi non suspendu")?;
+        self.pending.remove(pos);
+        Ok(())
     }
 
     pub fn restrict(&mut self, allowed: &BTreeSet<String>) {
@@ -247,6 +301,43 @@ mod tests {
             fields: Default::default(),
             deleted: false,
         }
+    }
+    #[test]
+    fn restored_generation_needs_explicit_review_and_preserves_children() {
+        let mut r = Replica {
+            cursor: "old:1:12".into(),
+            ..Default::default()
+        };
+        let parent = r.edit(ticket("a"), vec![]).unwrap();
+        let child = r.edit(ticket("b"), vec![parent.clone()]).unwrap();
+        r.receive(
+            "p",
+            Page {
+                protocol: PROTOCOL,
+                scope: "p".into(),
+                from: r.cursor.clone(),
+                next: "new:1:1".into(),
+                reset: true,
+                records: vec![],
+            },
+        )
+        .unwrap();
+        assert!(r.dispatch(0, true).is_empty());
+        assert!(r.discard(&parent).is_err());
+        r.discard(&child).unwrap();
+        r.retry(&parent).unwrap();
+        assert_eq!(r.dispatch(0, false)[0].key, parent);
+    }
+    #[test]
+    fn third_edit_refreshes_the_conflict() {
+        let mut r = Replica::default();
+        let key = r.edit(ticket("a"), vec![]).unwrap();
+        let mut server = ticket("a");
+        server.revision = 2;
+        r.finish(&key, Outcome::Conflict(server.clone())).unwrap();
+        server.revision = 3;
+        r.apply(server.clone());
+        assert_eq!(r.pending[0].blocked, Some(Outcome::Conflict(server)));
     }
     #[test]
     fn survives_crash_and_rolls_back_cursor() {

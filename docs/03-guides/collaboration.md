@@ -43,6 +43,12 @@ Créer une équipe avec son premier projet. Les tickets et les tâches sont acti
 
 Les codes à usage unique expirent après sept jours. Le client Desktop place la session de trente jours dans le coffre système. Le prototype utilise des sessions par appareil. Pour accéder depuis un autre appareil après expiration, une nouvelle invitation crée une nouvelle identité invitée. Le propriétaire peut retirer l'ancienne adhésion.
 
+## Travailler hors ligne
+
+Ouvrir chaque projet partagé une première fois en ligne. Sur Desktop, une modification du tableau ou d'une page est enregistrée dans la file locale. Le panneau ouvert interroge le serveur toutes les 1,5 seconde. Les projets déjà ouverts sur ce poste reprennent aussi en arrière-plan toutes les 15 secondes et au retour du réseau tant que Desktop tourne. Les transferts de fichiers, les mandats et l'administration demandent une connexion.
+
+En cas de conflit, comparer la base, sa version et la version serveur. Les changements indépendants continuent de partir. Si le serveur a été restauré, vérifier chaque brouillon suspendu avant de le renvoyer. Pour supprimer une série de brouillons dépendants, commencer par le dernier. Une révocation connue retire les copies confirmées du périmètre concerné. Les brouillons locaux restent sur le poste.
+
 ## Vérifier le portail Web
 
 Ouvrir l'origine du service dans un navigateur. Les deux modes d'hébergement fournissent la même application. Pour un client, activer **Portail client** au niveau du projet et créer une invitation avec le niveau commentaire uniquement sur ce module. Les demandes sont visibles par les participants de ce portail. Créer un projet restreint distinct pour chaque client si leurs échanges doivent rester séparés.

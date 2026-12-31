@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { synchronize,rememberScope } from './sync';
 import { api } from '@/lib/tauri';
 import type { Ticket } from '@/types';
 import { action, primary } from '@/components/forge/ConnectAccount';
@@ -89,14 +89,14 @@ export function SharedWork({connection,project,localId,send}:{connection:Connect
     if(lock.current)return;
     lock.current=true;
     try{
-      const data=await invoke<{replica:Replica;rights:Rights;archived:boolean;repositories:Repository[]}>('collaboration_sync',{scope,device:connection.device,force});
+      const data=await synchronize(scope,connection.device,force);
       setRepositories(data.repositories);
       const levels=data.archived?Object.fromEntries(Object.keys(data.rights).map(k=>[k,data.rights[k as keyof Rights]?1:0])):data.rights;
-      setRights(levels);localStorage.setItem(cache,JSON.stringify(levels));
+      setRights(levels);
       setOnline(true);setError('');setReplica(data.replica);
     }catch(e){
       setOnline(false);
-      if(['Accès retiré','Session expirée','Accès refusé'].includes(String(e))){setRights({});setRepositories([]);localStorage.removeItem(cache);}
+      if(['Accès retiré','Session expirée','Accès refusé','Session introuvable'].includes(String(e))){setRights({});setRepositories([]);localStorage.removeItem(cache);}
       setError(String(e));
       try{setReplica(await local(scope,{type:'read'}));}catch(readError){setError(String(readError));}
     }finally{lock.current=false;}
@@ -104,11 +104,12 @@ export function SharedWork({connection,project,localId,send}:{connection:Connect
   useEffect(()=>{
     let active=true;
     void local(scope,{type:'read'}).then(data=>{if(active)setReplica(data);}).catch(e=>setError(String(e))).finally(()=>{if(active)void sync();});
-    const timer=setInterval(()=>void sync(),5000);
+    const release=rememberScope(scope,connection.device);
+    const timer=setInterval(()=>void sync(),1500);
     const reconnect=()=>void sync(true);
     window.addEventListener('online',reconnect);
-    return ()=>{active=false;clearInterval(timer);window.removeEventListener('online',reconnect);};
-  },[scope,sync]);
+    return ()=>{active=false;release();clearInterval(timer);window.removeEventListener('online',reconnect);};
+  },[scope,sync,connection.device]);
   const save:Save=async record=>{
     const parent=replica.pending.slice().reverse().find(p=>p.change.edit.id===record.fields.parent);
     try {
@@ -118,7 +119,9 @@ export function SharedWork({connection,project,localId,send}:{connection:Connect
   };
   const records=visibleRecords(replica);
   return <div className="space-y-3">
-    <Queue replica={replica} online={online} retry={()=>void sync(true)} resolve={(key,record)=>{
+    <Queue replica={replica} online={online} retry={()=>void sync(true)} review={(type,key)=>{
+      void local(scope,{type,key}).then(r=>{setReplica(r);void sync(true);}).catch(e=>setError(String(e)));
+    }} resolve={(key,record)=>{
       void local(scope,{type:'resolve',key,record}).then(r=>{setReplica(r);void sync();}).catch(e=>setError(String(e)));
     }}/>
     {error && <p role="alert" className="text-xs">{error}</p>}

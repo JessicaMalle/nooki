@@ -7,6 +7,7 @@ import { ScanFolderModal } from '@/components/modals/ScanFolderModal';
 import { SettingsModal } from '@/components/modals/SettingsModal';
 import { AddGrimoireModal } from '@/components/notes/AddGrimoireModal';
 import { ProjectWorkspace } from '@/components/project/ProjectWorkspace';
+import { startBackgroundSync } from '@/components/collaboration/sync';
 import { CreateGroupFromDropModal } from '@/components/projects/CreateGroupFromDropModal';
 import {
   ProjectsHubView,
@@ -180,6 +181,7 @@ function AppearanceSyncedAppIconProvider({
 }
 
 export function App() {
+  useEffect(startBackgroundSync,[]);
   const [config, setConfig] = useState<NookiConfig>(DEFAULT_CONFIG);
   const [repos, setRepos] = useState<RepoSummary[]>([]);
   const [spaceIcons, setSpaceIcons] = useState<Record<string, string>>({});

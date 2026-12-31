@@ -18,20 +18,23 @@ export interface Replica {
   cursor: string;
   pending: Pending[];
 }
-type Action = { type: 'read' } | { type: 'edit'; record: SharedRecord; dependencies?: string[] } |
+type Action = { type: 'read' } | {type:'retry'|'discard';key:string} | { type: 'edit'; record: SharedRecord; dependencies?: string[] } |
   { type: 'resolve'; key: string; record: SharedRecord };
 export const local = (scope: Scope, action: Action) =>
   invoke<Replica>('collaboration_local', { scope, action });
 
 export function visibleRecords(replica: Replica) {
   const view = new Map(Object.entries(replica.confirmed));
+  const hidden=new Set<string>();
   for (const {change,blocked} of replica.pending) {
-    if (blocked?.status !== 'rejected') view.set(change.edit.id, change.edit);
+    if (blocked?.status === 'rejected'||change.dependencies.some(k=>hidden.has(k)))hidden.add(change.key);
+    else view.set(change.edit.id, change.edit);
   }
   return [...view.values()].filter(r => !r.deleted);
 }
 
-export function Queue({replica,online,resolve,retry}: {
+export function Queue({replica,online,resolve,retry,review}: {
+  review?:(type:'retry'|'discard',key:string)=>void;
   replica: Replica; online: boolean;
   resolve: (key:string,record:SharedRecord)=>void;
   retry: ()=>void;
@@ -44,7 +47,14 @@ export function Queue({replica,online,resolve,retry}: {
     </div>
     {replica.pending.map(({change,blocked,attempts}) => <details key={change.key} open={!!blocked}>
       <summary>{change.edit.fields.title ?? change.edit.kind} · {attempts} tentative(s)</summary>
-      {blocked?.status === 'rejected' && <p>Envoi suspendu · {blocked.value}</p>}
+      {blocked?.status === 'rejected' && <>
+        <p>Envoi suspendu · {blocked.value}</p>
+        <pre className="whitespace-pre-wrap break-words">{JSON.stringify(change.edit.fields,null,2)}</pre>
+        {review&&<button className="mr-3 underline" onClick={()=>review('retry',change.key)}>Renvoyer ce brouillon</button>}
+      </>}
+      {review && (blocked||change.dependencies.length>0)&&<details><summary>Abandonner ce brouillon</summary>
+        <button className="underline" onClick={()=>review('discard',change.key)}>Confirmer la suppression locale</button>
+      </details>}
       {blocked?.status === 'conflict' && <div className="grid grid-cols-3 gap-3 p-2">
         {[change.base,change.edit,blocked.value].map((record,index) =>
           <div className="min-w-0" key={index}>
