@@ -211,6 +211,70 @@ mod tests {
         assert!(managed(&cfg, &project))
     }
     #[test]
+    fn real_clones_keep_staged_and_unstaged_work_when_moved_and_detached() {
+        let tmp = tempfile::tempdir().unwrap();
+        let git = |cwd: &Path, args: &[&str]| {
+            let result = std::process::Command::new("git")
+                .current_dir(cwd)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("HOME", tmp.path())
+                .env("XDG_CONFIG_HOME", tmp.path())
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_INDEX_FILE")
+                .env_remove("GIT_WORK_TREE")
+                .args([
+                    "-c",
+                    "user.name=Nooki",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "-c",
+                    "core.autocrlf=false",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            result.stdout
+        };
+        git(tmp.path(), &["init", "source"]);
+        let source = tmp.path().join("source");
+        std::fs::write(source.join("draft.md"), "initial").unwrap();
+        git(&source, &["add", "draft.md"]);
+        git(&source, &["commit", "-m", "init"]);
+        let mut cfg = NookiConfig::default();
+        let project = create(&mut cfg, tmp.path(), "Projet").unwrap();
+        let mut clones = vec![];
+        for name in ["api", "ui"] {
+            git(tmp.path(), &["clone", "--no-hardlinks", "source", name]);
+            let path = tmp.path().join(name);
+            git(&path, &["remote", "add", "second", "../source"]);
+            std::fs::write(path.join("draft.md"), name).unwrap();
+            git(&path, &["add", "draft.md"]);
+            std::fs::write(path.join("draft.md"), "working").unwrap();
+            let index = std::fs::read(path.join(".git/index")).unwrap();
+            let id = attach(&mut cfg, &project, &path, None).unwrap();
+            assert!(attach(&mut cfg, &project, &path, None).is_err());
+            clones.push((id, path, index, name));
+        }
+        assert_eq!(cfg.project_layouts[&project].roots.len(), 2);
+        for (old, path, index, name) in clones {
+            let moved = tmp.path().join(format!("{name}-moved"));
+            std::fs::rename(path, &moved).unwrap();
+            assert!(root(&cfg, &old).is_err());
+            let id = attach(&mut cfg, &project, &moved, Some(&old)).unwrap();
+            assert!(root(&cfg, &old).is_err());
+            detach(&mut cfg, &project, &id).unwrap();
+            assert_eq!(std::fs::read(moved.join(".git/index")).unwrap(), index);
+            assert_eq!(git(&moved, &["show", ":draft.md"]), name.as_bytes());
+            assert_eq!(std::fs::read(moved.join("draft.md")).unwrap(), b"working");
+        }
+        assert!(cfg.project_layouts[&project].roots.is_empty());
+    }
+    #[test]
     fn old_project_remains_primary_across_attach_move_and_detach() {
         let tmp = tempfile::tempdir().unwrap();
         let mut cfg:NookiConfig=serde_json::from_str(r#"{"config_version":1,"spaces":[{"kind":"project","id":"legacy","name":"Board","path":"missing","group_id":"g","linked_grimoire_id":"notes"}]}"#).unwrap();
