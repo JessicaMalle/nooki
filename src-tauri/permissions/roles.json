@@ -15,6 +15,7 @@
           "collaboration_local",
           "collaboration_host",
           "collaboration_request",
+          "collaboration_sync",
           "change_project_root",
           "add_multiple_repos",
           "remove_repo",

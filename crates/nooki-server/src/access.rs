@@ -173,6 +173,8 @@ impl Database {
                     let project=field(&input,"project")?;
                     let access=access(&tx,&user,project)?;
                     match action{
+                        "changes"=>crate::records::changes(&tx,project,&user,&access,&input)?,
+                        "apply"=>crate::records::mutate(&tx,project,&user,&access,&input)?,
                         "policy"=>{
                             let mut result=json!({"version":access.version,"rights":access.rights,"owner":access.owner,"archived":access.archived});
                             if access.owner{

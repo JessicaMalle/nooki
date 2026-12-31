@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { SharedWork } from './SharedWork';
 import { action, primary } from '@/components/forge/ConnectAccount';
 
 export const modules = {ticket:'Tickets',task:'Tâches',page:'Pages',note:'Grimoire',file:'Fichiers',chat:'Messagerie',git:'Git',agent:'Agents'};
@@ -135,5 +136,6 @@ export function Teams({address,projectId}:{address:string|null;projectId:string}
       </details>}
     </>}
     </fieldset>
+    {connection && selected && <SharedWork key={connection.device+selected} connection={connection} project={selected} localId={projectId}/>}
   </div>;
 }

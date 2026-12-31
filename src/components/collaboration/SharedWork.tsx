@@ -1,0 +1,138 @@
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { api } from '@/lib/tauri';
+import type { Ticket } from '@/types';
+import { action, primary } from '@/components/forge/ConnectAccount';
+import { local, Queue, visibleRecords, type Scope, type SharedRecord, type Replica } from './Replica';
+import type { Connection, Rights } from './Teams';
+
+export type Save = (record:SharedRecord)=>Promise<void>;
+export function createRecord(kind:string,fields:Record<string,string>):SharedRecord {
+  return {kind,id:crypto.randomUUID(),revision:0,deleted:false,fields};
+}
+export const fieldStyle='min-w-0 w-full text-xs p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]';
+const columns={backlog:'Backlog',todo:'À faire',doing:'En cours',done:'Terminé'};
+export function Comments({item,records,save,enabled}:{item:SharedRecord;records:SharedRecord[];save:Save;enabled:boolean}){
+  const [text,set]=useState('');
+  return <div className="space-y-2">
+    {records.filter(r=>r.kind==='comment'&&r.fields.parent===item.id).map(r=>
+      <p className="p-2 rounded bg-[var(--bg-elevated)] whitespace-pre-wrap break-words" key={r.id}>{r.fields.title}</p>)}
+    {enabled && <form onSubmit={async e=>{
+      e.preventDefault();
+      if(!text.trim())return;
+      await save(createRecord('comment',{title:text.trim(),parent:item.id,module:item.kind}));
+      set('');
+    }}><input className={fieldStyle} maxLength={500} placeholder="Commenter puis Entrée" value={text} onChange={e=>set(e.target.value)}/></form>}
+  </div>;
+}
+
+export function Board({records,save,level}:{records:SharedRecord[];save:Save;level:number}){
+  const [sprint,setSprint]=useState('');
+  const [title,setTitle]=useState('');
+  const items=records.filter(r=>r.kind==='ticket'&&(!sprint||r.fields.sprint===sprint));
+  return <section className="space-y-3">
+    <div className="flex gap-2">
+      {level>=3 && <form className="flex gap-2 flex-1" onSubmit={async e=>{
+        e.preventDefault();
+        if(title.trim()) {await save(createRecord('ticket',{title:title.trim(),status:'backlog',sprint}));setTitle('');}
+      }}>
+        <input required className={fieldStyle} placeholder="Nouveau ticket partagé" maxLength={500} value={title} onChange={e=>setTitle(e.target.value)}/>
+        <button className={primary}>Ajouter</button>
+      </form>}
+      <select aria-label="Sprint" className={fieldStyle+' max-w-40'} value={sprint} onChange={e=>setSprint(e.target.value)}>
+        <option value="">Tous les sprints</option>
+        {[...new Set(records.filter(r=>r.kind==='ticket').map(r=>r.fields.sprint).filter(Boolean))].map(s=><option key={s}>{s}</option>)}
+      </select>
+    </div>
+    <div className="grid gap-2 grid-cols-2 md:grid-cols-4">
+      {Object.entries(columns).map(([id,label])=><div key={id} className="rounded-xl p-2 bg-[var(--bg-elevated)] space-y-2">
+        <h3 className="font-medium text-xs px-1">{label} · {items.filter(t=>t.fields.status===id).length}{id==='doing'?'/3':''}</h3>
+        {items.filter(t=>t.fields.status===id).map(t=>
+          <article key={t.id} className="bg-[var(--bg-surface)] p-2 space-y-2 rounded-lg text-xs break-words">
+            <span className="text-[var(--text-muted)]">{t.fields.number??'~'+t.id.slice(0,6)} {t.fields.assignee}</span>
+            <p className="font-medium">{t.fields.title}</p>
+            <select className={fieldStyle} aria-label={'Statut · '+t.fields.title} disabled={level<3} value={id} onChange={e=>void save({...t,fields:{...t.fields,status:e.target.value}})}>
+              {Object.entries(columns).map(([k,v])=><option value={k} key={k}>{v}</option>)}
+            </select>
+            <details><summary>Détails et commentaires</summary>
+              <form className="space-y-1 py-2" key={t.revision} onSubmit={async e=>{
+                e.preventDefault();const data=new FormData(e.currentTarget);
+                await save({...t,fields:{...t.fields,...Object.fromEntries(data) as Record<string,string>}});
+              }}>
+                {Object.entries({title:'Titre',assignee:'Responsable',sprint:'Sprint',priority:'Priorité',description:'Description'}).map(([k,v])=>
+                  <label key={k} className="block">{v}<input className={fieldStyle} disabled={level<3} name={k} defaultValue={t.fields[k]??''}/></label>)}
+                {level>=3 && <button className={action}>Enregistrer</button>}
+              </form>
+              <Comments item={t} save={save} records={records} enabled={level>=2}/>
+            </details>
+          </article>)}
+      </div>)}
+    </div>
+  </section>;
+}
+
+export function SharedWork({connection,project,localId}:{connection:Connection;project:string;localId:string}){
+  const scope=useMemo<Scope>(()=>[connection.origin,connection.user,project],[connection,project]);
+  const cache=JSON.stringify(scope)+'.rights';
+  const [rights,setRights]=useState<Rights>(()=>JSON.parse(localStorage.getItem(cache)??'{}'));
+  const [replica,setReplica]=useState<Replica>({confirmed:{},pending:[],cursor:''});
+  const [online,setOnline]=useState(false);
+  const [error,setError]=useState('');
+  const [task,setTask]=useState('');
+  const [preview,setPreview]=useState<Ticket[]>([]);
+  const lock=useRef(false);
+  const sync=useCallback(async(force=false)=>{
+    if(lock.current)return;
+    lock.current=true;
+    try{
+      const data=await invoke<{replica:Replica;rights:Rights;archived:boolean}>('collaboration_sync',{scope,device:connection.device,force});
+      const levels=data.archived?Object.fromEntries(Object.keys(data.rights).map(k=>[k,data.rights[k as keyof Rights]?1:0])):data.rights;
+      setRights(levels);localStorage.setItem(cache,JSON.stringify(levels));
+      setOnline(true);setError('');setReplica(data.replica);
+    }catch(e){
+      setOnline(false);
+      if(String(e)==='Accès retiré'){setRights({});localStorage.removeItem(cache);}
+      setError(String(e));
+      try{setReplica(await local(scope,{type:'read'}));}catch(readError){setError(String(readError));}
+    }finally{lock.current=false;}
+  },[scope,connection.device,cache]);
+  useEffect(()=>{
+    let active=true;
+    void local(scope,{type:'read'}).then(data=>{if(active)setReplica(data);}).catch(e=>setError(String(e))).finally(()=>{if(active)void sync();});
+    const timer=setInterval(()=>void sync(),5000);
+    const reconnect=()=>void sync(true);
+    window.addEventListener('online',reconnect);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener('online',reconnect);};
+  },[scope,sync]);
+  const save:Save=async record=>{
+    const parent=replica.pending.slice().reverse().find(p=>p.change.edit.id===record.fields.parent);
+    try {
+      const updated=await local(scope,{type:'edit',record,dependencies:parent?[parent.change.key]:[]});
+      setReplica(updated);void sync();
+    }catch(e){setError(String(e)); throw e;}
+  };
+  const records=visibleRecords(replica);
+  return <div className="space-y-3">
+    <Queue replica={replica} online={online} retry={()=>void sync(true)} resolve={(key,record)=>{
+      void local(scope,{type:'resolve',key,record}).then(r=>{setReplica(r);void sync();}).catch(e=>setError(String(e)));
+    }}/>
+    {error && <p role="alert" className="text-xs">{error}</p>}
+    {!!rights.ticket && <Board records={records} level={rights.ticket} save={save}/>}
+    {(rights.ticket??0)>=4 && <details>
+      <summary>Copier des tickets locaux dans le projet partagé</summary>
+      <p className="text-xs">Choisis les tickets à copier. Les originaux resteront indépendants. Vérifie les informations avant publication.</p>
+      <button className={action} onClick={()=>void api.ticketsGetBoard(localId).then(s=>setPreview(s.tickets)).catch(e=>setError(String(e)))}>Prévisualiser</button>
+      {preview.map(t=><div className="p-2" key={t.id}><b>{t.id} · {t.title}</b><p>{t.description}</p>
+        <button className={action} disabled={records.some(r=>r.fields.source===t.id)} onClick={()=>void save(createRecord('ticket',{title:t.title,description:t.description,source:t.id,status:'backlog'}))}>Copier le titre et la description</button></div>)}
+    </details>}
+    {!!rights.task && <details open><summary>Tâches partagées</summary>
+      {records.filter(r=>r.kind==='task').map(t=><label key={t.id} className="block py-1 text-xs">
+        <input type="checkbox" checked={t.fields.done==='yes'} disabled={rights.task!<3} onChange={e=>void save({...t,fields:{...t.fields,done:e.target.checked?'yes':'no'}})}/> {t.fields.title}
+      </label>)}
+      {rights.task>=3 && <form className="flex gap-2 mt-2" onSubmit={async e=>{
+        e.preventDefault();if(!task.trim())return;
+        await save(createRecord('task',{title:task.trim(),done:'no'}));setTask('');
+      }}><input className={fieldStyle} value={task} maxLength={500} onChange={e=>setTask(e.target.value)} placeholder="Nouvelle tâche"/><button className={action}>Ajouter</button></form>}
+    </details>}
+  </div>;
+}

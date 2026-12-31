@@ -170,6 +170,7 @@ pub fn run() {
             commands::collab::collaboration_local,
             commands::collab::collaboration_host,
             commands::collab::collaboration_request,
+            commands::collab::collaboration_sync,
             commands::spaces::forget_credential,
             commands::spaces::set_app_icon_preview,
             commands::spaces::save_nooki_config_cmd,

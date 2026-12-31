@@ -1,6 +1,7 @@
 //! Shared self-hosted service. Only a loopback listener is opened by default.
 mod access;
 pub mod journal;
+mod records;
 use axum::{
     extract::{DefaultBodyLimit, State},
     http::{header, HeaderMap, StatusCode},
