@@ -47,21 +47,45 @@ Les codes d'invitation à usage unique expirent après sept jours. Le client Des
 
 Pour ouvrir la même identité sur un second appareil, choisir **Associer un autre appareil** depuis une session active. Sur le second appareil, saisir le code dans le champ d'invitation puis choisir **Associer avec un code appareil**. Ce code donne accès à tout le compte, expire après dix minutes et ne fonctionne qu'une fois. **Sessions actives** permet de retirer un appareil. En cas de perte de toutes les sessions d'un invité, utiliser la récupération locale décrite ci-dessous.
 
-Dans les droits d'un membre, **Transférer toute l’équipe** confie l'ensemble des projets de cette équipe à ce membre et retire le responsable actuel de l'équipe. Vérifier le nom et l'identifiant affichés avant de confirmer. Cette opération annule les invitations et les mandats en cours pour cette équipe.
+Avant acceptation, vérifier l’équipe, le projet, l’expiration et les modules autorisés dans l’aperçu. Une modification de la politique peut imposer un nouvel aperçu. Dans la gestion du projet, un profil permet d’appliquer des droits à plusieurs membres. Les exceptions individuelles ont priorité, y compris **Aucun**. Vérifier les différences affichées avant d’appliquer le profil. Passer aux droits directs détache le membre du profil.
+
+Dans les droits d'un membre, **Transférer toute l’équipe** propose de lui confier l'ensemble des projets de cette équipe. Vérifier le nom et l'identifiant puis prévenir le destinataire. La proposition est révocable et expire après sept jours. Le responsable conserve sa fonction jusqu’à l’acceptation. Celle-ci retire l’ancien responsable de l’équipe et annule les invitations et les mandats en cours pour cette équipe.
 
 ## Travailler hors ligne
 
 Ouvrir chaque projet partagé une première fois en ligne. Sur Desktop, une modification du tableau ou d'une page est enregistrée dans la file locale. Le panneau ouvert interroge le serveur toutes les 1,5 seconde. Les projets déjà ouverts sur ce poste reprennent aussi en arrière-plan toutes les 15 secondes et au retour du réseau tant que Desktop tourne. Les transferts de fichiers, les mandats et l'administration demandent une connexion.
 
-En cas de conflit, comparer la base, sa version et la version serveur. Les changements indépendants continuent de partir. Si le serveur a été restauré, vérifier chaque brouillon suspendu avant de le renvoyer. Pour supprimer une série de brouillons dépendants, commencer par le dernier. Une révocation connue retire les copies confirmées du périmètre concerné. Les brouillons locaux restent sur le poste.
+En cas de conflit, comparer la base, sa version et la version serveur. Choisir les champs à conserver. Une nouvelle modification distante peut imposer de refaire le choix. Les changements indépendants continuent de partir. Si le serveur a été restauré, vérifier chaque brouillon suspendu avant de le renvoyer. Pour supprimer une série de brouillons dépendants, commencer par le dernier. Une révocation connue retire les copies confirmées du périmètre concerné. Les brouillons locaux restent sur le poste.
 
 ## Choisir les données à publier
 
 Dans **Copier des données locales dans le projet partagé**, sélectionner les tickets et cocher individuellement les commentaires à publier. Les dépendances entre tickets sélectionnés sont réécrites vers leurs nouveaux identifiants. Les copies arrivent dans le backlog. Les fichiers, les branches, les auteurs d'origine et les liens vers les tickets absents ne sont pas repris. Les outils locaux continuent d'écrire dans le tableau local.
 
-On peut aussi copier le texte et l'état d'une tâche ou préparer une copie éditable d'une note personnelle. Vérifier les liens privés éventuellement présents dans le texte avant de confirmer. Une tâche partagée peut être attribuée et liée à un ticket déjà synchronisé.
+Après synchronisation des copies, **Utiliser le tableau partagé comme référence** permet de bloquer les écritures sur le tableau local de ce poste dans Desktop, la CLI et MCP. Vérifier les commentaires et les tickets avant de confirmer. **Réactiver le tableau local** lève cette protection sans recopier les changements effectués en ligne.
 
-L'export JSON en ligne contient un manifeste, les éléments confirmés accessibles et les fichiers encodés en base64. Les messages, le portail et les brouillons locaux en sont exclus. L'export est interrompu si le projet change pendant sa création. Garder une sauvegarde de l'instance pour une restauration complète.
+Les gestionnaires peuvent ajouter une colonne et régler sa capacité. Zéro signifie sans limite. Le backlog reste illimité. Clôturer le sprint actif avant d’en démarrer un autre. Les tickets d’un sprint clôturé conservent leur lien.
+
+On peut aussi copier le texte et l'état d'une tâche ou préparer une copie éditable d'une note personnelle. L’aperçu remplace les doubles crochets par des références aux notes partagées de titre unique et retire les liens locaux non résolus. Relire le contenu, en particulier les homonymes, secrets et chemins en clair. Une tâche partagée peut être attribuée et liée à un ticket déjà synchronisé.
+
+Pour publier les changements d’un fichier local, choisir **Suivre un fichier Markdown du projet local**. Saisir par exemple `docs/03-guides/getting-started.md` et vérifier l’aperçu. Une fois le suivi confirmé, le texte non vide est publié après deux lectures identiques espacées de deux secondes. Le suivi s'arrête à la fermeture de cette vue, en cas d'erreur de lecture ou si la page distante diverge. Il ne modifie jamais le fichier source.
+
+## Exporter et réimporter un projet
+
+L'export JSON en ligne contient un manifeste, les éléments confirmés accessibles et les fichiers encodés en base64. Les messages, le portail, les références Git, les objets internes et les brouillons locaux en sont exclus. L'export est interrompu si le projet change pendant sa création. Le texte libre peut contenir des données sensibles. Conserver le fichier dans un emplacement privé.
+
+Sur l’hôte arrêté, vérifier `NOOKI_DATA` puis importer le fichier avec la commande suivante.
+
+```powershell
+nooki-server import .\projet.json "Copie de vérification"
+```
+
+Chaque import crée une équipe privée **Import** et un nouveau projet du propriétaire de l’instance. Les liens entre éléments sont conservés. Les numéros, les auteurs et les révisions sont recréés. Les accès et affectations sont à redéfinir. Contrôler le nombre importé et `skippedGit` pour une ancienne archive. La commande refuse un fichier JSON de plus de 256 Mo, un dépassement de quota ou une empreinte de pièce jointe incorrecte. En cas d’erreur, aucun projet partiel n’est conservé. Pour récupérer aussi les comptes et les historiques, utiliser la sauvegarde de l’instance.
+
+## Configurer les discussions
+
+Activer la messagerie de l’équipe puis les droits **Discussions** du projet. Les commentaires des tickets et documents restent disponibles indépendamment. Les gestionnaires ouvrent un salon en y publiant le premier message. Deux invités peuvent se choisir comme destinataires privés si tous deux figurent dans l’annuaire du projet. Le responsable reste joignable. L’annuaire limite les contacts privés. Tous les lecteurs des discussions peuvent lire les salons publics du projet.
+
+Chaque membre peut masquer sa présence et couper les mentions d’un salon ou les notifications du projet. Une pièce jointe renvoie à un fichier déjà partagé. Son accès reste celui du module Fichiers, même dans une discussion privée. Après un changement des droits, vérifier les destinataires des messages en attente avant de les renvoyer.
 
 ## Vérifier le portail Web
 
@@ -69,7 +93,9 @@ Ouvrir l'origine du service dans un navigateur. Les deux modes d'hébergement fo
 
 Une demande crée un ticket interne. Les modifications de ce ticket restent internes. Le propriétaire peut publier un livrable dans le portail. Une révision rouvre la validation. Les fichiers partagés appartiennent au module Fichiers et sont visibles par tous ses lecteurs. Ne pas l'activer pour partager une seule pièce confidentielle.
 
-Pour tester le parcours sur une base temporaire, exécuter `cargo build --locked -p nooki-server -p docnook-cli` puis `node scripts/test-collaboration.mjs` avec les dépendances npm du dépôt installées.
+Le navigateur peut envoyer et télécharger des fichiers. Le propriétaire peut gérer les accès aux dépôts. Configurer le proxy pour relayer les connexions WebSocket à `/api/v1/watch` avec la même origine. Le navigateur reprend les changements via HTTP et conserve une vérification périodique si le signal ne passe pas.
+
+Pour tester le parcours sur une base temporaire, exécuter `cargo build --locked -p nooki-server -p docnook-cli` puis `node scripts/test-collaboration.mjs --browser` avec Chrome et les dépendances npm du dépôt installés.
 
 ## Associer plusieurs dépôts au même ticket
 
