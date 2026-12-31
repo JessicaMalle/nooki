@@ -1,6 +1,7 @@
 //! Shared self-hosted service. Only a loopback listener is opened by default.
 mod access;
 mod agents;
+mod archive;
 mod chat;
 pub mod journal;
 mod planning;

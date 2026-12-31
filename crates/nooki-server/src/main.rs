@@ -30,6 +30,14 @@ async fn main() -> Result<()> {
             return Ok(());
         }
         let path = PathBuf::from(args.next().ok_or("Fichier requis")?);
+        if cmd == "import" {
+            let name = args
+                .next()
+                .and_then(|v| v.into_string().ok())
+                .ok_or("Nom du nouveau projet requis")?;
+            println!("{}", Database::open(&dir)?.import_archive(&path, &name)?);
+            return Ok(());
+        }
         if cmd == "backup" {
             return Database::open(&dir)?.backup(&path);
         }

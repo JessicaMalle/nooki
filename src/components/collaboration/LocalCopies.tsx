@@ -5,6 +5,7 @@ import type { Ticket, TodoItem, GrimoireCard, NoteIndexItem } from '@/types';
 import type { Rights } from './Teams';
 import type { SharedRecord } from './Replica';
 import { createRecord, fieldStyle } from './SharedWork';
+import { portableText } from './archive';
 
 export function prepareTickets(tickets: Ticket[], comments: string[], known: SharedRecord[]) {
   const keys = new Map(
@@ -236,7 +237,12 @@ export function LocalCopies({
                   void run(async () => {
                     setNote(null);
                     const body = await api.readNoteFile(book, n.path);
-                    setNote(createRecord('note', { title: n.title, body }));
+                    setNote(
+                      createRecord('note', {
+                        title: n.title,
+                        body: portableText(body, 'note', records),
+                      })
+                    );
                   })
                 }
               >
@@ -245,6 +251,10 @@ export function LocalCopies({
             ))}
             {note && (
               <>
+                <p>
+                  Les liens locaux non résolus ont été retirés. Vérifiez le texte avant de partager
+                  cette copie.
+                </p>
                 <input
                   className={fieldStyle}
                   value={note.fields.title}

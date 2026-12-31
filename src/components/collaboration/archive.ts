@@ -5,6 +5,21 @@ interface Page {
   page: { records: SharedRecord[]; reset: boolean; next: string };
   more: boolean;
 }
+// Resolve by title only within the same module. Never copy a private label, alias or filesystem path.
+export function portableText(body: string, kind: string, records: SharedRecord[]) {
+  const docs = records.filter((r) => r.kind === kind && !r.deleted && !r.fields.internal);
+  const hidden = '[lien local retiré]';
+  return body
+    .replace(/!?\[\[([^\]\r\n]+)\]\]/g, (_, label: string) => {
+      const ref = label.split(/[|#]/)[0].trim();
+      const matches = docs.filter((r) =>
+        ref.startsWith('nooki:') ? r.id === ref.slice(6) : r.fields.title === ref
+      );
+      return matches.length === 1 ? '[[nooki:' + matches[0].id + ']]' : hidden;
+    })
+    .replace(/!?\[[^\]\r\n]*\]\((?!https?:\/\/|mailto:|#)[^)\r\n]*\)/gi, hidden)
+    .replace(/file:\/\/[^\s<>]+/gi, hidden);
+}
 export async function collectArchive(send: Send) {
   const records: SharedRecord[] = [];
   let cursor = '';
@@ -17,6 +32,8 @@ export async function collectArchive(send: Send) {
           !r.deleted &&
           !r.fields.internal &&
           r.kind !== 'chat' &&
+          r.kind !== 'git' &&
+          r.fields.module !== 'git' &&
           r.kind !== 'portal' &&
           r.fields.module !== 'portal'
       )
@@ -27,6 +44,10 @@ export async function collectArchive(send: Send) {
   const visible = new Set(records.map((r) => r.id));
   const files: { id: string; data: string }[] = [];
   for (const item of records) {
+    if (item.fields.body) item.fields.body = portableText(item.fields.body, item.kind, records);
+    delete item.fields.author;
+    delete item.fields.assignee;
+    delete item.fields.source;
     if (item.fields.ticket && !visible.has(item.fields.ticket)) delete item.fields.ticket;
     if (item.fields.request) delete item.fields.request;
     if (item.fields.blockedBy)

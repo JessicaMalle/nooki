@@ -2,7 +2,7 @@
 import { it, expect, vi } from 'vitest';
 import type { Ticket } from '@/types';
 import { prepareTickets } from './LocalCopies';
-import { collectArchive } from './archive';
+import { collectArchive, portableText } from './archive';
 import { createRecord } from './SharedWork';
 
 it('copies only selected comments and rewrites authorized dependencies', () => {
@@ -26,6 +26,19 @@ it('copies only selected comments and rewrites authorized dependencies', () => {
   expect(items[1].fields.parent).toBe(items[0].id);
   expect(JSON.stringify(items)).not.toMatch(/secret|private/);
   expect(prepareTickets([ticket], [], items)).toEqual([]);
+});
+it('resolves accessible links without copying aliases, local paths or ambiguous titles', () => {
+  const note = createRecord('note', { title: 'Guide' });
+  const text = portableText(
+    '[[Guide|private]] [[private]] ![private](../private.png) [private](file:///private) [site](https://example.org)',
+    'note',
+    [note]
+  );
+  expect(text).toContain('[[nooki:' + note.id + ']]');
+  expect(text).toContain('https://example.org');
+  expect(text).not.toContain('private');
+  expect(portableText('[[Guide]]', 'note', [note, note])).not.toContain('Guide');
+  expect(portableText(text, 'note', [note])).toBe(text);
 });
 it('exports confirmed authorized data and cancels on policy changes', async () => {
   const records = [

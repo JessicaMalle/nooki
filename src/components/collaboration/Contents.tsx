@@ -146,6 +146,18 @@ export function Contents({
                     Enregistrer
                   </button>
                 </fieldset>
+                {records
+                  .filter(
+                    (r) =>
+                      r.kind === current.kind &&
+                      !r.fields.internal &&
+                      current.fields.body?.includes('[[nooki:' + r.id + ']]')
+                  )
+                  .map((r) => (
+                    <button key={r.id} className={action} onClick={() => open(r)}>
+                      Ouvrir · {r.fields.title}
+                    </button>
+                  ))}
                 <button
                   className={action}
                   onClick={() =>
