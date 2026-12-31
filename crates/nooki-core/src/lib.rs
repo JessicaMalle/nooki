@@ -1,5 +1,6 @@
 pub mod config;
 pub mod fsutil;
+pub mod git_runtime;
 pub mod icons;
 pub mod migrate;
 pub mod models;

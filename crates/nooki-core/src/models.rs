@@ -532,6 +532,10 @@ pub struct MigrationSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NookiConfig {
+    pub commit_name: String,
+    pub commit_email: String,
+    pub github_session: String,
+    pub gitnook_session: String,
     pub stored_secrets: crate::credentials::StoredSecrets,
     #[serde(default)]
     pub config_version: u32,
@@ -608,6 +612,10 @@ impl Default for NookiConfig {
             default_clone_dir,
             gitnook: GitNookConfig::default(),
             github: GitHubConfig::default(),
+            commit_name: String::new(),
+            commit_email: String::new(),
+            github_session: String::new(),
+            gitnook_session: String::new(),
             stored_secrets: Default::default(),
             ai: UnifiedAiConfig::default(),
             mcp: McpConfig::default(),

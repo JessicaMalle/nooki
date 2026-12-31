@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookPlus, FolderPlus, Globe, Sparkles } from 'lucide-react';
+import { FirstProject, type ProjectAction } from '@/components/git/FirstProject';
 import { AddProjectModal } from '@/components/git/AddProjectModal';
 import { ProjectAppearanceModal } from '@/components/git/ProjectAppearanceModal';
 import { ScanFolderModal } from '@/components/modals/ScanFolderModal';
@@ -196,6 +197,8 @@ export function App() {
   // Modals & Drag-and-Drop Flows
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [firstProject, setFirstProject] = useState(false);
+  const [initialProject, setInitialProject] = useState<ProjectAction>('local');
   const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [addGrimoireOpen, setAddGrimoireOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
@@ -953,16 +956,34 @@ export function App() {
               const saved = await api.applyModuleProfile(profile);
               setConfig(saved);
               setActiveTarget(pickInitialTarget(saved));
+              if (saved.modules.git) setFirstProject(true);
               showToast('Profil Nooki activé ✨');
             }}
           />
 
-          <AddProjectModal
-            open={addProjectOpen}
-            onClose={() => setAddProjectOpen(false)}
-            onOpenScanModal={() => setScanOpen(true)}
-            onAdded={(sid) => void refreshAll({ kind: 'space', spaceId: sid })}
-          />
+          {firstProject && (
+            <FirstProject
+              skip={() => setFirstProject(false)}
+              choose={(choice) => {
+                setFirstProject(false);
+                setInitialProject(choice);
+                setAddProjectOpen(true);
+              }}
+            />
+          )}
+          {addProjectOpen && (
+            <AddProjectModal
+              config={config}
+              initial={initialProject}
+              open
+              onClose={() => {
+                setAddProjectOpen(false);
+                setInitialProject('local');
+              }}
+              onOpenScanModal={() => setScanOpen(true)}
+              onAdded={(sid) => void refreshAll({ kind: 'space', spaceId: sid })}
+            />
+          )}
 
           <AddGrimoireModal
             open={addGrimoireOpen}

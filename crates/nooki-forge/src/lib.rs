@@ -1,3 +1,4 @@
+pub mod device;
 pub mod github;
 pub mod gitnook;
 

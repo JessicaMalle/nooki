@@ -552,6 +552,10 @@ export interface MigrationSummary {
 }
 
 export interface NookiConfig {
+  github_session?: string;
+  gitnook_session?: string;
+  commit_name?: string;
+  commit_email?: string;
   stored_secrets?: Partial<Record<"github" | "gitnook" | "ai", boolean>>;
   spaces: SpaceEntry[];
   active_space_id: string | null;

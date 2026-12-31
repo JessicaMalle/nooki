@@ -64,11 +64,21 @@ pub fn save_nooki_config_cmd(
     let _guard = config_guard()?;
     // A settings snapshot is never authoritative for SSH identities or project roots.
     let previous = load_nooki_config()?;
+    config.github_session.clone_from(&previous.github_session);
+    config.gitnook_session.clone_from(&previous.gitnook_session);
+    if !config.github.token.is_empty() {
+        config.github_session = uuid::Uuid::new_v4().to_string();
+    }
+    if !config.gitnook.token.is_empty() {
+        config.gitnook_session = uuid::Uuid::new_v4().to_string();
+    }
     nooki_core::credentials::prepare(
         &mut config,
         Some(&previous),
         &nooki_core::secrets::OsKeyringSecretStore::new(),
     )?;
+    config.commit_name = previous.commit_name;
+    config.commit_email = previous.commit_email;
     config.ssh = previous.ssh;
     config.spaces = previous.spaces;
     save_nooki_config(&config)?;

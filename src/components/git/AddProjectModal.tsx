@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react';
-import { FolderOpen, FolderPlus, FolderSearch, GitBranch, Globe, Loader2 } from 'lucide-react';
+import { FolderOpen, FolderPlus, FolderSearch, Loader2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { api, pickDirectory } from '@/lib/tauri';
-import type { RemoteRepoItem } from '@/types';
+import type { NookiConfig } from '@/types';
+import { CommitIdentity, type ProjectAction } from './FirstProject';
+import { RepositoryPicker, sessionKey } from '../forge/RepositoryPicker';
+import { primary, action } from '../forge/ConnectAccount';
 
 type AddTab = 'local' | 'init' | 'clone';
 
 interface AddProjectModalProps {
+  config: NookiConfig;
+  initial: ProjectAction;
   open: boolean;
   onClose: () => void;
   onOpenScanModal: () => void;
@@ -14,22 +19,22 @@ interface AddProjectModalProps {
 }
 
 export function AddProjectModal({
+  config,
+  initial,
   open,
   onClose,
   onOpenScanModal,
   onAdded,
 }: AddProjectModalProps) {
-  const [tab, setTab] = useState<AddTab>('local');
+  const [tab, setTab] = useState<AddTab>(initial === 'local' || initial === 'init' ? initial : 'clone');
+  const [provider, setProvider] = useState<'github' | 'gitnook' | 'url'>(
+    initial === 'gitnook' ? 'gitnook' : 'github'
+  );
   const [parentDir, setParentDir] = useState('');
   const [folderName, setFolderName] = useState('');
   const [branch, setBranch] = useState('main');
   const [createReadme, setCreateReadme] = useState(true);
   const [initialCommit, setInitialCommit] = useState(true);
-
-  const [cloneUrl, setCloneUrl] = useState('');
-  const [cloneFolder, setCloneFolder] = useState('');
-  const [remoteRepos, setRemoteRepos] = useState<RemoteRepoItem[]>([]);
-  const [loadingRemotes, setLoadingRemotes] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,35 +48,9 @@ export function AddProjectModal({
       .catch(() => {});
   }, [open]);
 
-  const loadGitNookRepos = async () => {
-    setLoadingRemotes(true);
-    setError(null);
-    try {
-      const list = await api.listGitNookRepos();
-      setRemoteRepos(list);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoadingRemotes(false);
-    }
-  };
-
-  const loadGitHubRepos = async () => {
-    setLoadingRemotes(true);
-    setError(null);
-    try {
-      const list = await api.listGitHubRepos();
-      setRemoteRepos(list);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoadingRemotes(false);
-    }
-  };
-
   return (
     <Modal open={open} onClose={onClose} title="Ajouter un projet Git" maxWidth="max-w-xl">
-      <div className="p-5 flex flex-col gap-4 text-sm">
+      <div className="p-5 flex flex-col gap-4 text-sm max-h-[76vh] overflow-y-auto">
         <div className="flex gap-1.5 p-1 rounded-xl bg-[var(--bg-elevated)]">
           {(
             [
@@ -101,7 +80,7 @@ export function AddProjectModal({
         {tab === 'local' && (
           <div className="flex flex-col gap-3">
             <p className="text-xs text-[var(--text-secondary)]">
-              Ouvre un dépôt Git existant sur ton Mac ou scanne tout un dossier parent (ex.{' '}
+              Ouvre un dépôt Git existant sur cet appareil ou scanne tout un dossier parent (ex.{' '}
               <code>~/Projects/apps</code>) en un clic.
             </p>
             <div className="flex flex-wrap gap-2">
@@ -227,136 +206,66 @@ export function AddProjectModal({
                 Commit initial
               </label>
             </div>
+            {initialCommit && (
+              <details open={Boolean(error?.includes('identité'))}>
+                <summary className="text-xs cursor-pointer mb-2">Identité Git du premier commit</summary>
+                <CommitIdentity onSaved={() => setError(null)} />
+              </details>
+            )}
             <button
               type="submit"
               disabled={busy || !parentDir.trim()}
               className="self-start inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium text-white disabled:opacity-45 cursor-pointer"
               style={{ backgroundColor: 'var(--accent-strong)' }}
             >
-              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderPlus className="w-3.5 h-3.5" />}
+              {busy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FolderPlus className="w-3.5 h-3.5" />
+              )}
               Initialiser & ajouter
             </button>
           </form>
         )}
 
         {tab === 'clone' && (
-          <div className="flex flex-col gap-3">
+          <>
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={loadingRemotes}
-                onClick={() => void loadGitNookRepos()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border hover:bg-[var(--bg-elevated)] cursor-pointer"
-                style={{ borderColor: 'var(--border-strong)' }}
-              >
-                <Globe className="w-3.5 h-3.5 text-[var(--accent)]" />
-                Mes dépôts GitNook
-              </button>
-              <button
-                type="button"
-                disabled={loadingRemotes}
-                onClick={() => void loadGitHubRepos()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border hover:bg-[var(--bg-elevated)] cursor-pointer"
-                style={{ borderColor: 'var(--border-strong)' }}
-              >
-                <GitBranch className="w-3.5 h-3.5 text-[var(--accent)]" />
-                Mes dépôts GitHub
-              </button>
+              {(
+                [
+                  ['github', 'GitHub'],
+                  ['gitnook', 'GitNook · Auto-hébergé'],
+                  ['url', 'URL'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={provider === id}
+                  className={provider === id ? primary : action}
+                  onClick={() => setProvider(id)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-
-            {remoteRepos.length > 0 && (
-              <div
-                className="max-h-36 overflow-y-auto scroller rounded-xl border p-1.5 flex flex-col gap-1"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                {remoteRepos.map((r) => (
-                  <button
-                    key={`${r.provider}:${r.full_name}`}
-                    type="button"
-                    onClick={() => {
-                      setCloneUrl(r.http_url);
-                      setCloneFolder(r.name);
-                    }}
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left text-xs hover:bg-[var(--bg-elevated)] cursor-pointer"
-                  >
-                    <span className="font-medium truncate">{r.full_name}</span>
-                    <span className="text-[10px] text-[var(--text-muted)]">{r.provider}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <form
-              className="flex flex-col gap-2"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!cloneUrl.trim() || !parentDir.trim()) return;
-                const folder =
-                  cloneFolder.trim() ||
-                  cloneUrl
-                    .trim()
-                    .replace(/\.git$/, '')
-                    .split('/')
-                    .pop() ||
-                  'repo';
-                setBusy(true);
-                setError(null);
-                try {
-                  const summary = await api.cloneRemoteProject(
-                    cloneUrl.trim(),
-                    parentDir.trim(),
-                    folder
-                  );
-                  onAdded(summary.id);
-                  onClose();
-                } catch (err) {
-                  setError(String(err));
-                } finally {
-                  setBusy(false);
-                }
+            <RepositoryPicker
+              key={sessionKey(config, provider)}
+              provider={provider}
+              config={config}
+              onOpen={(id) => {
+                onAdded(id);
+                onClose();
               }}
-            >
-              <input
-                type="text"
-                value={cloneUrl}
-                onChange={(e) => setCloneUrl(e.target.value)}
-                placeholder="URL Git (https://... ou ssh://...)"
-                className="px-3 py-2 rounded-lg border text-xs bg-[var(--bg-elevated)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={parentDir}
-                  onChange={(e) => setParentDir(e.target.value)}
-                  placeholder="Dossier parent"
-                  className="px-3 py-2 rounded-lg border text-xs bg-[var(--bg-elevated)]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                />
-                <input
-                  type="text"
-                  value={cloneFolder}
-                  onChange={(e) => setCloneFolder(e.target.value)}
-                  placeholder="Nom du dossier local"
-                  className="px-3 py-2 rounded-lg border text-xs bg-[var(--bg-elevated)]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={busy || !cloneUrl.trim() || !parentDir.trim()}
-                className="self-start inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium text-white disabled:opacity-45 cursor-pointer"
-                style={{ backgroundColor: 'var(--accent-strong)' }}
-              >
-                {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Cloner & ouvrir
-              </button>
-            </form>
-          </div>
+            />
+          </>
         )}
 
         {error && (
-          <div className="text-xs px-3 py-2 rounded-lg" style={{ color: 'var(--status-danger)', backgroundColor: 'var(--bg-elevated)' }}>
+          <div
+            className="text-xs px-3 py-2 rounded-lg"
+            style={{ color: 'var(--status-danger)', backgroundColor: 'var(--bg-elevated)' }}
+          >
             {error}
           </div>
         )}

@@ -71,25 +71,10 @@ fn manifest_mtime_ns(repo_path: &Path) -> u128 {
         .unwrap_or(0)
 }
 
-pub fn enriched_path() -> String {
-    let base = std::env::var("PATH").unwrap_or_default();
-    let extras = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
-    let mut parts: Vec<PathBuf> = std::env::split_paths(&base)
-        .filter(|path| !path.as_os_str().is_empty())
-        .collect();
-    for extra in extras {
-        let path = PathBuf::from(extra);
-        if !parts.contains(&path) {
-            parts.push(path);
-        }
-    }
-    std::env::join_paths(parts)
-        .map(|path| path.to_string_lossy().to_string())
-        .unwrap_or(base)
-}
+pub use nooki_core::git_runtime::path as enriched_path;
 
 fn git_cmd(repo_path: &Path) -> Command {
-    let mut cmd = Command::new("git");
+    let mut cmd = nooki_core::git_runtime::command();
     cmd.args(["-c", "protocol.ext.allow=never"])
         .current_dir(repo_path)
         .env("PATH", enriched_path())
@@ -99,7 +84,7 @@ fn git_cmd(repo_path: &Path) -> Command {
 }
 
 fn git_raw_cmd() -> Command {
-    let mut cmd = Command::new("git");
+    let mut cmd = nooki_core::git_runtime::command();
     cmd.args(["-c", "protocol.ext.allow=never"])
         .env("PATH", enriched_path())
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -1398,11 +1383,16 @@ mod tests {
         run_git(dir.path(), &["init"]).unwrap();
         fs::create_dir_all(dir.path().join("docs")).unwrap();
         fs::write(dir.path().join("docs/café.md"), "# Café\n").unwrap();
-        fs::write(dir.path().join("docs/a -> b.md"), "# Arrow\n").unwrap();
+        let arrow = if cfg!(windows) {
+            "docs/a → b.md"
+        } else {
+            "docs/a -> b.md"
+        };
+        fs::write(dir.path().join(arrow), "# Arrow\n").unwrap();
 
         let output = read_status(dir.path()).unwrap();
         assert!(output.contains("docs/café.md"));
-        assert!(output.contains("docs/a -> b.md"));
+        assert!(output.contains(arrow));
         assert!(!output.contains("\\303"));
     }
 

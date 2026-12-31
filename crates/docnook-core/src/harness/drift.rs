@@ -299,7 +299,6 @@ pub fn compute_doc_health(repo_root: &Path) -> Result<DocHealthReport, String> {
 mod tests {
     use super::*;
     use crate::index::index_repository_with_store;
-    use std::process::Command;
     use tempfile::tempdir;
 
     #[test]
@@ -308,7 +307,7 @@ mod tests {
         let root = dir.path();
 
         let git = |args: &[&str]| {
-            Command::new("git")
+            nooki_core::git_runtime::command()
                 .args(args)
                 .current_dir(root)
                 .status()

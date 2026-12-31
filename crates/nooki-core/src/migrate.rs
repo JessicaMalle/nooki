@@ -168,51 +168,7 @@ pub fn migrate_from_legacy_sources(
                     }
                 }
 
-                if let Some(gn) = val.get("gitnook") {
-                    cfg.gitnook.url = gn
-                        .get("url")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    cfg.gitnook.username = gn
-                        .get("username")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    cfg.gitnook.token = gn
-                        .get("token")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    cfg.gitnook.ssh_host = gn
-                        .get("ssh_host")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    if let Some(port) = gn.get("ssh_port").and_then(Value::as_u64) {
-                        cfg.gitnook.ssh_port = port as u16;
-                    }
-                }
-
-                if let Some(gh) = val.get("github") {
-                    cfg.github.username = gh
-                        .get("username")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    cfg.github.token = gh
-                        .get("token")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                }
-
+                // Account credentials are imported separately after explicit user consent.
                 let active_legacy_id = val
                     .get("active_project_id")
                     .and_then(Value::as_str)
@@ -300,7 +256,7 @@ pub fn migrate_from_legacy_sources(
         }
     }
 
-    // 2. DocNook (repos, AI Harness config, locale, gitnook fallback)
+    // 2. DocNook (repos, AI Harness config, locale)
     if let Some(ref dn_path) = sources.docnook_config {
         if let Ok(raw) = fs::read_to_string(dn_path) {
             if let Ok(val) = serde_json::from_str::<Value>(&raw) {
@@ -316,35 +272,6 @@ pub fn migrate_from_legacy_sources(
                     if let Some(dir) = val.get("default_clone_dir").and_then(Value::as_str) {
                         if !dir.trim().is_empty() {
                             cfg.default_clone_dir = dir.to_string();
-                        }
-                    }
-                }
-                if cfg.gitnook.url.trim().is_empty() {
-                    if let Some(gn) = val.get("gitnook") {
-                        let url = gn.get("url").and_then(Value::as_str).unwrap_or("").trim();
-                        if !url.is_empty() {
-                            cfg.gitnook.url = url.to_string();
-                            cfg.gitnook.token = gn
-                                .get("token")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .trim()
-                                .to_string();
-                            cfg.gitnook.username = gn
-                                .get("username")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .trim()
-                                .to_string();
-                            cfg.gitnook.ssh_host = gn
-                                .get("ssh_host")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .trim()
-                                .to_string();
-                            if let Some(port) = gn.get("ssh_port").and_then(Value::as_u64) {
-                                cfg.gitnook.ssh_port = port as u16;
-                            }
                         }
                     }
                 }
@@ -642,10 +569,10 @@ mod tests {
             }],
             "active_project_id": "p1",
             "gitnook": {
-                "url": "https://gitnook.kijewoku.com",
+                "url": "https://git.example.org",
                 "username": "jessica",
                 "token": "gnp_secret_test",
-                "ssh_host": "gitnook.kijewoku.com",
+                "ssh_host": "git.example.org",
                 "ssh_port": 2222
             },
             "github": { "username": "JessicaMalle", "token": "ghp_test" }
@@ -714,8 +641,8 @@ mod tests {
         // 2 unique projects (shared_repo deduplicated!) + 1 grimoire + 1 sanctuary = 4 spaces
         assert_eq!(migrated.spaces.len(), 4);
         assert_eq!(migrated.sanctuary_space_id.as_deref(), Some("g-dump"));
-        assert_eq!(migrated.gitnook.token, "gnp_secret_test");
-        assert_eq!(migrated.github.username, "JessicaMalle");
+        assert!(migrated.gitnook.token.is_empty() && migrated.gitnook.url.is_empty());
+        assert!(migrated.github.token.is_empty() && migrated.github.username.is_empty());
         assert_eq!(migrated.ai.provider, AiProvider::LocalOpenAi);
         assert_eq!(migrated.ai.fast_model, "docnook-3b");
 

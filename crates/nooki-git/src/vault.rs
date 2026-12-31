@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use chrono::Local;
 use nooki_core::fsutil::resolve_safe_path;
@@ -274,7 +273,7 @@ pub fn commit_and_sync_vault(
             .filter(|m| !m.is_empty())
             .unwrap_or(status_info.suggested_message);
 
-        let diff_cached = Command::new("git")
+        let diff_cached = nooki_core::git_runtime::command()
             .arg("-C")
             .arg(&rp)
             .args(["diff", "--cached", "--quiet"])

@@ -51,8 +51,11 @@ fn bindings(cfg: &NookiConfig) -> [Option<String>; 3] {
     [
         https_origin(&cfg.gitnook.url)
             .ok()
-            .map(|origin| key("gitnook", &origin)),
-        Some(key("github", "https://github.com")),
+            .map(|origin| key(&format!("gitnook{}", cfg.gitnook_session), &origin)),
+        Some(key(
+            &format!("github{}", cfg.github_session),
+            "https://github.com",
+        )),
         ai.map(|origin| key("ai", origin)),
     ]
 }
@@ -80,7 +83,12 @@ pub fn prepare(
     let prev = previous
         .map(|p| p.stored_secrets.clone())
         .unwrap_or_default();
-    let keep = [prev.gitnook, prev.github, prev.ai];
+    // Editing a displayed login must never silently retain another user's access.
+    let keep = [
+        prev.gitnook && previous.is_some_and(|p| p.gitnook.username == c.gitnook.username),
+        prev.github && previous.is_some_and(|p| p.github.username == c.github.username),
+        prev.ai,
+    ];
     let fields = [&mut c.gitnook.token, &mut c.github.token, &mut c.ai.api_key];
     for (i, (field, flag)) in fields.into_iter().zip(flags).enumerate() {
         if !field.is_empty() {
@@ -157,6 +165,9 @@ pub fn forget(c: &mut NookiConfig, kind: &str) -> Result<(), String> {
         OsKeyringSecretStore::new().delete_secret(k)?;
     }
     *flag = false;
+    if kind == "github" && c.github_session.starts_with("app-") {
+        OsKeyringSecretStore::new().delete_secret(&format!("refresh:{}", c.github_session))?;
+    }
     Ok(())
 }
 
@@ -227,6 +238,29 @@ mod tests {
         assert_eq!(next.github.token, "private-gh");
         assert!(https_origin("http://server").is_err());
         assert!(https_origin("https://name@server").is_err());
+    }
+
+    #[test]
+    fn switching_accounts_on_one_instance_never_reuses_previous_credentials() {
+        let store = crate::secrets::InMemorySecretStore::default();
+        let mut owner = NookiConfig::default();
+        owner.gitnook.url = "https://git.example.org".into();
+        owner.gitnook.username = "owner".into();
+        owner.gitnook.token = "owner-token".into();
+        owner.gitnook_session = "first".into();
+        prepare(&mut owner, None, &store).unwrap();
+        let mut guest = owner.clone();
+        guest.gitnook.username = "guest".into();
+        prepare(&mut guest, Some(&owner), &store).unwrap();
+        fill(&mut guest, &store, Purpose::GitNook).unwrap();
+        assert!(!guest.stored_secrets.gitnook && guest.gitnook.token.is_empty());
+        guest.gitnook_session = "second".into();
+        guest.gitnook.token = "guest-token".into();
+        prepare(&mut guest, Some(&owner), &store).unwrap();
+        fill(&mut guest, &store, Purpose::GitNook).unwrap();
+        fill(&mut owner, &store, Purpose::GitNook).unwrap();
+        assert_eq!(guest.gitnook.token, "guest-token");
+        assert_eq!(owner.gitnook.token, "owner-token");
     }
 
     #[test]

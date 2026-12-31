@@ -1,3 +1,4 @@
+import { CommitIdentity } from './FirstProject';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -93,6 +94,7 @@ export function GitWorkspace({
   const [diffLoading, setDiffLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
+  const [identityOpen,setIdentityOpen]=useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualMsg, setManualMsg] = useState('');
   const [manualFiles, setManualFiles] = useState<Set<string>>(new Set());
@@ -244,6 +246,7 @@ export function GitWorkspace({
       }
     } catch (e) {
       onPatchOp(space.id, { badge: 'error' });
+      if(String(e).includes('identité Git'))setIdentityOpen(true);
       onToast(String(e));
     } finally {
       onPatchOp(space.id, { committing: false });
@@ -258,8 +261,10 @@ export function GitWorkspace({
       onPatchOp(space.id, { badge: 'done' });
       onToast(`${done.length} commit(s) exécuté(s)`);
       await refreshAll();
+      return true;
     } catch (e) {
       onPatchOp(space.id, { badge: 'error' });
+      if(String(e).includes('identité Git'))setIdentityOpen(true);
       onToast(String(e));
     } finally {
       onPatchOp(space.id, { committing: false });
@@ -269,7 +274,7 @@ export function GitWorkspace({
   const handleManualCommit = async () => {
     const files = Array.from(manualFiles);
     if (!manualMsg.trim() || files.length === 0) return;
-    await executePlanned([{ message: manualMsg.trim(), files }]);
+    if(!await executePlanned([{ message: manualMsg.trim(), files }]))return;
     setManualMsg('');
     setManualOpen(false);
   };
@@ -1385,6 +1390,7 @@ export function GitWorkspace({
         }}
       />
 
+      {identityOpen&&<Modal open onClose={()=>setIdentityOpen(false)} title="Identité Git du premier commit"><div className="p-5"><CommitIdentity onSaved={()=>{setIdentityOpen(false);onToast('Identité enregistrée. Relance le commit.')}}/></div></Modal>}
       {/* Reword Commit Modal */}
       <Modal
         open={Boolean(rewordTarget)}

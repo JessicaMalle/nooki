@@ -37,6 +37,10 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .setup(move |app| {
+            let git_root = app.path().resource_dir()?.join("runtime/bundled-git");
+            if !cfg!(debug_assertions) || git_root.is_dir() {
+                nooki_core::git_runtime::set_bundle(git_root);
+            }
             let output_handle = app.handle().clone();
             let sessions_handle = app.handle().clone();
             terminal_for_setup.set_callbacks(TerminalCallbacks {
@@ -331,6 +335,16 @@ pub fn run() {
             commands::forge::detect_github_config,
             commands::forge::test_github_connection,
             commands::forge::link_github_repo_cmd,
+            commands::setup::setup_sources,
+            commands::setup::start_device,
+            commands::setup::cancel_device,
+            commands::setup::poll_device,
+            commands::setup::connect_source,
+            commands::setup::github_installations,
+            commands::setup::github_page,
+            commands::setup::local_remotes,
+            commands::setup::save_identity,
+            commands::setup::current_identity,
             commands::forge::list_github_repos,
             commands::forge::search_github_repos_cmd,
             // Integrated Safe PTY Terminal

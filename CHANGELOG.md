@@ -2,6 +2,30 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.8.0] - 2026-12-31
+
+### Ton premier projet sur un nouveau poste
+
+- Git est inclus sur Windows x64, macOS Apple Silicon et Linux x64. Choisis **Dev Studio** ou **Suite Complète** pour ouvrir l’assistant facultatif. Tu peux aussi le passer et revenir dans **Ajouter un projet**.
+- Ouvre un dossier, crée un dépôt ou recherche tes dépôts GitHub et GitNook par propriétaire et par nom. Choisis le dossier de destination ou ouvre la copie déjà présente sur le poste.
+- Renseigne ton identité de commit dans Nooki si nécessaire. Les identités Git existantes restent prioritaires.
+
+### Connexions
+
+- **GitHub** propose la reprise explicite d’un compte GitHub CLI, d’un identifiant Git ou d’un jeton personnel. Après avoir installé GitHub CLI, reviens dans Nooki pour relancer la détection. La connexion GitHub par navigateur reste désactivée dans les paquets 0.8.0.
+- **GitNook est exclusivement auto-hébergé.** Fournis l’adresse HTTPS de ton instance. La connexion par navigateur nécessite le [correctif serveur](https://github.com/JessicaMalle/nooki/tree/v0.8.0/integrations/gitnook). Les instances antérieures restent utilisables avec un jeton personnel.
+- La migration des anciens projets demande ton accord avant de réutiliser un compte. Les erreurs de connexion et de clonage indiquent comment réessayer.
+
+## [0.7.4] - 2026-12-29
+
+### Fixed
+- **ai**: prevent crashes when streamed responses start with a UTF-8 byte order mark (#30) (340c80d)
+
+## [0.7.3] - 2026-12-29
+
+### Fixed
+- **themes**: soften all 24 dark themes for more comfortable reading (#29) (f14ed93)
+
 ## [0.7.2] - 2026-12-29
 
 ### Security

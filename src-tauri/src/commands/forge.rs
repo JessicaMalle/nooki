@@ -32,6 +32,7 @@ pub async fn test_gitnook_connection(
 #[tauri::command]
 pub async fn list_gitnook_repos() -> Result<Vec<RemoteRepoItem>, String> {
     let cfg = authenticated(Purpose::GitNook)?;
+    test_connection(&cfg.gitnook.url, &cfg.gitnook.token).await?;
     list_repos(&cfg.gitnook).await
 }
 
@@ -181,7 +182,7 @@ pub async fn get_gitnook_security_status() -> Result<GitNookSecurityStatus, Stri
 
 #[tauri::command]
 pub async fn detect_github_config() -> Result<GitHubLocalConfig, String> {
-    let cfg = authenticated(Purpose::GitHub)?;
+    let cfg = super::setup::github_config().await?;
     tokio::task::spawn_blocking(move || detect_github_local_config(&cfg.github))
         .await
         .map_err(|e| format!("Détection GitHub interrompue: {e}"))
@@ -190,7 +191,7 @@ pub async fn detect_github_config() -> Result<GitHubLocalConfig, String> {
 #[tauri::command]
 pub async fn test_github_connection(token: String) -> Result<String, String> {
     let token = if token.is_empty() {
-        authenticated(Purpose::GitHub)?.github.token
+        super::setup::github_config().await?.github.token
     } else {
         token
     };
@@ -207,7 +208,7 @@ pub async fn link_github_repo_cmd(
     is_private: bool,
     protocol: String,
 ) -> Result<GitHubLinkResult, String> {
-    let cfg = authenticated(Purpose::GitHub)?;
+    let cfg = super::setup::github_config().await?;
     let rp = match (repo_path, space_id) {
         (Some(p), _) if !p.trim().is_empty() => p,
         (_, Some(sid)) => find_space_by_id(&cfg, &sid)?.path.clone(),
@@ -227,12 +228,12 @@ pub async fn link_github_repo_cmd(
 
 #[tauri::command]
 pub async fn list_github_repos() -> Result<Vec<RemoteRepoItem>, String> {
-    let cfg = authenticated(Purpose::GitHub)?;
+    let cfg = super::setup::github_config().await?;
     list_github_user_repos(&cfg.github).await
 }
 
 #[tauri::command]
 pub async fn search_github_repos_cmd(query: String) -> Result<Vec<RemoteRepoItem>, String> {
-    let cfg = authenticated(Purpose::GitHub)?;
+    let cfg = super::setup::github_config().await?;
     search_github_repos(&query, &cfg.github).await
 }
