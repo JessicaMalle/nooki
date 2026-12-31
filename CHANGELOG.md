@@ -16,6 +16,10 @@ All notable changes to **Nooki** will be documented in this file.
 - **GitNook est exclusivement auto-hébergé.** Fournis l’adresse HTTPS de ton instance. La connexion par navigateur nécessite le [correctif serveur](https://github.com/JessicaMalle/nooki/tree/v0.8.0/integrations/gitnook). Les instances antérieures restent utilisables avec un jeton personnel.
 - La migration des anciens projets demande ton accord avant de réutiliser un compte. Les erreurs de connexion et de clonage indiquent comment réessayer.
 
+### Maintenance
+
+- Mise à jour des dépendances Linux `zbus` et `zvariant` et de la dépendance de développement `minimatch` à la suite des alertes de sécurité.
+
 ## [0.7.4] - 2026-12-29
 
 ### Fixed
