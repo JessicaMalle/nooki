@@ -210,14 +210,37 @@ get('projects').onchange=()=>{
 get('login').onsubmit=async event=>{
   event.preventDefault();
   const data=Object.fromEntries(new FormData(event.currentTarget));
-  const invite=event.submitter?.value!=='session';
+  const mode=event.submitter?.value||'invite';
   try{
-    if(invite)await request('accept',{invite:data.code.trim(),name:data.name.trim()});
-    await load(invite?'':data.code.trim());
+    if(mode==='invite')await request('accept',{invite:data.code.trim(),name:data.name.trim()});
+    if(mode==='pair')await request('pair',{code:data.code.trim()});
+    await load(mode==='session'?data.code.trim():'');
   }catch(e){error(e);}
 };
 get('refresh').onclick=()=>refresh().catch(error);
 get('signout').onclick=()=>request('logout').then(()=>location.reload()).catch(error);
+const account=get('account');
+account.ontoggle=()=>{
+  account.replaceChildren(node('summary','Mon compte et mes appareils'));
+  if(!account.open)return;
+  form(account,[['invite','Invitation à un autre projet']],'Rejoindre avec ce compte',async({invite})=>{
+    await request('join',{invite});account.open=false;await load();
+  });
+  const code=node('p');
+  account.append(button('Associer un autre appareil',async()=>{
+    const result=await request('pair_code');code.textContent='Accès complet au compte, valable 10 min · '+result.code;
+  }),code);
+  const devices=node('div');
+  const list=async()=>{
+    const sessions=await request('sessions');devices.replaceChildren();
+    for(const s of sessions){
+      const row=node('p',s.device.slice(0,8)+' · '+new Date(s.expires*1000).toLocaleString());
+      row.append(s.current?' · cet appareil':button('Révoquer',async()=>{await request('revoke_device',{device:s.device});await list();}));
+      devices.append(row);
+    }
+  };
+  account.append(button('Sessions actives',list),devices);
+};
 setInterval(()=>{
   if(!project||loading||document.hidden||get('content').querySelector('details[open],:focus-within')||tab==='admin')return;
   refresh().catch(error);

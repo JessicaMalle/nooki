@@ -61,12 +61,16 @@ pub async fn collaboration_request(
 ) -> Result<Value> {
     let store = OsKeyringSecretStore::new();
     let key = credential(&origin, &device.clone().unwrap_or_else(nooki_collab::id))?;
+    if body["action"] == "forget" && device.is_some() {
+        store.delete_secret(&key)?;
+        return Ok(json!({}));
+    }
     let auth = match &device {
         Some(_) => store.get_secret(&key)?.ok_or("Session introuvable")?,
         None => token.unwrap_or_default(),
     };
-    if body["action"] == "connect" || body["action"] == "accept" {
-        let session = if body["action"] == "accept" {
+    if body["action"] == "connect" || body["action"] == "accept" || body["action"] == "pair" {
+        let session = if body["action"] != "connect" {
             let reply = request(&origin, &auth, body).await?;
             reply["token"]
                 .as_str()

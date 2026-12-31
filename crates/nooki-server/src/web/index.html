@@ -19,10 +19,12 @@
         <label>Code d’invitation ou jeton de session<input type="password" name="code" required autocomplete="off"></label>
         <button class="primary" value="invite">Accepter l’invitation</button>
         <button value="session">Utiliser une session</button>
+        <button value="pair">Associer avec un code appareil</button>
       </form>
     </section>
     <section hidden id="workspace">
       <div class="row"><select id="projects" aria-label="Projet"></select><button id="refresh">Actualiser</button></div>
+      <details id="account"><summary>Mon compte et mes appareils</summary></details>
       <nav id="tabs" aria-label="Modules"></nav>
       <section id="content"></section>
     </section>

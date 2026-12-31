@@ -41,7 +41,11 @@ Sur l'instance intégrée, utiliser **Administrer mon serveur**. Pour le serveur
 
 Créer une équipe avec son premier projet. Les tickets et les tâches sont activés au départ. Ouvrir **Gérer les modules et les accès**, régler les niveaux du projet, puis sélectionner les droits de l'invité et générer un code. Communiquer l'origine et ce code à la personne prévue. Elle renseigne son nom, l'origine et le code avant de choisir **Accepter l'invitation**.
 
-Les codes à usage unique expirent après sept jours. Le client Desktop place la session de trente jours dans le coffre système. Le prototype utilise des sessions par appareil. Pour accéder depuis un autre appareil après expiration, une nouvelle invitation crée une nouvelle identité invitée. Le propriétaire peut retirer l'ancienne adhésion.
+Les codes d'invitation à usage unique expirent après sept jours. Le client Desktop place la session de trente jours dans le coffre système. Pour rejoindre un deuxième projet avec la même identité, choisir **Mon compte et mes appareils** puis **Rejoindre avec ce compte** sur le même serveur.
+
+Pour ouvrir la même identité sur un second appareil, choisir **Associer un autre appareil** depuis une session active. Sur le second appareil, saisir le code dans le champ d'invitation puis choisir **Associer avec un code appareil**. Ce code donne accès à tout le compte, expire après dix minutes et ne fonctionne qu'une fois. **Sessions actives** permet de retirer un appareil. En cas de perte de toutes les sessions d'un invité, il faut encore le réinviter sous une nouvelle identité.
+
+Dans les droits d'un membre, **Transférer toute l’équipe** confie l'ensemble des projets de cette équipe à ce membre et retire le responsable actuel de l'équipe. Vérifier le nom et l'identifiant affichés avant de confirmer. Cette opération annule les invitations et les mandats en cours pour cette équipe.
 
 ## Travailler hors ligne
 

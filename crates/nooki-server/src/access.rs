@@ -18,6 +18,7 @@ pub(crate) fn init(conn: &Connection) -> Result<()> {
     CREATE TABLE IF NOT EXISTS repo_access(project TEXT,repo TEXT,account TEXT,PRIMARY KEY(project,repo,account));
     CREATE TABLE IF NOT EXISTS blobs(project TEXT,id TEXT,owner TEXT,data TEXT,size INTEGER,updated INTEGER,PRIMARY KEY(project,id));
     CREATE TABLE IF NOT EXISTS sessions(fingerprint BLOB PRIMARY KEY,account TEXT,expires INTEGER,device TEXT);
+    CREATE TABLE IF NOT EXISTS pairing(fingerprint BLOB PRIMARY KEY,account TEXT,expires INTEGER,issuer BLOB);
     CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,owner TEXT,chat INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,team TEXT,name TEXT,rights TEXT,version INTEGER DEFAULT 1,archived INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS grants(project TEXT,account TEXT,rights TEXT,PRIMARY KEY(project,account));
@@ -132,7 +133,16 @@ impl Database {
             .map_err(err)?;
         let response = if action == "agent" {
             crate::agents::run(&tx, token, &input)?
-        } else if action == "accept" {
+        } else if action == "pair" {
+            let proof = digest(field(&input, "code")?);
+            let account:String=tx.query_row("SELECT p.account FROM pairing p JOIN sessions s ON p.issuer=s.fingerprint WHERE p.fingerprint=? AND p.expires>unixepoch() AND s.expires>unixepoch()",[&proof],|r|r.get(0)).map_err(|_|"Code expiré ou indisponible")?;
+            tx.execute("DELETE FROM pairing WHERE fingerprint=?", [proof])
+                .map_err(err)?;
+            json!({"token":session(&tx,&account)?})
+        } else if action == "accept" || action == "join" {
+            if action == "join" && actor.is_none() {
+                return Err("Session expirée".into());
+            }
             let proof = digest(field(&input, "invite")?);
             let (project,grant):(String,String)=tx.query_row("SELECT i.project,i.rights FROM invites i JOIN projects p ON p.id=i.project JOIN teams t ON t.id=p.team WHERE fingerprint=? AND expires>unixepoch() AND issuer=t.owner AND p.archived=0",[&proof],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Invitation expirée ou indisponible")?;
             let account = match actor {
@@ -159,7 +169,11 @@ impl Database {
                 [&project],
             )
             .map_err(err)?;
-            json!({"token":session(&tx,&account)?,"project":project})
+            if action == "join" {
+                json!({"project":project})
+            } else {
+                json!({"token":session(&tx,&account)?,"project":project})
+            }
         } else {
             let user = actor.ok_or("Session expirée")?;
             match action{
@@ -167,9 +181,15 @@ impl Database {
                     "SELECT json_object('id',p.id,'name',p.name,'team',t.name,'teamId',t.id,'owner',t.owner=?1,'archived',p.archived)
                     FROM projects p JOIN teams t ON p.team=t.id WHERE t.owner=?1 OR EXISTS(SELECT 1 FROM grants g WHERE g.project=p.id AND g.account=?1) ORDER BY t.name,p.name",[&user])?}),
                 "logout"=>{tx.execute("DELETE FROM sessions WHERE fingerprint=?",[digest(token)]).map_err(err)?;json!({})},
-                "sessions"=>query(&tx,"SELECT json_object('device',device,'expires',expires) FROM sessions WHERE account=? AND expires>unixepoch()",[&user])?,
+                "pair_code"=>{
+                    let code=secret();
+                    tx.execute("DELETE FROM pairing WHERE issuer=? OR expires<=unixepoch()",[digest(token)]).map_err(err)?;
+                    tx.execute("INSERT INTO pairing VALUES(?,?,unixepoch()+600,?)",params![digest(&code),user,digest(token)]).map_err(err)?;
+                    json!({"code":code})
+                },
+                "sessions"=>query(&tx,"SELECT json_object('device',device,'expires',expires,'current',fingerprint=?2) FROM sessions WHERE account=?1 AND expires>unixepoch()",params![user,digest(token)])?,
                 "revoke_device"=>{tx.execute("DELETE FROM sessions WHERE account=? AND device=?",params![user,field(&input,"device")?]).map_err(err)?;json!({})},
-                "create" if user=="owner"=>{
+                "create" if user=="owner" || input["teamId"].is_string()=>{
                     let team=if let Some(team)=input["teamId"].as_str(){
                         tx.query_row("SELECT id FROM teams WHERE id=? AND owner=?",params![team,user],|r|r.get::<_,String>(0)).map_err(|_|DENIED)?
                     }else{
@@ -186,13 +206,18 @@ impl Database {
                     let project=field(&input,"project")?;
                     let access=access(&tx,&user,project)?;
                     match action{
+                        "leave" if !access.owner=>{
+                            remove_member(&tx,project,&user)?;
+                            tx.execute("UPDATE projects SET version=version+1 WHERE id=?",[project]).map_err(err)?;
+                            json!({})
+                        }
                         "changes"=>crate::records::changes(&tx,project,&user,&access,&input)?,
                         "mandate"|"cancel_mandate"=>crate::agents::mandate(&tx,project,&user,&input)?,
                         "presence" if access.level("chat")>0=>{
                             let status=field(&input,"status")?;
                             if !matches!(status,"available"|"busy"|"away"|"invisible"){return Err("État invalide".into());}
                             tx.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,unixepoch())",params![project,user,status]).map_err(err)?;
-                            query(&tx,"SELECT json_object('id',a.id,'name',a.name,'status',CASE WHEN pr.seen>unixepoch()-45 AND pr.status!='invisible' THEN pr.status ELSE 'offline' END) FROM accounts a LEFT JOIN presence pr ON pr.project=?1 AND pr.account=a.id WHERE a.id='owner' OR EXISTS(SELECT 1 FROM grants g WHERE g.project=?1 AND g.account=a.id AND json_extract(g.rights,'$.chat')>0)",[project])?
+                            query(&tx,"SELECT json_object('id',a.id,'name',a.name,'status',CASE WHEN pr.seen>unixepoch()-45 AND pr.status!='invisible' THEN pr.status ELSE 'offline' END) FROM accounts a LEFT JOIN presence pr ON pr.project=?1 AND pr.account=a.id WHERE a.id=(SELECT t.owner FROM teams t JOIN projects p ON p.team=t.id WHERE p.id=?1) OR EXISTS(SELECT 1 FROM grants g WHERE g.project=?1 AND g.account=a.id AND json_extract(g.rights,'$.chat')>0)",[project])?
                         }
                         "upload"|"download"|"history"=>crate::records::content(&tx,project,&user,&access,&input)?,
                         "apply"=>crate::records::mutate(&tx,project,&user,&access,&input)?,
@@ -218,7 +243,8 @@ impl Database {
                                 "repository"|"repository_access" if !access.archived && access.level("git")==4=>crate::repositories::update(&tx,project,&input)?,
                                 "modules"=>{tx.execute("UPDATE projects SET rights=? WHERE id=?",params![levels(&input["rights"])?,project]).map_err(err)?;},
                                 "grant"=>{tx.execute("UPDATE grants SET rights=? WHERE project=? AND account=?",params![levels(&input["rights"])?,project,field(&input,"account")?]).map_err(err)?;},
-                                "remove"=>{tx.execute("DELETE FROM grants WHERE project=? AND account=?",params![project,field(&input,"account")?]).map_err(err)?;},
+                                "remove"=>remove_member(&tx,project,field(&input,"account")?)?,
+                                "transfer"=>transfer(&tx,project,&user,field(&input,"account")?)?,
                                 "archive"=>{tx.execute("UPDATE projects SET archived=1-archived WHERE id=?",[project]).map_err(err)?;},
                                 "cancel"=>{tx.execute("DELETE FROM invites WHERE project=? AND reference=?",params![project,field(&input,"reference")?]).map_err(err)?;},
                                 "chat"=>{
@@ -229,10 +255,9 @@ impl Database {
                             }
                             match field(&input,"op")?{
                                 "modules"|"archive"=>{tx.execute("DELETE FROM mandates WHERE project=?",[project]).map_err(err)?;},
-                                "grant"|"remove"=>{
+                                "grant"=>{
                                     let account=field(&input,"account")?;
                                     tx.execute("DELETE FROM mandates WHERE project=? AND issuer=?",params![project,account]).map_err(err)?;
-                                    if input["op"]=="remove"{tx.execute("DELETE FROM repo_access WHERE project=? AND account=?",params![project,account]).map_err(err)?;}
                                 },
                                 _=>{}
                             }
@@ -250,9 +275,139 @@ impl Database {
     }
 }
 
+fn remove_member(tx: &Transaction<'_>, project: &str, account: &str) -> Result<()> {
+    if tx
+        .execute(
+            "DELETE FROM grants WHERE project=? AND account=?",
+            params![project, account],
+        )
+        .map_err(err)?
+        != 1
+    {
+        return Err(DENIED.into());
+    }
+    for sql in [
+        "DELETE FROM repo_access WHERE project=? AND account=?",
+        "DELETE FROM mandates WHERE project=? AND issuer=?",
+        "DELETE FROM presence WHERE project=? AND account=?",
+    ] {
+        tx.execute(sql, params![project, account]).map_err(err)?;
+    }
+    Ok(())
+}
+
+fn transfer(tx: &Transaction<'_>, project: &str, owner: &str, successor: &str) -> Result<()> {
+    if owner == successor {
+        return Err(DENIED.into());
+    }
+    let team:String=tx.query_row("SELECT p.team FROM projects p JOIN grants g ON p.id=g.project JOIN teams t ON t.id=p.team WHERE p.id=? AND g.account=? AND t.owner=?",params![project,successor,owner],|r|r.get(0)).map_err(|_|DENIED)?;
+    tx.execute(
+        "UPDATE teams SET owner=? WHERE id=?",
+        params![successor, team],
+    )
+    .map_err(err)?;
+    for sql in [
+        "DELETE FROM grants WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
+        "DELETE FROM presence WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
+        "DELETE FROM repo_access WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
+    ]{tx.execute(sql,params![team,owner,successor]).map_err(err)?;}
+    for sql in [
+        "DELETE FROM invites WHERE project IN (SELECT id FROM projects WHERE team=?)",
+        "DELETE FROM mandates WHERE project IN (SELECT id FROM projects WHERE team=?)",
+        "UPDATE projects SET version=version+1 WHERE team=?",
+    ] {
+        tx.execute(sql, [&team]).map_err(err)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pairing_join_and_ownership_transfer() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        let owner = db.owner_session().unwrap();
+        let project = db
+            .action(
+                &owner,
+                json!({"action":"create","team":"T","name":"One","rights":{"ticket":4}}),
+            )
+            .unwrap()["project"]
+            .clone();
+        assert!(db
+            .action(&owner, json!({"action":"leave","project":project}))
+            .is_err());
+        let invite = db
+            .action(
+                &owner,
+                json!({"action":"invite","project":project,"rights":{"ticket":1}}),
+            )
+            .unwrap();
+        let result = db
+            .action(
+                "",
+                json!({"action":"accept","invite":invite["invite"],"name":"Alex"}),
+            )
+            .unwrap();
+        let user = result["token"].as_str().unwrap();
+        let list = db.action(user, json!({"action":"list"})).unwrap();
+        let team = list["projects"][0]["teamId"].clone();
+        let other = db
+            .action(
+                &owner,
+                json!({"action":"create","teamId":team,"name":"Two","rights":{"ticket":4}}),
+            )
+            .unwrap()["project"]
+            .clone();
+        let invite = db
+            .action(
+                &owner,
+                json!({"action":"invite","project":other,"rights":{"ticket":1}}),
+            )
+            .unwrap();
+        db.action(user, json!({"action":"join","invite":invite["invite"]}))
+            .unwrap();
+        let code = db.action(user, json!({"action":"pair_code"})).unwrap();
+        let pair = json!({"action":"pair","code":code["code"]});
+        let paired = db.action("", pair.clone()).unwrap();
+        assert!(db.action("", pair).is_err());
+        let device = paired["token"].as_str().unwrap();
+        assert_eq!(
+            db.action(device, json!({"action":"list"})).unwrap()["projects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        let devices = db.action(user, json!({"action":"sessions"})).unwrap();
+        let d = devices
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["current"] == 0)
+            .unwrap();
+        db.action(user, json!({"action":"revoke_device","device":d["device"]}))
+            .unwrap();
+        assert!(db.action(device, json!({"action":"list"})).is_err());
+        let version = db
+            .action(&owner, json!({"action":"policy","project":project}))
+            .unwrap()["version"]
+            .clone();
+        let transfer = json!({"action":"policy_update","project":project,"version":version,"op":"transfer","account":list["user"]});
+        assert!(db.action(user, transfer.clone()).is_err());
+        db.action(&owner, transfer).unwrap();
+        assert_eq!(
+            db.action(&owner, json!({"action":"list"})).unwrap()["projects"],
+            json!([])
+        );
+        assert_eq!(
+            db.action(user, json!({"action":"policy","project":other}))
+                .unwrap()["owner"],
+            true
+        );
+    }
     #[test]
     fn restricted_invitation_is_one_time_and_revocable() {
         let dir = tempfile::tempdir().unwrap();

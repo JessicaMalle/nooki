@@ -99,7 +99,7 @@ impl Database {
         let temp = Connection::open(&stage).map_err(err)?;
         temp.execute("UPDATE meta SET v=? WHERE k='generation'", [id()])
             .map_err(err)?;
-        for table in ["sessions", "invites", "mandates", "presence"] {
+        for table in ["sessions", "invites", "mandates", "presence", "pairing"] {
             if temp.table_exists(None, table).map_err(err)? {
                 temp.execute(&format!("DELETE FROM {table}"), [])
                     .map_err(err)?;
@@ -158,7 +158,8 @@ async fn action(
         .or(if browser { cookie } else { None })
         .unwrap_or_default()
         .to_owned();
-    let set_session = browser && matches!(body["action"].as_str(), Some("accept" | "list"));
+    let set_session =
+        browser && matches!(body["action"].as_str(), Some("accept" | "pair" | "list"));
     let logout = browser && body["action"] == "logout";
     let login = token.clone();
     let result =

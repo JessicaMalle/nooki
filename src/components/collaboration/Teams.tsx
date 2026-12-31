@@ -7,7 +7,7 @@ import { action, primary } from '@/components/forge/ConnectAccount';
 
 export const modules = {ticket:'Tickets',task:'Tâches',page:'Pages',note:'Grimoire',file:'Fichiers',chat:'Messagerie',git:'Git',agent:'Agents',portal:'Portail client'};
 export type Rights = Partial<Record<keyof typeof modules,number>>;
-interface Project {id:string;name:string;team:string;teamId:string}
+interface Project {id:string;name:string;team:string;teamId:string;owner:number}
 export interface Policy {
   repositories:Repository[];repoAccess:{repo:string;account:string}[];
   version:number; rights:Rights; owner:boolean; archived:boolean; modules:Rights; chat:boolean;
@@ -60,12 +60,18 @@ export function Teams({address,projectId}:{address:string|null;projectId:string}
     setError('');setBusy(true);
     try{await fn();}catch(e){setError(String(e));}finally{setBusy(false);}
   };
-  const connect=(mode:'owner'|'connect'|'accept')=>void run(async()=>{
+  const connect=(mode:'owner'|'connect'|'accept'|'pair')=>void run(async()=>{
     const server=mode==='owner'?address:origin.trim();
     const token=mode==='owner'?await invoke<string>('collaboration_host',{action:'owner'}):mode==='connect'?code.trim():null;
-    const c=await invoke<Connection>('collaboration_request',{origin:server,token,body:mode==='accept'?{action:'accept',name,invite:code.trim()}:{action:'connect'}});
+    const c=await invoke<Connection>('collaboration_request',{origin:server,token,body:mode==='accept'?{action:'accept',name,invite:code.trim()}:mode==='pair'?{action:'pair',code:code.trim()}:{action:'connect'}});
     save({...c,origin:server!});
   });
+  const reload=async(target?:string)=>{
+    if(!connection)return;
+    const list=await send<Pick<Connection,'projects'>>({action:'list'});
+    save({...connection,...list});
+    if(target&&list.projects.some(p=>p.id===target))choose(target);
+  };
   const refresh=useCallback(async()=>{
     const next=await send<Policy>({action:'policy'});
     setPolicy(next);
@@ -79,6 +85,7 @@ export function Teams({address,projectId}:{address:string|null;projectId:string}
   },[connection,selected,send]);
   const update=(op:string,extra:object={})=>void run(async()=>{
     await send({action:'policy_update',op,version:policy?.version,...extra});
+    if(op==='transfer'){await reload();return;}
     await refresh();
   });
   return <div className="space-y-3">
@@ -93,6 +100,7 @@ export function Teams({address,projectId}:{address:string|null;projectId:string}
         <input aria-label="Invitation ou session" className={input} type="password" placeholder="Invitation ou session" value={code} onChange={e=>setCode(e.target.value)}/>
         <button className={primary} disabled={!code||!name||!origin} onClick={()=>connect('accept')}>Accepter l'invitation</button>
         <button className={action} disabled={!code||!origin} onClick={()=>connect('connect')}>Utiliser une session</button>
+        <button className={action} disabled={!code||!origin} onClick={()=>connect('pair')}>Associer avec un code appareil</button>
       </div>
     </> : <>
       <div className="flex items-center gap-2 flex-wrap">
@@ -102,14 +110,15 @@ export function Teams({address,projectId}:{address:string|null;projectId:string}
         </select>}
         <button className={action} onClick={()=>void run(async()=>{await send({action:'logout'});save(null);})}>Déconnexion</button>
       </div>
-      {connection.user==='owner' && <details open={!connection.projects.length}>
+      <Account key={connection.device} send={send} run={run} reload={reload} selected={selected} forget={()=>save(null)} canLeave={!!policy&&!policy.owner}/>
+      {(connection.user==='owner'||connection.projects.some(p=>p.owner)) && <details open={!connection.projects.length}>
         <summary>Créer un projet d'équipe</summary>
         <div className="flex gap-2 my-2 flex-wrap">
           <select aria-label="Équipe" className={input} value={teamId} onChange={e=>setTeamId(e.target.value)}>
-            <option value="">Nouvelle équipe</option>
-            {[...new Map(connection.projects.map(p=>[p.teamId,p.team])).entries()].map(([id,t])=><option key={id} value={id}>{t}</option>)}
+            <option value="">{connection.user==='owner'?'Nouvelle équipe':'Choisir une équipe'}</option>
+            {[...new Map(connection.projects.filter(p=>p.owner).map(p=>[p.teamId,p.team])).entries()].map(([id,t])=><option key={id} value={id}>{t} · {id.slice(0,6)}</option>)}
           </select>
-          {!teamId && <input className={input} placeholder="Nom de l'équipe" value={team} onChange={e=>setTeam(e.target.value)}/>}
+          {!teamId && connection.user==='owner' && <input className={input} placeholder="Nom de l'équipe" value={team} onChange={e=>setTeam(e.target.value)}/>}
           <input className={input} placeholder="Nom du projet" value={name} onChange={e=>setName(e.target.value)}/>
           <button className={primary} disabled={!name||(!teamId&&!team)} onClick={()=>void run(async()=>{
             const created=await send<{project:string}>({action:'create',name,team,teamId:teamId||null,rights:{ticket:4,task:4}});
@@ -137,10 +146,40 @@ export function Teams({address,projectId}:{address:string|null;projectId:string}
         {policy.members.map(m=><div key={m.id} className="border-t py-2">
           {m.name} <button className={action} onClick={()=>update('remove',{account:m.id})}>Retirer</button>
           <Levels initial={m.rights} button="Mettre à jour" onSave={rights=>update('grant',{account:m.id,rights})}/>
+          <details className="text-xs"><summary>Transférer toute l’équipe à {m.name} · {m.id.slice(0,8)}</summary>
+            <p>Cette personne administrera tous les projets de cette équipe. Vous perdrez vos accès. Les invitations et mandats en cours seront révoqués.</p>
+            <button className={action} onClick={()=>update('transfer',{account:m.id})}>Transférer et quitter cette équipe</button>
+          </details>
         </div>)}
       </details>}
     </>}
     </fieldset>
     {connection && selected && <SharedWork key={connection.device+selected} connection={connection} project={selected} localId={projectId} send={send}/>}
   </div>;
+}
+
+type Device={device:string;current:number;expires:number};
+function Account({send,run,reload,selected,forget,canLeave}:{send:Send;run:(task:()=>Promise<void>)=>Promise<void>;reload:(id?:string)=>Promise<void>;selected:string;forget:()=>void;canLeave:boolean}){
+  const [code,setCode]=useState('');
+  const [invite,setInvite]=useState('');
+  const [sessions,setSessions]=useState<Device[]>([]);
+  const list=async()=>setSessions(await send<Device[]>({action:'sessions'}));
+  return <details onToggle={e=>{if(!e.currentTarget.open){setCode('');setInvite('');}}} className="text-xs space-y-2">
+    <summary>Mon compte et mes appareils</summary>
+    <button className={action} onClick={()=>void run(()=>reload(selected))}>Actualiser mes projets</button>
+    <input className={input} type="password" placeholder="Invitation à un autre projet" value={invite} onChange={e=>setInvite(e.target.value)}/>
+    <button disabled={!invite.trim()} className={action} onClick={()=>void run(async()=>{
+      const {project}=await send<{project:string}>({action:'join',invite:invite.trim()});setInvite('');await reload(project);
+    })}>Rejoindre avec ce compte</button>
+    <div><button className={action} onClick={()=>void run(async()=>setCode((await send<{code:string}>({action:'pair_code'})).code))}>Associer un autre appareil</button>
+      {code&&<label>Code à usage unique valable 10 min. Il ouvre tout ce compte.<input readOnly className={input+' w-full'} value={code} onFocus={e=>e.target.select()}/></label>}
+    </div>
+    <button className={action} onClick={()=>void run(list)}>Sessions actives</button>
+    {sessions.map(s=><p key={s.device}>{s.device.slice(0,8)} · jusqu’au {new Date(s.expires*1000).toLocaleString()} {s.current?' · cet appareil':<button className={action} onClick={()=>void run(async()=>{await send({action:'revoke_device',device:s.device});await list();})}>Révoquer</button>}</p>)}
+    {canLeave&&<details><summary>Quitter ce projet</summary><button className={action} onClick={()=>void run(async()=>{await send({action:'leave'});await reload();})}>Confirmer le retrait de mes accès</button></details>}
+    <details><summary>Retirer la connexion de ce poste</summary>
+      <p>En cas de serveur inaccessible, retirez la connexion locale. Les brouillons restent sur ce poste et la session serveur reste valide jusqu’à sa révocation ou son expiration.</p>
+      <button className={action} onClick={()=>void run(async()=>{await send({action:'forget'});forget();})}>Oublier la connexion</button>
+    </details>
+  </details>;
 }
