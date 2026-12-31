@@ -43,24 +43,34 @@ function error(e) {
     get('tabs').replaceChildren();
   }
 }
+async function exchange(url, options) {
+  try {
+    const response = await fetch(url, options);
+    return { ok: response.ok, data: await response.json() };
+  } catch {
+    throw Error(
+      'Connexion interrompue. Résultat non confirmé. Gardez cette page ouverte et réessayez.'
+    );
+  }
+}
 async function request(action, data = {}, token = '') {
   const target = project;
-  const info = await fetch('/api/v1/capabilities', {
+  const info = await exchange('/api/v1/capabilities', {
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',
   });
-  if (!info.ok || (await info.json()).protocol !== 1) throw Error('Protocole incompatible');
+  if (!info.ok || info.data.protocol !== 1) throw Error('Protocole incompatible');
   if (target !== project) throw Error('Projet modifié. Réessayez.');
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
-  const response = await fetch('/api/v1/actions', {
+  const response = await exchange('/api/v1/actions', {
     method: 'POST',
     redirect: 'error',
     headers,
     body: JSON.stringify({ protocol: 1, project, action, ...data }),
   });
-  const result = await response.json();
+  const result = response.data;
   if (!response.ok) throw Error(result.error || 'Opération refusée');
   return result;
 }

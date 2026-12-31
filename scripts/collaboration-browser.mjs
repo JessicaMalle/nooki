@@ -100,8 +100,63 @@ export async function browserPilot(origin, owner, api, project) {
       'Horizontal overflow at 320px with 125% zoom'
     );
     assert.deepEqual(errors, []);
+    assert.equal(await mobile.evaluate(() => '__TAURI_INTERNALS__' in window), false);
+    await mobile.locator('summary').filter({ hasText: 'Nouvelle demande' }).click();
+    const draft = mobile.locator('#content [name=title]').first();
+    const send = mobile.getByRole('button', { name: 'Envoyer', exact: true });
+    const title = 'Reprise après coupure';
+    await draft.fill(title);
+    await mobile.context().setOffline(true);
+    await send.click();
+    await mobile.getByText(/Résultat non confirmé/).waitFor();
+    assert.equal(await draft.inputValue(), title);
+    await mobile.context().setOffline(false);
+    const matching = async () =>
+      (await api({ action: 'changes', project })).page.records.filter(
+        (r) => r.fields.title === title
+      );
+    assert.equal((await matching()).length, 0);
+    const keys = [];
+    await mobile.route('**/api/v1/actions', async (route) => {
+      const body = route.request().postDataJSON();
+      if (body.action === 'apply') {
+        keys.push(body.change.key);
+        if (keys.length === 1) {
+          const response = await route.fetch();
+          assert.equal(response.status(), 200);
+          await route.abort('failed');
+          return;
+        }
+      }
+      await route.continue();
+    });
+    const lost = mobile.waitForEvent('requestfailed', {
+      predicate: (r) => r.url().endsWith('/api/v1/actions'),
+    });
+    await send.click();
+    await lost;
+    await mobile.getByText(/Résultat non confirmé/).waitFor();
+    assert.equal(await draft.inputValue(), title);
+    await send.click();
+    await mobile.getByRole('heading', { name: title }).waitFor();
+    assert.equal(keys.length, 2);
+    assert.equal(keys[0], keys[1]);
+    assert.deepEqual((await matching()).map((r) => r.kind).sort(), ['portal', 'ticket']);
+    const latest = await api({ action: 'policy', project });
+    const member = latest.members.find((m) => m.name === 'Mobile');
+    await api({
+      action: 'policy_update',
+      op: 'remove',
+      account: member.id,
+      version: latest.version,
+      project,
+    });
+    await mobile.locator('#login').waitFor();
+    assert.equal(await mobile.locator('#content').textContent(), '');
+    assert.equal(await mobile.locator('#projects option').count(), 0);
+    assert.deepEqual(errors, []);
     console.log(
-      'Chrome passed: two isolated sessions, keyboard, mobile request, correction, new version, approval and zoom.'
+      'Chrome passed: isolated sessions, keyboard, approval, zoom, offline retry, lost reply and live revocation.'
     );
   } finally {
     await browser.close();
