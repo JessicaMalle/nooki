@@ -152,7 +152,16 @@ try {
   if (process.argv.includes('--load')) {
     dom.window.close();
     const { exerciseLoad } = await import('./collaboration-load.mjs');
-    await exerciseLoad(origin, owner);
+    const browser = process.argv.includes('--measure-web')
+      ? await (
+          await import('playwright-core')
+        ).chromium.launch({ channel: 'chrome', headless: true })
+      : null;
+    try {
+      await exerciseLoad(origin, owner, browser);
+    } finally {
+      await browser?.close();
+    }
   }
 } finally {
   dom?.window.close();

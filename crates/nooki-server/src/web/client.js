@@ -20,6 +20,7 @@ let project = '',
   subscription = null,
   user = '',
   tab = '',
+  pageIndex = 0,
   policy = {},
   records = [],
   contacts = [],
@@ -584,6 +585,7 @@ function render() {
   }
   for (const k of available) {
     const item = button(labels[k] || 'Administration', () => {
+      pageIndex = 0;
       tab = k;
       render();
     });
@@ -637,9 +639,29 @@ function render() {
   }
   if (tab === 'chat') chatForm(content, level);
   if (tab === 'file' && level >= 3) uploadForm(content);
-  const items = records.filter((r) => r.kind === tab);
+  const items = records.filter((r) => r.kind === tab).reverse();
+  const size = 25;
+  const last = Math.max(0, Math.ceil(items.length / size) - 1);
+  pageIndex = Math.min(pageIndex, last);
+  if (last) {
+    const nav = node('div');
+    nav.className = 'row';
+    const move = (step) => {
+      pageIndex += step;
+      render();
+    };
+    if (pageIndex) nav.append(button('Plus récents', () => move(-1)));
+    nav.append(
+      node(
+        'span',
+        'Page ' + (pageIndex + 1) + ' / ' + (last + 1) + ' · ' + items.length + ' éléments'
+      )
+    );
+    if (pageIndex < last) nav.append(button('Plus anciens', () => move(1)));
+    content.append(nav);
+  }
   if (!items.length) content.append(node('p', 'Aucun élément pour le moment.'));
-  for (const r of items) {
+  for (const r of items.slice(pageIndex * size, (pageIndex + 1) * size)) {
     if (tab === 'chat')
       content.append(
         node(
@@ -671,25 +693,29 @@ function watchProject(cursor) {
   socket.onopen = () => socket.send(JSON.stringify({ project: target, cursor }));
   socket.onmessage = ({ data }) => {
     if (target !== project || loading || socket !== subscription) return;
-    if (data === 'check' || (!editing() && !document.hidden)) refresh().catch(error);
+    if (data === 'check' || (!editing() && !document.hidden))
+      refresh(data === 'changed' ? cursor : '').catch(error);
     else get('state').textContent = 'Modifications disponibles. Actualisez après votre saisie.';
   };
 }
-async function refresh() {
+async function refresh(from = '') {
   if (!project) return;
   stopWatching();
   const current = ++generation;
   loading = true;
   try {
     const next = await request('policy');
-    const result = [];
-    let cursor = '';
+    const result = new Map(from ? records.map((r) => [r.id, r]) : []);
+    let cursor = from;
     do {
       if (current !== generation) return;
       const { page, more } = await request('changes', { cursor });
       if (current !== generation) return;
-      if (cursor && page.reset) throw Error('Droits modifiés. Actualisez le projet.');
-      result.push(...page.records.filter((r) => !r.deleted));
+      if (cursor && page.reset) return refresh();
+      for (const row of page.records) {
+        result.delete(row.id);
+        if (!row.deleted) result.set(row.id, row);
+      }
       cursor = page.next;
       if (!more) break;
     } while (true);
@@ -699,7 +725,7 @@ async function refresh() {
     if (current !== generation) return;
     contacts = directory;
     policy = next;
-    records = result;
+    records = Array.from(result.values());
     notices = inbox;
     render();
     get('state').textContent = 'À jour';
@@ -724,6 +750,7 @@ async function load(token = '') {
   await refresh();
 }
 get('projects').onchange = () => {
+  pageIndex = 0;
   project = get('projects').value;
   tab = '';
   records = [];

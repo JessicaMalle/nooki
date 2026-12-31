@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { cpus, platform } from 'node:os';
 
 // Called against an isolated loopback process from test-collaboration.mjs.
-export async function exerciseLoad(origin, owner) {
+export async function exerciseLoad(origin, owner, browser) {
   const request = async (token, body) => {
     const response = await fetch(origin + '/api/v1/actions', {
       method: 'POST',
@@ -77,16 +77,34 @@ export async function exerciseLoad(origin, owner) {
     assert.equal(slow.result.length, 550);
     assert.equal((await snapshot(clients[1], projects[1])).result.length, 550);
     let cursor = slow.cursor;
-    const updates = slow.result.slice(0, 100).map((base) => ({
-      action: 'apply',
-      project: projects[0],
-      change: {
-        key: randomUUID(),
-        base,
-        edit: { ...base, fields: { ...base.fields, title: 'Updated ' + base.id } },
-      },
-    }));
+    const updates = slow.result
+      .filter((r) => r.kind === 'ticket')
+      .slice(0, 100)
+      .map((base) => ({
+        action: 'apply',
+        project: projects[0],
+        change: {
+          key: randomUUID(),
+          base,
+          edit: { ...base, fields: { ...base.fields, title: 'Updated ' + base.id } },
+        },
+      }));
     const propagation = [];
+    const rendered = [];
+    const page = await browser?.newPage();
+    if (page) {
+      page.setDefaultTimeout(10000);
+      await page.goto(origin);
+      await page.locator('#login [name=code]').fill(clients[3]);
+      await page.locator('[value=session]').click();
+      await page.locator('#workspace').waitFor();
+      await page.locator('#projects').selectOption(projects[0]);
+      await page.getByText('Page 1 / 20 · 500 éléments', { exact: true }).waitFor();
+      assert.equal(await page.locator('#content article h3').count(), 25);
+      await page.getByRole('button', { name: 'Plus anciens' }).click();
+      await page.getByText('Page 2 / 20 · 500 éléments', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Plus récents' }).click();
+    }
     const resume = performance.now();
     for (const op of updates) {
       await submit(clients[0], op);
@@ -95,9 +113,20 @@ export async function exerciseLoad(origin, owner) {
       propagation.push(performance.now() - ack);
       assert.equal(delta.result.length, 1);
       assert.equal(delta.result[0].fields.title, op.change.edit.fields.title);
+      if (page) {
+        await page.waitForFunction(
+          (title) =>
+            Array.from(document.querySelectorAll('#content h3')).some(
+              (h) => h.textContent === title
+            ),
+          op.change.edit.fields.title
+        );
+        rendered.push(performance.now() - ack);
+      }
       cursor = delta.cursor;
     }
     const resumeMs = performance.now() - resume;
+    await page?.close();
     for (const op of updates) assert.equal((await submit(clients[0], op)).revision, 2);
     const replay = await snapshot(clients[4], projects[0], slow.cursor);
     assert.deepEqual(
@@ -112,6 +141,7 @@ export async function exerciseLoad(origin, owner) {
         bulkMs: Math.round(bulkMs),
         resumeAndReadMs: Math.round(resumeMs),
         immediateReadP95Ms: Math.ceil(propagation.sort((a, b) => a - b)[94]),
+        chromeDomP95Ms: page ? Math.ceil(rendered.sort((a, b) => a - b)[94]) : undefined,
         replayed: 100,
         duplicates: 0,
       })
