@@ -45,7 +45,7 @@ Créer une équipe avec son premier projet. Les tickets et les tâches sont acti
 
 Les codes d'invitation à usage unique expirent après sept jours. Le client Desktop place la session de trente jours dans le coffre système. Pour rejoindre un deuxième projet avec la même identité, choisir **Mon compte et mes appareils** puis **Rejoindre avec ce compte** sur le même serveur.
 
-Pour ouvrir la même identité sur un second appareil, choisir **Associer un autre appareil** depuis une session active. Sur le second appareil, saisir le code dans le champ d'invitation puis choisir **Associer avec un code appareil**. Ce code donne accès à tout le compte, expire après dix minutes et ne fonctionne qu'une fois. **Sessions actives** permet de retirer un appareil. En cas de perte de toutes les sessions d'un invité, il faut encore le réinviter sous une nouvelle identité.
+Pour ouvrir la même identité sur un second appareil, choisir **Associer un autre appareil** depuis une session active. Sur le second appareil, saisir le code dans le champ d'invitation puis choisir **Associer avec un code appareil**. Ce code donne accès à tout le compte, expire après dix minutes et ne fonctionne qu'une fois. **Sessions actives** permet de retirer un appareil. En cas de perte de toutes les sessions d'un invité, utiliser la récupération locale décrite ci-dessous.
 
 Dans les droits d'un membre, **Transférer toute l’équipe** confie l'ensemble des projets de cette équipe à ce membre et retire le responsable actuel de l'équipe. Vérifier le nom et l'identifiant affichés avant de confirmer. Cette opération annule les invitations et les mandats en cours pour cette équipe.
 
@@ -96,3 +96,19 @@ cargo run --locked -p nooki-server -- restore $copie
 ```
 
 Le service refuse une destination existante. Contrôler les projets et les accès restaurés avant de reprendre les écritures. Ne jamais exploiter simultanément la copie et l'original. Les configurations privées, les clones et les modifications non reçues restent sur chaque poste.
+
+## Déplacer une instance sans perdre les identités
+
+Les commandes suivantes s'exécutent localement avec le binaire `nooki-server`. Pour les lancer depuis les sources, remplacer `nooki-server` par `cargo run --locked -p nooki-server --`. Toujours vérifier la valeur de `NOOKI_DATA` avant chaque commande. Pour le serveur intégré arrêté, le dossier concerné est `server` dans le répertoire de configuration Nooki.
+
+1. Prévenir les collaborateurs, laisser les files se vider puis arrêter l'instance source. Exécuter `nooki-server freeze` sur la source. Une fois redémarrée, cette instance refuse les changements de contenu. Elle peut rester arrêtée pendant tout le transfert.
+2. Créer une sauvegarde après le gel. Transférer cette copie par un canal privé et restaurer dans un nouveau dossier sur l'autre machine. La cible hérite du gel. La restauration refuse une base incomplète et invalide les anciennes sessions, invitations et mandats.
+3. Vérifier la liste des comptes avec `nooki-server accounts`. Pour vérifier le contenu, produire une nouvelle session propriétaire avec `nooki-server owner` et démarrer temporairement la cible isolée du réseau public. Contrôler la présence des projets et des fichiers avec les comptes autorisés. Arrêter la cible.
+4. Maintenir la source hors service, conserver la même origine HTTPS et faire pointer le proxy vers la cible. Exécuter `nooki-server thaw` uniquement sur la cible vérifiée. Redémarrer le service. Pour annuler avant bascule, arrêter et isoler la cible avant de dégeler la source. Après de nouvelles écritures, l'ancienne copie n'est plus à jour.
+5. Pour retrouver les brouillons, reconnecter chaque poste avec le même compte sur la même origine. Dans **Mon compte et mes appareils**, retirer la connexion locale expirée puis utiliser le code de récupération. Vérifier le contenu de chaque brouillon suspendu avant son renvoi.
+
+### Récupérer une identité
+
+Sur l'hôte arrêté, utiliser `nooki-server accounts` pour retrouver l'identifiant exact du compte. Vérifier l'identité de la personne par un canal indépendant. Exécuter `nooki-server recover IDENTIFIANT`. Cette opération invalide les sessions et mandats de ce compte. Elle génère un code d'association à usage unique valable dix minutes. Le remettre uniquement à la personne concernée et redémarrer le serveur. Elle choisit **Associer avec un code appareil** et peut ensuite associer ses autres postes.
+
+La personne qui contrôle les fichiers de l'instance peut récupérer les comptes. Protéger l'accès au répertoire de données, aux sauvegardes et à la console. Ces commandes ne sont pas exposées aux administrateurs d'équipe sur le réseau.

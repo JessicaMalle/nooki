@@ -89,10 +89,49 @@ impl Database {
             .query_row("SELECT v FROM meta WHERE k='instance'", [], |r| r.get(0))
             .optional()
             .map_err(err)?;
-        if ok != "ok" || instance.is_none() {
+        let version: i64 = src
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(err)?;
+        let generation: bool = src
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM meta WHERE k='generation' AND length(v)>0)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        if ok != "ok" || instance.is_none_or(|v| v.is_empty()) || !generation || version != 1 {
             return Err("Sauvegarde invalide".into());
         }
+        for table in [
+            "events",
+            "receipts",
+            "accounts",
+            "teams",
+            "grants",
+            "projects",
+            "blobs",
+            "repositories",
+            "repo_access",
+            "notice_read",
+            "muted",
+            "audit",
+        ] {
+            if !src.table_exists(None, table).map_err(err)? {
+                return Err(format!("Sauvegarde incomplète · {table}"));
+            }
+        }
+        let missing:bool=src.query_row("SELECT EXISTS(SELECT 1 FROM events e WHERE json_extract(e.body,'$.kind')='file' AND NOT EXISTS (SELECT 1 FROM blobs b WHERE b.project=e.project AND b.id=e.entity AND length(b.data)=b.size))",[],|r|r.get(0)).map_err(err)?;
+        if missing {
+            return Err("Sauvegarde incomplète · fichiers".into());
+        }
         fs::create_dir_all(dir).map_err(err)?;
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("server.lock"))
+            .map_err(err)?;
+        lock.try_lock().map_err(|_| "Répertoire déjà ouvert")?;
         let stage = dir.join(format!("{}.tmp", id()));
         src.backup("main", &stage, None::<fn(rusqlite::backup::Progress)>)
             .map_err(err)?;
@@ -325,6 +364,74 @@ mod tests {
             Database::open(dir.path()).unwrap().instance,
             response["instance"]
         );
+    }
+    #[test]
+    fn transfer_is_read_only_until_cutover_and_preserves_guest_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut source = Database::open(dir.path()).unwrap();
+        let owner = source.owner_session().unwrap();
+        let project = source
+            .action(
+                &owner,
+                json!({"action":"create","team":"T","name":"Board","rights":{"ticket":4}}),
+            )
+            .unwrap()["project"]
+            .clone();
+        let invite = source
+            .action(
+                &owner,
+                json!({"action":"invite","project":project,"rights":{"ticket":3}}),
+            )
+            .unwrap();
+        let login = source
+            .action(
+                "",
+                json!({"action":"accept","invite":invite["invite"],"name":"Alex"}),
+            )
+            .unwrap();
+        let token = login["token"].as_str().unwrap();
+        let list = json!({"action":"list"});
+        let original = source.action(token, list.clone()).unwrap();
+        source.set_read_only(true).unwrap();
+        assert_eq!(
+            source
+                .action(token, json!({"action":"changes","project":project}))
+                .unwrap()["archived"],
+            true
+        );
+        assert!(source
+            .action(
+                &owner,
+                json!({"action":"invite","project":project,"rights":{}})
+            )
+            .is_err());
+        let snapshot = dir.path().join("copy");
+        source.backup(&snapshot).unwrap();
+        let dst = dir.path().join("target");
+        Database::restore(&snapshot, &dst).unwrap();
+        let mut target = Database::open(&dst).unwrap();
+        assert!(target.action(token, list.clone()).is_err());
+        let code = target
+            .recovery_code(original["user"].as_str().unwrap())
+            .unwrap();
+        let pair = json!({"action":"pair","code":code});
+        assert!(target.action("", pair.clone()).is_err());
+        target.set_read_only(false).unwrap();
+        let fresh = target.action("", pair.clone()).unwrap();
+        assert!(target.action("", pair).is_err());
+        assert_eq!(
+            target
+                .action(fresh["token"].as_str().unwrap(), list)
+                .unwrap(),
+            original
+        );
+        Connection::open(&snapshot)
+            .unwrap()
+            .execute("DROP TABLE events", [])
+            .unwrap();
+        let broken = dir.path().join("broken");
+        assert!(Database::restore(&snapshot, &broken).is_err());
+        assert!(!broken.join("server.sqlite").exists());
     }
     #[test]
     fn backup_to_new_directory_only() {

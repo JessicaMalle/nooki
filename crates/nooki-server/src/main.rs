@@ -11,6 +11,24 @@ async fn main() -> Result<()> {
             println!("{}", Database::open(&dir)?.owner_session()?);
             return Ok(());
         }
+        if cmd == "accounts" || cmd == "recover" || cmd == "freeze" || cmd == "thaw" {
+            if !dir.join("server.sqlite").is_file() {
+                return Err("Instance introuvable".into());
+            }
+            let mut db = Database::open(&dir)?;
+            if cmd == "accounts" {
+                println!("{}", db.accounts()?);
+            } else if cmd == "recover" {
+                let account = args
+                    .next()
+                    .and_then(|v| v.into_string().ok())
+                    .ok_or("Identifiant de compte requis")?;
+                println!("{}", db.recovery_code(&account)?);
+            } else {
+                db.set_read_only(cmd == "freeze")?;
+            }
+            return Ok(());
+        }
         let path = PathBuf::from(args.next().ok_or("Fichier requis")?);
         if cmd == "backup" {
             return Database::open(&dir)?.backup(&path);

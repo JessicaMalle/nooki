@@ -119,12 +119,88 @@ pub(crate) fn access(tx: &Transaction<'_>, user: &str, project: &str) -> Result<
 }
 
 impl Database {
+    // Local console only. Never route recovery or migration controls through HTTP.
+    pub fn accounts(&self) -> Result<Value> {
+        query(
+            &self.conn,
+            "SELECT json_object('id',id,'name',name) FROM accounts ORDER BY id",
+            [],
+        )
+    }
+
+    pub fn recovery_code(&mut self, account: &str) -> Result<String> {
+        let tx = self.conn.transaction().map_err(err)?;
+        let code = secret();
+        tx.execute("DELETE FROM pairing WHERE account=?", [account])
+            .map_err(err)?;
+        let created = tx
+            .execute(
+                "INSERT INTO pairing SELECT ?,id,unixepoch()+600,NULL FROM accounts WHERE id=?",
+                params![digest(&code), account],
+            )
+            .map_err(err)?;
+        if created != 1 {
+            return Err("Compte inconnu".into());
+        }
+        tx.execute("DELETE FROM sessions WHERE account=?", [account])
+            .map_err(err)?;
+        tx.execute("DELETE FROM mandates WHERE issuer=?", [account])
+            .map_err(err)?;
+        tx.execute(
+            "INSERT INTO audit(actor,action,project) VALUES(?,'recovery',NULL)",
+            [account],
+        )
+        .map_err(err)?;
+        tx.commit().map_err(err)?;
+        Ok(code)
+    }
+
+    pub fn set_read_only(&self, frozen: bool) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO meta VALUES('read_only',?)",
+                [if frozen { "1" } else { "0" }],
+            )
+            .map_err(err)?;
+        Ok(())
+    }
+
     pub fn owner_session(&self) -> Result<String> {
         session(&self.conn, "owner")
     }
     pub fn action(&mut self, token: &str, input: Value) -> Result<Value> {
         let tx = self.conn.transaction().map_err(err)?;
         let action = field(&input, "action")?;
+        let frozen: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM meta WHERE k='read_only' AND v='1')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        if frozen
+            && !matches!(
+                action,
+                "list"
+                    | "sessions"
+                    | "logout"
+                    | "revoke_device"
+                    | "policy"
+                    | "changes"
+                    | "history"
+                    | "download"
+                    | "diagnostics"
+                    | "inbox"
+            )
+        {
+            return Err("Instance en lecture seule pendant le transfert".into());
+        }
+        if frozen
+            && action == "inbox"
+            && (input.get("mute").is_some() || input.get("read").is_some())
+        {
+            return Err("Instance en lecture seule pendant le transfert".into());
+        }
         let actor: Option<String> = tx
             .query_row(
                 "SELECT account FROM sessions WHERE fingerprint=? AND expires>unixepoch()",
@@ -137,7 +213,7 @@ impl Database {
             crate::agents::run(&tx, token, &input)?
         } else if action == "pair" {
             let proof = digest(field(&input, "code")?);
-            let account:String=tx.query_row("SELECT p.account FROM pairing p JOIN sessions s ON p.issuer=s.fingerprint WHERE p.fingerprint=? AND p.expires>unixepoch() AND s.expires>unixepoch()",[&proof],|r|r.get(0)).map_err(|_|"Code expiré ou indisponible")?;
+            let account:String=tx.query_row("SELECT p.account FROM pairing p LEFT JOIN sessions s ON p.issuer=s.fingerprint WHERE p.fingerprint=? AND p.expires>unixepoch() AND (p.issuer IS NULL OR s.expires>unixepoch())",[&proof],|r|r.get(0)).map_err(|_|"Code expiré ou indisponible")?;
             tx.execute("DELETE FROM pairing WHERE fingerprint=?", [proof])
                 .map_err(err)?;
             json!({"token":session(&tx,&account)?})
@@ -206,7 +282,8 @@ impl Database {
                 },
                 _=>{
                     let project=field(&input,"project")?;
-                    let access=access(&tx,&user,project)?;
+                    let mut access=access(&tx,&user,project)?;
+                    access.archived|=frozen;
                     match action{
                         "leave" if !access.owner=>{
                             remove_member(&tx,project,&user)?;
