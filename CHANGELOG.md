@@ -2,6 +2,14 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.8.1] - 2026-12-31
+
+### Une icône plus lisible sur Windows
+
+- Dans la barre des tâches et la zone de notification, le visage de Nooki occupe toute la largeur de l’icône, sans fond carré.
+- Les six variantes ont désormais un fond transparent sur Windows. Le thème automatique conserve ses versions claire et sombre.
+- L’exécutable intègre 13 tailles d’icône, de 16 à 256 pixels, pour les différents réglages d’affichage de Windows.
+
 ## [0.8.0] - 2026-12-31
 
 ### Ton premier projet sur un nouveau poste

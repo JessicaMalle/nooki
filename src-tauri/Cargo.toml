@@ -1,6 +1,6 @@
 [package]
 name = "nooki-desktop"
-version = "0.8.0"
+version = "0.8.1"
 description = "Nooki — Unified cozy local-first desktop workspace for Git, Docs, Grimoires & Sanctuary"
 authors = ["Jessica"]
 edition = "2021"

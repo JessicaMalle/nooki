@@ -76,6 +76,9 @@ pub fn setup_tray(
     modules: &ModulesConfig,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let menu = build_tray_menu(app, modules)?;
+    #[cfg(windows)]
+    let tray_icon_bytes = include_bytes!("../icons/windows/default-dark.png");
+    #[cfg(not(windows))]
     let tray_icon_bytes = include_bytes!("../icons/tray-icon.png");
     let tray_img = Image::from_bytes(tray_icon_bytes)?;
 

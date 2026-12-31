@@ -1,27 +1,26 @@
 use tauri::AppHandle;
 
-const ICON_DEFAULT_DARK: &[u8] = include_bytes!("../icons/variants/default-dark.png");
-const ICON_BRIGHT: &[u8] = include_bytes!("../icons/variants/bright.png");
-const ICON_TWILIGHT: &[u8] = include_bytes!("../icons/variants/twilight.png");
-const ICON_LEAF: &[u8] = include_bytes!("../icons/variants/leaf.png");
-const ICON_GLASS: &[u8] = include_bytes!("../icons/variants/glass.png");
-const ICON_SPOOKIE: &[u8] = include_bytes!("../icons/variants/spookie.png");
+// Windows uses the full silhouette, including when a theme replaces the executable icon.
+macro_rules! app_icon {
+    ($name:literal) => {{
+        #[cfg(windows)]
+        const PNG: &[u8] = include_bytes!(concat!("../icons/windows/", $name, ".png"));
+        #[cfg(not(windows))]
+        const PNG: &[u8] = include_bytes!(concat!("../icons/variants/", $name, ".png"));
+        PNG
+    }};
+}
 
 pub fn resolve_icon_bytes(icon_id: &str, is_dark: bool) -> &'static [u8] {
     match icon_id {
-        "bright" => ICON_BRIGHT,
-        "twilight" => ICON_TWILIGHT,
-        "leaf" => ICON_LEAF,
-        "glass" => ICON_GLASS,
-        "spookie" => ICON_SPOOKIE,
-        "default-dark" => ICON_DEFAULT_DARK,
-        _ => {
-            if is_dark {
-                ICON_DEFAULT_DARK
-            } else {
-                ICON_BRIGHT
-            }
-        }
+        "bright" => app_icon!("bright"),
+        "twilight" => app_icon!("twilight"),
+        "leaf" => app_icon!("leaf"),
+        "glass" => app_icon!("glass"),
+        "spookie" => app_icon!("spookie"),
+        "default-dark" => app_icon!("default-dark"),
+        _ if is_dark => app_icon!("default-dark"),
+        _ => app_icon!("bright"),
     }
 }
 
