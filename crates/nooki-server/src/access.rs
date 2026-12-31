@@ -1,0 +1,256 @@
+use super::Database;
+use nooki_collab::{err, id, Result};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+pub(crate) const MODULES: [&str; 8] = [
+    "ticket", "task", "page", "note", "file", "chat", "git", "agent",
+];
+pub(crate) type Rights = BTreeMap<String, u8>;
+pub(crate) const DENIED: &str = "Accès refusé";
+
+pub(crate) fn init(conn: &Connection) -> Result<()> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,name TEXT);
+    CREATE TABLE IF NOT EXISTS sessions(fingerprint BLOB PRIMARY KEY,account TEXT,expires INTEGER,device TEXT);
+    CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,owner TEXT,chat INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,team TEXT,name TEXT,rights TEXT,version INTEGER DEFAULT 1,archived INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS grants(project TEXT,account TEXT,rights TEXT,PRIMARY KEY(project,account));
+    CREATE TABLE IF NOT EXISTS invites(fingerprint BLOB PRIMARY KEY,project TEXT,rights TEXT,expires INTEGER,issuer TEXT,reference TEXT);
+    CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,actor TEXT,action TEXT,project TEXT,at INTEGER DEFAULT(unixepoch()));
+    INSERT OR IGNORE INTO accounts VALUES('owner','Propriétaire');").map_err(err)
+}
+fn digest(token: &str) -> Vec<u8> {
+    ring::digest::digest(&ring::digest::SHA256, token.as_bytes())
+        .as_ref()
+        .to_vec()
+}
+fn secret() -> String {
+    format!("{}{}", id(), id())
+}
+pub(crate) fn field<'a>(input: &'a Value, k: &str) -> Result<&'a str> {
+    input[k]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+        .ok_or_else(|| format!("Champ invalide · {k}"))
+}
+fn levels(v: &Value) -> Result<String> {
+    let rights: Rights = serde_json::from_value(v.clone()).map_err(err)?;
+    if rights
+        .iter()
+        .any(|(m, l)| !MODULES.contains(&m.as_str()) || *l > 4)
+    {
+        return Err("Droits invalides".into());
+    }
+    serde_json::to_string(&rights).map_err(err)
+}
+fn session(db: &Connection, user: &str) -> Result<String> {
+    let token = secret();
+    db.execute(
+        "INSERT INTO sessions VALUES(?,?,unixepoch()+2592000,?)",
+        params![digest(&token), user, id()],
+    )
+    .map_err(err)?;
+    Ok(token)
+}
+
+pub(crate) fn query(db: &Connection, sql: &str, bindings: impl rusqlite::Params) -> Result<Value> {
+    let mut stmt = db.prepare(sql).map_err(err)?;
+    let result = stmt
+        .query_map(bindings, |row| row.get::<_, String>(0))
+        .map_err(err)?;
+    let values = result
+        .map(|s| serde_json::from_str::<Value>(&s.map_err(err)?).map_err(err))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Value::Array(values))
+}
+
+pub(crate) struct Access {
+    pub owner: bool,
+    pub rights: Rights,
+    pub version: i64,
+    pub archived: bool,
+}
+impl Access {
+    pub fn level(&self, module: &str) -> u8 {
+        self.rights.get(module).copied().unwrap_or_default()
+    }
+}
+pub(crate) fn access(tx: &Transaction<'_>, user: &str, project: &str) -> Result<Access> {
+    let (owner,modules,grant,version,chat,archived):(String,String,Option<String>,i64,bool,bool)=
+        tx.query_row("SELECT t.owner,p.rights,g.rights,p.version,t.chat,p.archived FROM projects p
+        JOIN teams t ON t.id=p.team LEFT JOIN grants g ON g.project=p.id AND g.account=? WHERE p.id=?",
+        params![user,project],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).map_err(|_|DENIED)?;
+    let owner = owner == user;
+    if !owner && grant.is_none() {
+        return Err(DENIED.into());
+    }
+    let mut rights: Rights = serde_json::from_str(&modules).map_err(err)?;
+    if !owner {
+        let grants: Rights = serde_json::from_str(&grant.unwrap_or_default()).map_err(err)?;
+        for (m, v) in &mut rights {
+            *v = (*v).min(*grants.get(m).unwrap_or(&0));
+        }
+    }
+    if !chat {
+        rights.insert("chat".into(), 0);
+    }
+    Ok(Access {
+        owner,
+        rights,
+        version,
+        archived,
+    })
+}
+
+impl Database {
+    pub fn owner_session(&self) -> Result<String> {
+        session(&self.conn, "owner")
+    }
+    pub fn action(&mut self, token: &str, input: Value) -> Result<Value> {
+        let tx = self.conn.transaction().map_err(err)?;
+        let action = field(&input, "action")?;
+        let actor: Option<String> = tx
+            .query_row(
+                "SELECT account FROM sessions WHERE fingerprint=? AND expires>unixepoch()",
+                [digest(token)],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        let response = if action == "accept" {
+            let proof = digest(field(&input, "invite")?);
+            let (project,grant):(String,String)=tx.query_row("SELECT i.project,i.rights FROM invites i JOIN projects p ON p.id=i.project JOIN teams t ON t.id=p.team WHERE fingerprint=? AND expires>unixepoch() AND issuer=t.owner AND p.archived=0",[&proof],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Invitation expirée ou indisponible")?;
+            let account = match actor {
+                Some(user) => user,
+                None => {
+                    let user = id();
+                    tx.execute(
+                        "INSERT INTO accounts VALUES(?,?)",
+                        params![user, field(&input, "name")?],
+                    )
+                    .map_err(err)?;
+                    user
+                }
+            };
+            tx.execute(
+                "INSERT INTO grants VALUES(?,?,?)",
+                params![project, account, grant],
+            )
+            .map_err(|_| "Cette personne a déjà accès au projet")?;
+            tx.execute("DELETE FROM invites WHERE fingerprint=?", [proof])
+                .map_err(err)?;
+            tx.execute(
+                "UPDATE projects SET version=version+1 WHERE id=?",
+                [&project],
+            )
+            .map_err(err)?;
+            json!({"token":session(&tx,&account)?,"project":project})
+        } else {
+            let user = actor.ok_or("Session expirée")?;
+            match action{
+                "list"=>json!({"user":user,"projects":query(&tx,
+                    "SELECT json_object('id',p.id,'name',p.name,'team',t.name,'teamId',t.id,'owner',t.owner=?1,'archived',p.archived)
+                    FROM projects p JOIN teams t ON p.team=t.id WHERE t.owner=?1 OR EXISTS(SELECT 1 FROM grants g WHERE g.project=p.id AND g.account=?1) ORDER BY t.name,p.name",[&user])?}),
+                "logout"=>{tx.execute("DELETE FROM sessions WHERE fingerprint=?",[digest(token)]).map_err(err)?;json!({})},
+                "sessions"=>query(&tx,"SELECT json_object('device',device,'expires',expires) FROM sessions WHERE account=? AND expires>unixepoch()",[&user])?,
+                "revoke_device"=>{tx.execute("DELETE FROM sessions WHERE account=? AND device=?",params![user,field(&input,"device")?]).map_err(err)?;json!({})},
+                "create" if user=="owner"=>{
+                    let team=if let Some(team)=input["teamId"].as_str(){
+                        tx.query_row("SELECT id FROM teams WHERE id=? AND owner=?",params![team,user],|r|r.get::<_,String>(0)).map_err(|_|DENIED)?
+                    }else{
+                        let team=id();
+                        tx.execute("INSERT INTO teams(id,name,owner) VALUES(?,?,?)",params![team,field(&input,"team")?,user]).map_err(err)?;
+                        team
+                    };
+                    let project=id();
+                    let rights=levels(&input["rights"])?;
+                    tx.execute("INSERT INTO projects(id,name,team,rights) VALUES(?,?,?,?)",params![project,field(&input,"name")?,team,rights]).map_err(err)?;
+                    json!({"project":project})
+                },
+                _=>{
+                    let project=field(&input,"project")?;
+                    let access=access(&tx,&user,project)?;
+                    match action{
+                        "policy"=>{
+                            let mut result=json!({"version":access.version,"rights":access.rights,"owner":access.owner,"archived":access.archived});
+                            if access.owner{
+                                result["members"]=query(&tx,"SELECT json_object('id',a.id,'name',a.name,'rights',json(g.rights)) FROM accounts a JOIN grants g ON g.account=a.id WHERE g.project=?",[project])?;
+                                result["invites"]=query(&tx,"SELECT json_object('id',reference,'expires',expires) FROM invites WHERE project=? AND expires>unixepoch()",[project])?;
+                                result["modules"]=tx.query_row("SELECT rights FROM projects WHERE id=?",[project],|row|row.get::<_,String>(0)).map_err(err).and_then(|v|serde_json::from_str(&v).map_err(err))?;
+                                result["chat"]=tx.query_row("SELECT chat FROM teams WHERE id=(SELECT team FROM projects WHERE id=?)",[project],|r|r.get::<_,bool>(0)).map_err(err)?.into();
+                            }
+                            result
+                        }
+                        "invite" if access.owner && !access.archived=>{
+                            let invite=secret();
+                            tx.execute("INSERT INTO invites VALUES(?,?,?,unixepoch()+604800,?,?)",params![digest(&invite),project,levels(&input["rights"])?,user,id()]).map_err(err)?;
+                            json!({"invite":invite})
+                        }
+                        "policy_update" if access.owner=>{
+                            if input["version"]!=access.version{return Err("Actualise les droits avant de continuer.".into());}
+                            match field(&input,"op")?{
+                                "modules"=>{tx.execute("UPDATE projects SET rights=? WHERE id=?",params![levels(&input["rights"])?,project]).map_err(err)?;},
+                                "grant"=>{tx.execute("UPDATE grants SET rights=? WHERE project=? AND account=?",params![levels(&input["rights"])?,project,field(&input,"account")?]).map_err(err)?;},
+                                "remove"=>{tx.execute("DELETE FROM grants WHERE project=? AND account=?",params![project,field(&input,"account")?]).map_err(err)?;},
+                                "archive"=>{tx.execute("UPDATE projects SET archived=1-archived WHERE id=?",[project]).map_err(err)?;},
+                                "cancel"=>{tx.execute("DELETE FROM invites WHERE project=? AND reference=?",params![project,field(&input,"reference")?]).map_err(err)?;},
+                                "chat"=>{
+                                    tx.execute("UPDATE teams SET chat=1-chat WHERE id=(SELECT team FROM projects WHERE id=?)",[project]).map_err(err)?;
+                                    tx.execute("UPDATE projects SET version=version+1 WHERE team=(SELECT team FROM projects WHERE id=?) AND id<>?",[project,project]).map_err(err)?;
+                                },
+                                _=>return Err(DENIED.into())
+                            }
+                            tx.execute("UPDATE projects SET version=version+1 WHERE id=?",[project]).map_err(err)?;
+                            tx.execute("INSERT INTO audit(actor,action,project) VALUES(?,?,?)",params![user,field(&input,"op")?,project]).map_err(err)?;
+                            json!({})
+                        }
+                        _=>return Err(DENIED.into())
+                    }
+                }
+            }
+        };
+        tx.commit().map_err(err)?;
+        Ok(response)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn restricted_invitation_is_one_time_and_revocable() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        let admin = db.owner_session().unwrap();
+        let create = json!({"action":"create","team":"Studio","name":"Board","rights":{"ticket":4,"chat":4}});
+        let p = db.action(&admin, create.clone()).unwrap()["project"].clone();
+        let hidden = db.action(&admin, create).unwrap()["project"].clone();
+        let code = db
+            .action(
+                &admin,
+                json!({"action":"invite","project":p,"rights":{"ticket":2,"note":4,"chat":4}}),
+            )
+            .unwrap();
+        let accept = json!({"action":"accept","invite":code["invite"],"name":"Guest"});
+        let reply = db.action("", accept.clone()).unwrap();
+        let guest = reply["token"].as_str().unwrap();
+        assert!(db.action("", accept).is_err());
+        let list = db.action(guest, json!({"action":"list"})).unwrap();
+        assert_eq!(list["projects"].as_array().unwrap().len(), 1);
+        assert!(db
+            .action(guest, json!({"action":"policy","project":hidden}))
+            .is_err());
+        let policy = json!({"action":"policy","project":p});
+        let rights = db.action(guest, policy.clone()).unwrap();
+        assert_eq!(rights["rights"]["ticket"], 2);
+        assert_eq!(rights["rights"]["chat"], 0);
+        assert!(rights["rights"]["note"].is_null());
+        let removal = json!({"action":"policy_update","op":"remove","project":p,"version":rights["version"],"account":list["user"]});
+        assert!(db.action(guest, removal.clone()).is_err());
+        db.action(&admin, removal.clone()).unwrap();
+        assert!(db.action(&admin, removal).is_err());
+        assert!(db.action(guest, policy).is_err());
+    }
+}

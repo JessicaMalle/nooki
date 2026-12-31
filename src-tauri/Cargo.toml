@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 nooki-collab = { path = "../crates/nooki-collab" }
 nooki-server = { path = "../crates/nooki-server" }
+reqwest = {version = "0.12",default-features = false,features = ["json","rustls-tls"]}
 docnook-core = { path = "../crates/docnook-core" }
 nooki-core = { path = "../crates/nooki-core" }
 nooki-forge = { path = "../crates/nooki-forge" }

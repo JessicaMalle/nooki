@@ -35,6 +35,14 @@ docker compose -f crates/nooki-server/compose.yaml up --build -d
 
 Remplacer le domaine d'exemple par celui de l'instance. Si la page des capacités ne répond pas sur un second poste, vérifier la résolution du nom, le certificat, le proxy et la disponibilité de la machine. L'application ne configure ni DNS ni pare-feu.
 
+## Créer une équipe et inviter quelqu'un
+
+Sur l'instance intégrée, utiliser **Administrer mon serveur**. Pour le serveur autonome arrêté, exécuter `cargo run --locked -p nooki-server -- owner` avec le même répertoire de données, puis démarrer le service. Conserver la valeur affichée comme un secret. Dans **Équipe**, renseigner l'origine et cette valeur dans **Invitation ou session**, puis choisir **Utiliser une session**.
+
+Créer une équipe avec son premier projet. Les tickets et les tâches sont activés au départ. Ouvrir **Gérer les modules et les accès**, régler les niveaux du projet, puis sélectionner les droits de l'invité et générer un code. Communiquer l'origine et ce code à la personne prévue. Elle renseigne son nom, l'origine et le code avant de choisir **Accepter l'invitation**.
+
+Les codes à usage unique expirent après sept jours. Le client Desktop place la session de trente jours dans le coffre système. Le prototype utilise des sessions par appareil. Pour accéder depuis un autre appareil après expiration, une nouvelle invitation crée une nouvelle identité invitée. Le propriétaire peut retirer l'ancienne adhésion.
+
 ## Sauvegarder et restaurer
 
 Dans Desktop, **Sauvegarder** crée une copie SQLite à l'emplacement affiché. Protéger cette copie comme les données de l'équipe. Pour le binaire autonome, arrêter le service avant la commande de sauvegarde. Restaurer dans un nouveau dossier.

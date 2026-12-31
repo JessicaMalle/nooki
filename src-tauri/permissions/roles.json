@@ -14,6 +14,7 @@
           "create_empty_project",
           "collaboration_local",
           "collaboration_host",
+          "collaboration_request",
           "change_project_root",
           "add_multiple_repos",
           "remove_repo",

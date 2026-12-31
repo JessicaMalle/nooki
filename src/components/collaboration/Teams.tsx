@@ -1,0 +1,139 @@
+import { useState, useCallback, useEffect } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { action, primary } from '@/components/forge/ConnectAccount';
+
+export const modules = {ticket:'Tickets',task:'Tâches',page:'Pages',note:'Grimoire',file:'Fichiers',chat:'Messagerie',git:'Git',agent:'Agents'};
+export type Rights = Partial<Record<keyof typeof modules,number>>;
+interface Project {id:string;name:string;team:string;teamId:string}
+export interface Policy {
+  version:number; rights:Rights; owner:boolean; archived:boolean; modules:Rights; chat:boolean;
+  members:{id:string; name:string; rights:Rights}[]; invites:{id:string}[];
+}
+export interface Connection {origin:string;device:string;user:string;projects:Project[]}
+export type Send = <T>(body:object)=>Promise<T>;
+const input='min-w-0 px-2 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs';
+
+function Levels({initial,onSave,button}:{initial:Rights;onSave:(rights:Rights)=>void;button:string}){
+  const [rights,set]=useState(initial);
+  return <div className="flex flex-wrap items-end gap-2 my-2">
+    {Object.entries(modules).map(([m,title])=><label key={m} className="grid gap-1 text-xs">{title}
+      <select className={input} value={rights[m as keyof Rights]??0} onChange={e=>set({...rights,[m]:Number(e.target.value)})}>
+        {['Aucun','Lecture','Commentaire','Modification','Gestion'].map((level,i)=><option key={i} value={i}>{level}</option>)}
+      </select>
+    </label>)}
+    <button className={action} onClick={()=>onSave(rights)}>{button}</button>
+  </div>;
+}
+
+export function Teams({address,projectId}:{address:string|null;projectId:string}){
+  const key='nooki.team.'+projectId;
+  const [connection,setConnection]=useState<Connection|null>(()=>JSON.parse(localStorage.getItem(key)??'null'));
+  const [selected,select]=useState(()=>localStorage.getItem(key+'.project')??'');
+  const [policy,setPolicy]=useState<Policy|null>(null);
+  const [origin,setOrigin]=useState('');
+  const [code,setCode]=useState('');
+  const [name,setName]=useState('');
+  const [team,setTeam]=useState('');
+  const [teamId,setTeamId]=useState('');
+  const [invite,setInvite]=useState('');
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const send:Send=useCallback(<T,>(body:object)=>invoke<T>('collaboration_request',{
+    origin:connection?.origin, device:connection?.device, body:{project:selected,...body}
+  }),[connection?.device,connection?.origin,selected]);
+  const choose=(project:string)=>{
+    localStorage.setItem(key+'.project',project);
+    setPolicy(null);select(project);setInvite('');
+  };
+  const save=(c:Connection|null)=>{
+    if(c) localStorage.setItem(key,JSON.stringify(c));else localStorage.removeItem(key);
+    setConnection(c);
+    choose(c?.projects[0]?.id??'');
+    setName('');setCode('');
+  };
+  const run=async (fn:()=>Promise<void>)=>{
+    setError('');setBusy(true);
+    try{await fn();}catch(e){setError(String(e));}finally{setBusy(false);}
+  };
+  const connect=(mode:'owner'|'connect'|'accept')=>void run(async()=>{
+    const server=mode==='owner'?address:origin.trim();
+    const token=mode==='owner'?await invoke<string>('collaboration_host',{action:'owner'}):mode==='connect'?code.trim():null;
+    const c=await invoke<Connection>('collaboration_request',{origin:server,token,body:mode==='accept'?{action:'accept',name,invite:code.trim()}:{action:'connect'}});
+    save({...c,origin:server!});
+  });
+  const refresh=useCallback(async()=>{
+    const next=await send<Policy>({action:'policy'});
+    setPolicy(next);
+    localStorage.setItem(key+'.policy.'+connection?.device+'.'+selected,JSON.stringify(next.rights));
+  },[send,key,connection?.device,selected]);
+  useEffect(()=>{
+    if(!connection || !selected)return;
+    let active=true;
+    send<Policy>({action:'policy'}).then(p=>{if(active)setPolicy(p);}).catch(e=>{if(active)setError(String(e));});
+    return ()=>{active=false;};
+  },[connection,selected,send]);
+  const update=(op:string,extra:object={})=>void run(async()=>{
+    await send({action:'policy_update',op,version:policy?.version,...extra});
+    await refresh();
+  });
+  return <div className="space-y-3">
+    {error && <p role="alert" className="text-[var(--status-error)]">{error}</p>}
+    <fieldset disabled={busy} className="space-y-3 min-w-0">
+    {!connection ? <>
+      {address && <button className={primary} onClick={()=>connect('owner')}>Administrer mon serveur</button>}
+      <p className="font-medium">Rejoindre une équipe</p>
+      <div className="flex gap-2 flex-wrap">
+        <input aria-label="Adresse du serveur" className={input} placeholder="https://mon-serveur" value={origin} onChange={e=>setOrigin(e.target.value)}/>
+        <input aria-label="Nom du membre" className={input} placeholder="Ton nom" value={name} onChange={e=>setName(e.target.value)}/>
+        <input aria-label="Invitation ou session" className={input} type="password" placeholder="Invitation ou session" value={code} onChange={e=>setCode(e.target.value)}/>
+        <button className={primary} disabled={!code||!name||!origin} onClick={()=>connect('accept')}>Accepter l'invitation</button>
+        <button className={action} disabled={!code||!origin} onClick={()=>connect('connect')}>Utiliser une session</button>
+      </div>
+    </> : <>
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs">{connection.origin}</span>
+        {!!connection.projects.length && <select className={input} aria-label="Projet partagé" value={selected} onChange={e=>choose(e.target.value)}>
+          {connection.projects.map(p=><option key={p.id} value={p.id}>{p.team} · {p.name}</option>)}
+        </select>}
+        <button className={action} onClick={()=>void run(async()=>{await send({action:'logout'});save(null);})}>Déconnexion</button>
+      </div>
+      {connection.user==='owner' && <details open={!connection.projects.length}>
+        <summary>Créer un projet d'équipe</summary>
+        <div className="flex gap-2 my-2 flex-wrap">
+          <select aria-label="Équipe" className={input} value={teamId} onChange={e=>setTeamId(e.target.value)}>
+            <option value="">Nouvelle équipe</option>
+            {[...new Map(connection.projects.map(p=>[p.teamId,p.team])).entries()].map(([id,t])=><option key={id} value={id}>{t}</option>)}
+          </select>
+          {!teamId && <input className={input} placeholder="Nom de l'équipe" value={team} onChange={e=>setTeam(e.target.value)}/>}
+          <input className={input} placeholder="Nom du projet" value={name} onChange={e=>setName(e.target.value)}/>
+          <button className={primary} disabled={!name||(!teamId&&!team)} onClick={()=>void run(async()=>{
+            const created=await send<{project:string}>({action:'create',name,team,teamId:teamId||null,rights:{ticket:4,task:4}});
+            save({...connection,...await send<Pick<Connection,'projects'>>({action:'list'})});
+            choose(created.project);
+          })}>Créer</button>
+        </div>
+      </details>}
+      {policy?.owner && <details key={selected+policy.version}>
+        <summary>Gérer les modules et les accès</summary>
+        <Levels initial={policy.modules} onSave={rights=>update('modules',{rights})} button="Appliquer au projet"/>
+        <div className="flex gap-2">
+          <button className={action} onClick={()=>update('archive')}>{policy.archived?'Réouvrir':'Archiver'}</button>
+          <button className={action} onClick={()=>update('chat')}>{policy.chat?'Désactiver':'Activer'} la messagerie de l'équipe</button>
+          <button className={action} onClick={()=>void run(refresh)}>Actualiser les droits</button>
+        </div>
+        <p className="mt-4 font-medium">Invitation à usage unique · 7 jours</p>
+        <Levels initial={{ticket:1}} button="Générer le code" onSave={rights=>void run(async()=>{
+          const result=await send<{invite:string}>({action:'invite',rights});
+          setInvite(result.invite);await refresh();
+        })}/>
+        {invite && <input aria-label="Code à transmettre" className={input+' w-full'} readOnly value={invite} onFocus={e=>e.target.select()}/>}
+        {policy.invites.map(i=><button key={i.id} className={action} onClick={()=>{setInvite('');update('cancel',{reference:i.id});}}>Révoquer · {i.id.slice(0,8)}</button>)}
+        {policy.members.map(m=><div key={m.id} className="border-t py-2">
+          {m.name} <button className={action} onClick={()=>update('remove',{account:m.id})}>Retirer</button>
+          <Levels initial={m.rights} button="Mettre à jour" onSave={rights=>update('grant',{account:m.id,rights})}/>
+        </div>)}
+      </details>}
+    </>}
+    </fieldset>
+  </div>;
+}

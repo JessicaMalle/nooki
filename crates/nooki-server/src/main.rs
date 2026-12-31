@@ -7,6 +7,10 @@ async fn main() -> Result<()> {
     let dir = PathBuf::from(std::env::var_os("NOOKI_DATA").unwrap_or_else(|| "nooki-data".into()));
     let mut args = std::env::args_os().skip(1);
     if let Some(cmd) = args.next() {
+        if cmd == "owner" {
+            println!("{}", Database::open(&dir)?.owner_session()?);
+            return Ok(());
+        }
         let path = PathBuf::from(args.next().ok_or("Fichier requis")?);
         if cmd == "backup" {
             return Database::open(&dir)?.backup(&path);

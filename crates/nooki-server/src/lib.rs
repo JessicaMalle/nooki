@@ -1,4 +1,5 @@
 //! Shared self-hosted service. Only a loopback listener is opened by default.
+mod access;
 pub mod journal;
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -50,6 +51,7 @@ impl Database {
             CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,project TEXT,entity TEXT,revision INTEGER,body TEXT,author TEXT,UNIQUE(project,entity,revision));
             CREATE INDEX IF NOT EXISTS changes ON events(project,seq);
             PRAGMA user_version=1;").map_err(err)?;
+        access::init(&conn)?;
         let identity = |key: &str| -> Result<String> {
             conn.execute("INSERT OR IGNORE INTO meta VALUES(?,?)", params![key, id()])
                 .map_err(err)?;
@@ -104,9 +106,6 @@ impl Database {
         fs::hard_link(&stage, dir.join("server.sqlite")).map_err(err)?;
         fs::remove_file(stage).map_err(err)?;
         Ok(())
-    }
-    fn action(&mut self, _token: &str, _request: Value) -> Result<Value> {
-        Err("Connexion requise".into())
     }
 }
 

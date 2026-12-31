@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Users } from 'lucide-react';
+import { Teams } from './Teams';
 import { Modal } from '@/components/ui/Modal';
 import { primary, action } from '@/components/forge/ConnectAccount';
 
@@ -43,6 +44,7 @@ export function Collaboration({projectId}:{projectId:string}) {
           <p className="mt-2 text-xs text-[var(--text-secondary)]">Écoute sur 127.0.0.1. Pour les autres appareils, configure un proxy HTTPS vers ce port. Quitter Nooki interrompt le service.</p>
         </details>
         {message && <p role="status" className="break-all">{message}</p>}
+        {open && <Teams address={address} projectId={projectId}/>}
       </div>
     </Modal>
   </>;
