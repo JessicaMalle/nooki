@@ -102,10 +102,25 @@ fn validate(
         }
     }
     if r.kind == "portal" {
+        if old.is_none() {
+            r.fields
+                .retain(|k, _| matches!(k.as_str(), "title" | "description" | "type" | "author"));
+            if !matches!(
+                r.fields.get("type").and_then(Value::as_str),
+                Some("delivery" | "request")
+            ) {
+                return Err(DENIED.into());
+            }
+        }
         if let Some(previous) = old {
             if access.owner {
+                if r.fields.get("type") != previous.fields.get("type") {
+                    return Err(DENIED.into());
+                }
                 r.fields.remove("decision");
                 r.fields.remove("reviewer");
+                r.fields.remove("reviewedAt");
+                r.fields.remove("reviewedRevision");
                 r.fields.remove("feedback");
             } else {
                 if r.deleted
@@ -127,6 +142,16 @@ fn validate(
                     return Err(DENIED.into());
                 }
                 r.fields.insert("reviewer".into(), user.into());
+                let at: String = tx
+                    .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
+                        row.get(0)
+                    })
+                    .map_err(err)?;
+                r.fields.insert("reviewedAt".into(), at.into());
+                r.fields.insert(
+                    "reviewedRevision".into(),
+                    previous.revision.to_string().into(),
+                );
             }
         } else if r.fields.get("type").and_then(Value::as_str) == Some("request") {
             if access.level("portal") < 2 {
@@ -401,6 +426,80 @@ pub fn content(
     Err(DENIED.into())
 }
 
+pub fn inbox(
+    tx: &Transaction<'_>,
+    project: &str,
+    user: &str,
+    access: &Access,
+    input: &Value,
+) -> Result<Value> {
+    if let Some(mute) = input["mute"].as_bool() {
+        let sql = if mute {
+            "INSERT OR IGNORE INTO muted VALUES(?,?)"
+        } else {
+            "DELETE FROM muted WHERE project=? AND account=?"
+        };
+        tx.execute(sql, params![project, user]).map_err(err)?;
+    }
+    let muted: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM muted WHERE project=? AND account=?)",
+            params![project, user],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    if muted {
+        return Ok(json!({"muted":true,"ids":[]}));
+    }
+    let name: String = tx
+        .query_row("SELECT name FROM accounts WHERE id=?", [user], |r| r.get(0))
+        .map_err(err)?;
+    let mention = format!("@{name}");
+    let mut ids = Vec::new();
+    let mut stmt=tx.prepare("SELECT body FROM events e WHERE project=?1 AND author<>?2
+        AND revision=(SELECT max(revision) FROM events WHERE project=?1 AND entity=e.entity)
+        AND NOT EXISTS(SELECT 1 FROM notice_read WHERE project=?1 AND account=?2 AND entity=e.entity)
+        AND (instr(json_extract(body,'$.fields.title'),?3)>0 OR json_extract(body,'$.fields.recipients')<>'')
+        ORDER BY seq DESC").map_err(err)?;
+    let mut rows = stmt.query(params![project, user, mention]).map_err(err)?;
+    while let Some(row) = rows.next().map_err(err)? {
+        let item: Record =
+            serde_json::from_str(&row.get::<_, String>(0).map_err(err)?).map_err(err)?;
+        if item.deleted || !visible(access, &item, user) {
+            continue;
+        }
+        let private = item.kind == "chat"
+            && item
+                .fields
+                .get("recipients")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty());
+        if !private
+            && !item.fields["title"]
+                .as_str()
+                .is_some_and(|s| s.contains(&mention))
+        {
+            continue;
+        }
+        if input["read"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|id| id == &item.id))
+        {
+            tx.execute(
+                "INSERT OR IGNORE INTO notice_read VALUES(?,?,?)",
+                params![project, user, item.id],
+            )
+            .map_err(err)?;
+        } else {
+            ids.push(item.id);
+            if ids.len() == 100 {
+                break;
+            }
+        }
+    }
+    Ok(json!({"muted":false,"ids":ids}))
+}
+
 pub fn changes(
     tx: &Transaction<'_>,
     project: &str,
@@ -509,6 +608,66 @@ mod tests {
         let mut stale = review;
         stale["change"]["key"] = id().into();
         assert!(db.action(&guest, stale).is_err());
+    }
+    #[test]
+    fn mentions_are_unique_across_sessions_and_diagnostics_are_restricted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        let admin = db.owner_session().unwrap();
+        let p = db
+            .action(
+                &admin,
+                json!({"action":"create","team":"T","name":"Board","rights":{"ticket":4}}),
+            )
+            .unwrap()["project"]
+            .clone();
+        let invite = db
+            .action(
+                &admin,
+                json!({"action":"invite","project":p,"rights":{"ticket":1}}),
+            )
+            .unwrap();
+        let login = db
+            .action(
+                "",
+                json!({"action":"accept","invite":invite["invite"],"name":"Alex"}),
+            )
+            .unwrap();
+        let guest = login["token"].as_str().unwrap();
+        let op = json!({"action":"apply","project":p,"change":{"key":"o","edit":{"kind":"ticket","id":"a","revision":0,"fields":{"title":"Hi @Alex"}}}});
+        for _ in 0..2 {
+            db.action(&admin, op.clone()).unwrap();
+        }
+        let inbox = json!({"action":"inbox","project":p});
+        assert_eq!(
+            db.action(guest, inbox.clone()).unwrap()["ids"],
+            json!(["a"])
+        );
+        assert_eq!(
+            db.action(guest, json!({"action":"inbox","project":p,"mute":true}))
+                .unwrap()["ids"],
+            json!([])
+        );
+        db.action(
+            guest,
+            json!({"action":"inbox","project":p,"mute":false,"read":["a"]}),
+        )
+        .unwrap();
+        let code = db.action(guest, json!({"action":"pair_code"})).unwrap();
+        let device = db
+            .action("", json!({"action":"pair","code":code["code"]}))
+            .unwrap();
+        assert_eq!(
+            db.action(device["token"].as_str().unwrap(), inbox).unwrap()["ids"],
+            json!([])
+        );
+        let diagnostic = json!({"action":"diagnostics","project":p});
+        assert!(db.action(guest, diagnostic.clone()).is_err());
+        assert!(!db
+            .action(&admin, diagnostic)
+            .unwrap()
+            .to_string()
+            .contains("Alex"));
     }
     #[test]
     fn private_audience_is_checked_even_for_owner() {

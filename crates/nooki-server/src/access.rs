@@ -13,6 +13,8 @@ pub(crate) const DENIED: &str = "Accès refusé";
 pub(crate) fn init(conn: &Connection) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,name TEXT);
     CREATE TABLE IF NOT EXISTS presence(project TEXT,account TEXT,status TEXT,seen INTEGER,PRIMARY KEY(project,account));
+    CREATE TABLE IF NOT EXISTS notice_read(project TEXT,account TEXT,entity TEXT,PRIMARY KEY(project,account,entity));
+    CREATE TABLE IF NOT EXISTS muted(project TEXT,account TEXT,PRIMARY KEY(project,account));
     CREATE TABLE IF NOT EXISTS mandates(fingerprint BLOB PRIMARY KEY,project TEXT,ticket TEXT,issuer TEXT,name TEXT,expires INTEGER,claimed INTEGER);
     CREATE TABLE IF NOT EXISTS repositories(project TEXT,id TEXT,name TEXT,url TEXT,PRIMARY KEY(project,id));
     CREATE TABLE IF NOT EXISTS repo_access(project TEXT,repo TEXT,account TEXT,PRIMARY KEY(project,repo,account));
@@ -212,6 +214,12 @@ impl Database {
                             json!({})
                         }
                         "changes"=>crate::records::changes(&tx,project,&user,&access,&input)?,
+                        "inbox"=>crate::records::inbox(&tx,project,&user,&access,&input)?,
+                        "diagnostics" if access.owner=>{
+                            let reserved:i64=tx.query_row("SELECT COALESCE(sum(size),0) FROM blobs WHERE project=?",[project],|r|r.get(0)).map_err(err)?;
+                            let audit=query(&tx,"SELECT json_object('action',action,'at',at) FROM audit WHERE project=? ORDER BY seq DESC LIMIT 50",[project])?;
+                            json!({"protocol":nooki_collab::PROTOCOL,"version":access.version,"archived":access.archived,"reserved":reserved,"quota":128000000,"audit":audit})
+                        }
                         "mandate"|"cancel_mandate"=>crate::agents::mandate(&tx,project,&user,&input)?,
                         "presence" if access.level("chat")>0=>{
                             let status=field(&input,"status")?;
@@ -291,6 +299,8 @@ fn remove_member(tx: &Transaction<'_>, project: &str, account: &str) -> Result<(
         "DELETE FROM repo_access WHERE project=? AND account=?",
         "DELETE FROM mandates WHERE project=? AND issuer=?",
         "DELETE FROM presence WHERE project=? AND account=?",
+        "DELETE FROM notice_read WHERE project=? AND account=?",
+        "DELETE FROM muted WHERE project=? AND account=?",
     ] {
         tx.execute(sql, params![project, account]).map_err(err)?;
     }

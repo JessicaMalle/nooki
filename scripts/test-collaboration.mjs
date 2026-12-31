@@ -8,68 +8,119 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const file=path.resolve('target/debug/nooki-server'+(process.platform==='win32'?'.exe':''));
-const directory=await mkdtemp(path.join(tmpdir(),'nooki-web-test-'));
-const env={...process.env,NOOKI_DATA:directory,NOOKI_BIND:'127.0.0.1:0'};
+const file = path.resolve(
+  'target/debug/nooki-server' + (process.platform === 'win32' ? '.exe' : '')
+);
+const directory = await mkdtemp(path.join(tmpdir(), 'nooki-web-test-'));
+const env = { ...process.env, NOOKI_DATA: directory, NOOKI_BIND: '127.0.0.1:0' };
 delete env.NOOKI_ORIGIN;
-let child,dom;
-try{
-  const owner=execFileSync(file,['owner'],{env,encoding:'utf8'}).trim();
-  child=spawn(file,[],{env,windowsHide:true,stdio:['ignore','pipe','inherit']});
-  const [chunk]=await Promise.race([once(child.stdout,'data'),once(child,'exit').then(()=>{throw Error('Startup failed');})]);
-  const origin=String(chunk).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+let child, dom;
+try {
+  const owner = execFileSync(file, ['owner'], { env, encoding: 'utf8' }).trim();
+  child = spawn(file, [], { env, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  const [chunk] = await Promise.race([
+    once(child.stdout, 'data'),
+    once(child, 'exit').then(() => {
+      throw Error('Startup failed');
+    }),
+  ]);
+  const origin = String(chunk).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
   assert.ok(origin);
-  const api=async body=>{
-    const response=await fetch(origin+'/api/v1/actions',{method:'POST',headers:{Authorization:'Bearer '+owner,'Content-Type':'application/json'},body:JSON.stringify({protocol:1,...body})});
-    assert.equal(response.status,200);
+  const api = async (body) => {
+    const response = await fetch(origin + '/api/v1/actions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + owner, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protocol: 1, ...body }),
+    });
+    assert.equal(response.status, 200);
     return response.json();
   };
-  const {project}=await api({action:'create',team:'Studio',name:'Aetherloom',rights:{ticket:4,portal:4,agent:4}});
-  const {invite}=await api({project,action:'invite',rights:{portal:2}});
-  const html=await (await fetch(origin)).text();
-  const client=await (await fetch(origin+'/client.js')).text();
-  dom=new JSDOM(html,{url:origin,runScripts:'outside-only'});
-  const w=dom.window,doc=w.document;
-  let cookie='';
-  w.fetch=async (route,options)=>{
-    const response=await fetch(origin+route,{...options,headers:{...options.headers,Origin:origin,Cookie:cookie}});
-    cookie=response.headers.get('set-cookie')?.split(';')[0]??cookie;
+  const { project } = await api({
+    action: 'create',
+    team: 'Studio',
+    name: 'Aetherloom',
+    rights: { ticket: 4, portal: 4, agent: 4 },
+  });
+  const { invite } = await api({ project, action: 'invite', rights: { portal: 2 } });
+  const html = await (await fetch(origin)).text();
+  const client = await (await fetch(origin + '/client.js')).text();
+  dom = new JSDOM(html, { url: origin, runScripts: 'outside-only' });
+  const w = dom.window,
+    doc = w.document;
+  let cookie = '';
+  w.fetch = async (route, options) => {
+    const response = await fetch(origin + route, {
+      ...options,
+      headers: { ...options.headers, Origin: origin, Cookie: cookie },
+    });
+    cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
     return response;
   };
-  const wait=async predicate=>{
-    for(let i=0;i<100;i++){if(predicate())return;await sleep(30);}
-    throw Error('Timed out: '+doc.getElementById('state').textContent);
+  const wait = async (predicate) => {
+    for (let i = 0; i < 100; i++) {
+      if (predicate()) return;
+      await sleep(30);
+    }
+    throw Error('Timed out: ' + doc.getElementById('state').textContent);
   };
   w.eval(client);
   await sleep(120);
-  doc.querySelector('[name=name]').value='Camille';
-  doc.querySelector('[name=code]').value=invite;
+  doc.querySelector('[name=name]').value = 'Camille';
+  doc.querySelector('[name=code]').value = invite;
   doc.querySelector('[value=invite]').click();
-  await wait(()=>doc.querySelector('#content form'));
-  assert.equal(doc.querySelector('#tabs').textContent,'Portail client');
-  doc.querySelector('#content [name=title]').value='Nouvelle demande';
-  doc.querySelector('#content form button').click();
-  await wait(()=>doc.querySelector('#content article'));
-  assert.equal(doc.querySelector('#content h3').textContent,'Nouvelle demande');
-  const snapshot=await api({action:'changes',project});
-  assert.deepEqual(snapshot.page.records.map(r=>r.kind).sort(),['portal','ticket']);
-  console.log('Web pilot passed: project, single-use invitation, isolated portal, request, internal ticket.');
-  const ticket=snapshot.page.records.find(r=>r.kind==='ticket').id;
-  const {token}=await api({action:'mandate',project,ticket,name:'Pilot'});
-  const cli=path.resolve('target/debug/nooki'+(process.platform==='win32'?'.exe':''));
-  const run=(args,input)=>execFileSync(cli,args,{input,env:{...env,NOOKI_AGENT_SERVER:origin,NOOKI_AGENT_TOKEN:token},encoding:'utf8',timeout:15000});
-  assert.equal(JSON.parse(run(['shared-ticket','claim'])).ticket,ticket);
-  const mcp=JSON.parse(run(['mcp'],JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'shared_ticket',arguments:{op:'report',text:'Fini'}}})+'\n'));
-  assert.ok(!mcp.error&&!mcp.result.isError);
-  assert.ok((await api({action:'changes',project})).page.records.some(r=>r.kind==='comment'&&r.fields.parent===ticket&&r.fields.title.endsWith('Fini')));
+  await wait(() => doc.querySelector('#content form'));
+  assert.equal(doc.querySelector('#tabs').textContent, 'Portail client');
+  doc.querySelector('#content [name=title]').value = 'Nouvelle demande';
+  const submit = doc.querySelector('#content form button');
+  submit.click();
+  submit.click();
+  await wait(() => doc.querySelector('#content article'));
+  assert.equal(doc.querySelector('#content h3').textContent, 'Nouvelle demande');
+  const snapshot = await api({ action: 'changes', project });
+  assert.deepEqual(snapshot.page.records.map((r) => r.kind).sort(), ['portal', 'ticket']);
+  console.log(
+    'Web pilot passed: project, single-use invitation, isolated portal, request, internal ticket.'
+  );
+  const ticket = snapshot.page.records.find((r) => r.kind === 'ticket').id;
+  const { token } = await api({ action: 'mandate', project, ticket, name: 'Pilot' });
+  const cli = path.resolve('target/debug/nooki' + (process.platform === 'win32' ? '.exe' : ''));
+  const run = (args, input) =>
+    execFileSync(cli, args, {
+      input,
+      env: { ...env, NOOKI_AGENT_SERVER: origin, NOOKI_AGENT_TOKEN: token },
+      encoding: 'utf8',
+      timeout: 15000,
+    });
+  assert.equal(JSON.parse(run(['shared-ticket', 'claim'])).ticket, ticket);
+  const mcp = JSON.parse(
+    run(
+      ['mcp'],
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'shared_ticket', arguments: { op: 'report', text: 'Fini' } },
+      }) + '\n'
+    )
+  );
+  assert.ok(!mcp.error && !mcp.result.isError);
+  assert.ok(
+    (await api({ action: 'changes', project })).page.records.some(
+      (r) => r.kind === 'comment' && r.fields.parent === ticket && r.fields.title.endsWith('Fini')
+    )
+  );
   console.log('CLI and MCP pilot passed: scoped claim and final report.');
-  if(process.argv.includes('--load')){
+  if (process.argv.includes('--load')) {
     dom.window.close();
-    const {exerciseLoad}=await import('./collaboration-load.mjs');
-    await exerciseLoad(origin,owner);
+    const { exerciseLoad } = await import('./collaboration-load.mjs');
+    await exerciseLoad(origin, owner);
   }
-}finally{
+} finally {
   dom?.window.close();
-  if(child && child.exitCode===null){const exit=once(child,'exit');child.kill();await exit;}
-  await rm(directory,{recursive:true,force:true});
+  if (child && child.exitCode === null) {
+    const exit = once(child, 'exit');
+    child.kill();
+    await exit;
+  }
+  await rm(directory, { recursive: true, force: true });
 }

@@ -1,26 +1,50 @@
 // @vitest-environment jsdom
-import {it,expect,vi} from 'vitest';
-import type {Ticket} from '@/types';
-import {prepareTickets} from './LocalCopies';
-import {collectArchive} from './archive';
-import {createRecord} from './SharedWork';
+import { it, expect, vi } from 'vitest';
+import type { Ticket } from '@/types';
+import { prepareTickets } from './LocalCopies';
+import { collectArchive } from './archive';
+import { createRecord } from './SharedWork';
 
-it('copies only selected comments and rewrites authorized dependencies',()=>{
-  const ticket={id:'a',title:'Title',description:'Text',blockedBy:['b','private'],comments:[{id:'one',body:'chosen'},{id:'two',body:'secret'}]} as Ticket;
-  const items=prepareTickets([ticket,{...ticket,id:'b',blockedBy:[],comments:[]}],['one'],[]);
+it('copies only selected comments and rewrites authorized dependencies', () => {
+  const ticket = {
+    id: 'a',
+    title: 'Title',
+    description: 'Text',
+    blockedBy: ['b', 'private'],
+    comments: [
+      { id: 'one', body: 'chosen' },
+      { id: 'two', body: 'secret' },
+    ],
+  } as Ticket;
+  const items = prepareTickets(
+    [ticket, { ...ticket, id: 'b', blockedBy: [], comments: [] }],
+    ['one'],
+    []
+  );
   expect(items).toHaveLength(3);
   expect(items[0].fields.blockedBy).toBe(items[2].id);
   expect(items[1].fields.parent).toBe(items[0].id);
   expect(JSON.stringify(items)).not.toMatch(/secret|private/);
-  expect(prepareTickets([ticket],[],items)).toEqual([]);
+  expect(prepareTickets([ticket], [], items)).toEqual([]);
 });
-it('exports confirmed authorized data and cancels on policy changes',async()=>{
-  const records=[createRecord('ticket',{title:'Item',request:'private'}),createRecord('file',{title:'File'}),createRecord('chat',{title:'private'}),createRecord('task',{title:'Task',ticket:'private'})];
-  const send=vi.fn().mockResolvedValueOnce({page:{records,next:'v1'}}).mockResolvedValueOnce({data:'YQ=='}).mockResolvedValueOnce({page:{next:'v1'}});
-  const archive=await collectArchive(send);
+it('exports confirmed authorized data and cancels on policy changes', async () => {
+  const records = [
+    createRecord('ticket', { title: 'Item', request: 'private' }),
+    createRecord('file', { title: 'File' }),
+    createRecord('chat', { title: 'private' }),
+    createRecord('task', { title: 'Task', ticket: 'private' }),
+  ];
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({ page: { records, next: 'v1' } })
+    .mockResolvedValueOnce({ data: 'YQ==' })
+    .mockResolvedValueOnce({ page: { next: 'v1' } });
+  const archive = await collectArchive(send);
   expect(archive.records).toHaveLength(3);
   expect(archive.files[0].data).toBe('YQ==');
   expect(JSON.stringify(archive)).not.toContain('private');
-  send.mockResolvedValueOnce({page:{records:[],next:'v1'}}).mockResolvedValueOnce({page:{reset:true,next:'v2'}});
+  send
+    .mockResolvedValueOnce({ page: { records: [], next: 'v1' } })
+    .mockResolvedValueOnce({ page: { reset: true, next: 'v2' } });
   await expect(collectArchive(send)).rejects.toThrow();
 });
