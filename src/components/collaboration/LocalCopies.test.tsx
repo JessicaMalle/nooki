@@ -4,6 +4,19 @@ import type { Ticket } from '@/types';
 import { prepareTickets } from './LocalCopies';
 import { collectArchive, portableText } from './archive';
 import { createRecord } from './SharedWork';
+import { nextBody } from './FollowPage';
+
+it('waits for a stable external file, queues it once and stops on a divergent remote edit', () => {
+  const page = createRecord('page', { title: 'Guide', body: 'one' });
+  expect(nextBody('one', page, '')).not.toHaveProperty('edit');
+  const first = nextBody('one', page, 'two');
+  expect(first.edit).toBeUndefined();
+  const stable = nextBody('one', page, 'two', first.candidate);
+  expect(stable.edit?.fields.body).toBe('two');
+  expect(nextBody('two', stable.edit, 'two').edit).toBeUndefined();
+  expect(() => nextBody('one', stable.edit, 'three')).toThrow();
+  expect(() => nextBody('two', undefined, 'three')).toThrow();
+});
 
 it('copies only selected comments and rewrites authorized dependencies', () => {
   const ticket = {

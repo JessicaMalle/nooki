@@ -12,6 +12,7 @@ import {
 } from './Replica';
 import type { Connection, Rights, Send } from './Teams';
 import { Contents } from './Contents';
+import { FollowPage } from './FollowPage';
 import { Discussion, Inbox } from './Discussion';
 import { Planning, workflow } from './Planning';
 import { BoardLink } from './BoardLink';
@@ -398,6 +399,9 @@ export function SharedWork({
       )}
       {(rights.agent ?? 0) >= 3 && (rights.ticket ?? 0) >= 3 && online && (
         <Mandates records={records} send={send} />
+      )}
+      {localId && (rights.page ?? 0) >= 3 && (
+        <FollowPage key={localId} localId={localId} records={records} save={save} />
       )}
       <Contents send={send} records={records} rights={rights} save={save} />
       {!!rights.chat && (
