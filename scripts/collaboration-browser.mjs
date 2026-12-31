@@ -1,0 +1,74 @@
+import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict';
+
+export async function browserPilot(origin, owner, api, project) {
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const errors = [];
+    const desktop = await browser.newPage({ viewport: { width: 1280, height: 840 } });
+    const mobile = await browser.newPage({
+      viewport: { width: 375, height: 812 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    for (const page of [desktop, mobile]) {
+      page.setDefaultTimeout(7500);
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.goto(origin);
+      await page.locator('#login').waitFor();
+    }
+    const { invite } = await api({ action: 'invite', project, rights: { portal: 2 } });
+    await desktop.locator('#login [name=code]').fill(owner);
+    await desktop.locator('[value=session]').click();
+    await desktop.getByText('Publier un livrable', { exact: true }).click();
+    await desktop.locator('#content [name=title]').first().fill('Prototype v1');
+    await desktop.getByRole('button', { name: 'Publier', exact: true }).click();
+    await desktop.getByRole('heading', { name: 'Prototype v1' }).waitFor();
+    await mobile.locator('[name=name]').fill('Mobile');
+    await mobile.locator('[name=code]').fill(invite);
+    await mobile.keyboard.press('Tab');
+    await mobile.keyboard.press('Enter');
+    await mobile.getByRole('button', { name: 'Accepter l’invitation' }).click();
+    await mobile.getByRole('heading', { name: 'Prototype v1' }).waitFor();
+    assert.equal(await mobile.locator('#tabs button').count(), 1);
+    await mobile.locator('summary').filter({ hasText: 'Nouvelle demande' }).click();
+    await mobile.locator('[name=title]').first().fill('Demande mobile');
+    await mobile.getByRole('button', { name: 'Envoyer', exact: true }).dblclick();
+    await mobile.getByRole('heading', { name: 'Demande mobile' }).waitFor();
+    const snapshot = await api({ action: 'changes', project });
+    assert.equal(
+      snapshot.page.records.filter(
+        (r) => r.kind === 'ticket' && r.fields.title === 'Demande mobile'
+      ).length,
+      1
+    );
+    await mobile.locator('[name=feedback]').fill('Changer la couleur');
+    await mobile.getByRole('button', { name: 'Demander une correction' }).click();
+    await mobile.getByText('Modifications demandées', { exact: true }).waitFor();
+    await desktop.locator('#refresh').click();
+    await desktop.getByText('Changer la couleur', { exact: true }).waitFor();
+    const article = desktop.locator('article').filter({ hasText: 'Prototype v1' });
+    await article.getByText('Modifier', { exact: true }).click();
+    await article.locator('[name=title]').first().fill('Prototype v2');
+    await article.getByRole('button', { name: 'Enregistrer' }).click();
+    await desktop.getByRole('heading', { name: 'Prototype v2' }).waitFor();
+    await mobile.locator('#refresh').click();
+    await mobile.getByRole('heading', { name: 'Prototype v2' }).waitFor();
+    await mobile.getByRole('button', { name: 'Valider cette version' }).click();
+    await mobile.getByText('Validé', { exact: true }).waitFor();
+    await mobile.setViewportSize({ width: 320, height: 680 });
+    await mobile.evaluate(() => {
+      document.documentElement.style.zoom = '1.25';
+    });
+    assert.ok(
+      await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+      'Horizontal overflow at 320px with 125% zoom'
+    );
+    assert.deepEqual(errors, []);
+    console.log(
+      'Chrome passed: two isolated sessions, keyboard, mobile request, correction, new version, approval and zoom.'
+    );
+  } finally {
+    await browser.close();
+  }
+}

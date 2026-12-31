@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const file = path.resolve(
   'target/debug/nooki-server' + (process.platform === 'win32' ? '.exe' : '')
@@ -114,6 +116,28 @@ try {
     )
   );
   console.log('CLI and MCP pilot passed: scoped claim and final report.');
+  const mandates = await Promise.all(
+    ['One', 'Two'].map((name) => api({ action: 'mandate', project, ticket, name }))
+  );
+  const claims = await Promise.allSettled(
+    mandates.map(({ token }) =>
+      promisify(execFile)(cli, ['shared-ticket', 'claim'], {
+        env: { ...env, NOOKI_AGENT_SERVER: origin, NOOKI_AGENT_TOKEN: token },
+        timeout: 15000,
+      })
+    )
+  );
+  assert.equal(claims.filter((c) => c.status === 'fulfilled').length, 1);
+  assert.match(
+    claims.find((c) => c.status === 'rejected').reason.stderr,
+    /Ticket déjà pris en charge/
+  );
+  await api({ action: 'cancel_mandate', project, ticket });
+  console.log('Concurrent CLI processes passed: only one claim accepted.');
+  if (process.argv.includes('--browser')) {
+    const { browserPilot } = await import('./collaboration-browser.mjs');
+    await browserPilot(origin, owner, api, project);
+  }
   if (process.argv.includes('--load')) {
     dom.window.close();
     const { exerciseLoad } = await import('./collaboration-load.mjs');

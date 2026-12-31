@@ -11,6 +11,7 @@
   --paper: #f8f8fc;
 }
 body {
+  overflow-wrap: anywhere;
   margin: 0;
   background: var(--paper);
   color: var(--ink);
@@ -102,6 +103,9 @@ input,
 textarea,
 select,
 button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   padding: 10px 14px;
   font: inherit;
   color: inherit;
@@ -161,6 +165,7 @@ article details {
   border: 0;
 }
 #projects {
+  max-width: 100%;
   font-weight: 600;
   min-width: 40%;
 }
