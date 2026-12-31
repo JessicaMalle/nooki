@@ -2,6 +2,7 @@
 import { JSDOM } from 'jsdom';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -57,6 +58,40 @@ try {
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 400]);
   const html = await (await fetch(origin)).text();
   const client = await (await fetch(origin + '/client.js')).text();
+  const cli = path.resolve('target/debug/nooki' + (process.platform === 'win32' ? '.exe' : ''));
+  const seen = [];
+  const incompatible = createServer((req, res) => {
+    seen.push([req.method, req.url, !!req.headers.authorization]);
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ protocol: 99 }));
+  });
+  incompatible.listen(0, '127.0.0.1');
+  await once(incompatible, 'listening');
+  const future = 'http://127.0.0.1:' + incompatible.address().port;
+  const session = new JSDOM(html, { url: future, runScripts: 'outside-only' });
+  try {
+    await assert.rejects(
+      promisify(execFile)(cli, ['shared-ticket', 'report', '--text', 'Private'], {
+        env: { ...env, NOOKI_AGENT_SERVER: future, NOOKI_AGENT_TOKEN: 'test-only' },
+        timeout: 10000,
+      }),
+      /Protocole incompatible/
+    );
+    session.window.fetch = (url, options) => fetch(future + url, options);
+    session.window.eval(client);
+    const root = session.window.document;
+    for (
+      let i = 0;
+      i < 100 && !root.getElementById('state').textContent.includes('incompatible');
+      i++
+    )
+      await sleep(20);
+    assert.match(root.getElementById('state').textContent, /Protocole incompatible/);
+    assert.deepEqual(seen, Array(2).fill(['GET', '/api/v1/capabilities', false]));
+  } finally {
+    session.window.close();
+    incompatible.close();
+  }
   dom = new JSDOM(html, { url: origin, runScripts: 'outside-only' });
   const w = dom.window,
     doc = w.document;
@@ -100,7 +135,6 @@ try {
   );
   const ticket = snapshot.page.records.find((r) => r.kind === 'ticket').id;
   const { token } = await api({ action: 'mandate', project, ticket, name: 'Pilot' });
-  const cli = path.resolve('target/debug/nooki' + (process.platform === 'win32' ? '.exe' : ''));
   const run = (args, input) =>
     execFileSync(cli, args, {
       input,

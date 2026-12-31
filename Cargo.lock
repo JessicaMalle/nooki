@@ -1390,6 +1390,7 @@ dependencies = [
  "http",
  "ignore",
  "libc",
+ "nooki-collab",
  "nooki-core",
  "nooki-git",
  "nooki-notes",
@@ -3297,6 +3298,7 @@ dependencies = [
 name = "nooki-collab"
 version = "0.1.0"
 dependencies = [
+ "reqwest 0.12.28",
  "rusqlite",
  "serde",
  "serde_json",

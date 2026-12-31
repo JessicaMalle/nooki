@@ -6,45 +6,7 @@ use nooki_core::secrets::{OsKeyringSecretStore, SecretStore};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-fn endpoint(origin: &str) -> Result<reqwest::Url> {
-    let url = reqwest::Url::parse(origin).map_err(nooki_collab::err)?;
-    if url.origin().ascii_serialization() != origin
-        || !(url.scheme() == "https"
-            || (url.scheme() == "http" && url.host_str() == Some("127.0.0.1")))
-    {
-        return Err(
-            "Indique une origine HTTPS sans chemin, ou http://127.0.0.1:7490 en local.".into(),
-        );
-    }
-    Ok(url)
-}
-
-async fn request(origin: &str, token: &str, mut body: Value) -> Result<Value> {
-    let base = endpoint(origin)?;
-    if !body.is_object() {
-        return Err("Requête invalide".into());
-    }
-    body["protocol"] = json!(nooki_collab::PROTOCOL);
-    let http = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-        .map_err(nooki_collab::err)?;
-    let url = base.join("/api/v1/actions").map_err(nooki_collab::err)?;
-    let response = http
-        .post(url)
-        .bearer_auth(token)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|_| "Serveur indisponible")?;
-    let ok = response.status().is_success();
-    let reply: Value = response.json().await.map_err(|_| "Réponse incompatible")?;
-    if !ok {
-        return Err(reply["error"].as_str().unwrap_or("Requête refusée").into());
-    }
-    Ok(reply)
-}
+use nooki_collab::client::{endpoint, Client};
 
 fn credential(origin: &str, device: &str) -> Result<String> {
     uuid::Uuid::parse_str(device).map_err(nooki_collab::err)?;
@@ -69,9 +31,10 @@ pub async fn collaboration_request(
         Some(_) => store.get_secret(&key)?.ok_or("Session introuvable")?,
         None => token.unwrap_or_default(),
     };
+    let client = Client::connect(&origin).await?;
     if body["action"] == "connect" || body["action"] == "accept" || body["action"] == "pair" {
         let session = if body["action"] != "connect" {
-            let reply = request(&origin, &auth, body).await?;
+            let reply = client.request(&auth, body).await?;
             reply["token"]
                 .as_str()
                 .ok_or("Invitation invalide")?
@@ -79,14 +42,14 @@ pub async fn collaboration_request(
         } else {
             auth
         };
-        let mut reply = request(&origin, &session, json!({"action":"list"})).await?;
+        let mut reply = client.request(&session, json!({"action":"list"})).await?;
         let id = nooki_collab::id();
         store.set_secret(&credential(&origin, &id)?, &session)?;
         reply["device"] = json!(id);
         return Ok(reply);
     }
     let logout = body["action"] == "logout";
-    let result = request(&origin, &auth, body).await?;
+    let result = client.request(&auth, body).await?;
     if logout {
         store.delete_secret(&key)?;
     }
@@ -183,7 +146,8 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
         })?;
         return Err("Session introuvable".into());
     };
-    let who = match request(origin, &token, json!({"action":"list"})).await {
+    let client = Client::connect(origin).await?;
+    let who = match client.request(&token, json!({"action":"list"})).await {
         Err(e) if e == "Session expirée" => {
             db.update(key, |r| {
                 r.restrict(&BTreeSet::new());
@@ -210,12 +174,12 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
     for pass in 0..2 {
         for _ in 0..32 {
             let cursor = db.update(key, |r| Ok(r.cursor.clone()))?;
-            let resp = request(
-                origin,
-                &token,
-                json!({"action":"changes","project":project,"cursor":cursor}),
-            )
-            .await?;
+            let resp = client
+                .request(
+                    &token,
+                    json!({"action":"changes","project":project,"cursor":cursor}),
+                )
+                .await?;
             let page: Page = serde_json::from_value(resp["page"].clone()).map_err(err)?;
             rights = resp["rights"].clone();
             repositories = resp["repositories"].clone();
@@ -268,12 +232,12 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
             break;
         }
         for change in batch {
-            let result = request(
-                origin,
-                &token,
-                json!({"project":project,"action":"apply","change":change}),
-            )
-            .await;
+            let result = client
+                .request(
+                    &token,
+                    json!({"project":project,"action":"apply","change":change}),
+                )
+                .await;
             let outcome = match result {
                 Ok(v) => serde_json::from_value(v).map_err(err)?,
                 Err(e)

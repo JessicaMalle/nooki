@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
+#[cfg(feature = "client")]
+pub mod client;
 pub mod replica;
 pub const PROTOCOL: u32 = 1;
 pub type Fields = Map<String, Value>;

@@ -20,35 +20,10 @@ pub async fn shared_ticket_operation(op: &str, text: Option<&str>) -> Result<Val
     }
     let origin = std::env::var("NOOKI_AGENT_SERVER").map_err(|_| "NOOKI_AGENT_SERVER absent")?;
     let token = std::env::var("NOOKI_AGENT_TOKEN").map_err(|_| "NOOKI_AGENT_TOKEN absent")?;
-    let url = reqwest::Url::parse(&origin).map_err(|_| "Origine invalide")?;
-    if url.origin().ascii_serialization() != origin
-        || !(url.scheme() == "https"
-            || (url.scheme() == "http" && url.host_str() == Some("127.0.0.1")))
-    {
-        return Err("Origine HTTPS sans chemin ou adresse locale requise".into());
-    }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-        .map_err(|_| "Client indisponible")?;
-    let response = client
-        .post(format!("{origin}/api/v1/actions"))
-        .bearer_auth(token)
-        .json(&json!({"protocol":1,"action":"agent","op":op,"text":text}))
-        .send()
+    nooki_collab::client::Client::connect(&origin)
+        .await?
+        .request(&token, json!({"action":"agent","op":op,"text":text}))
         .await
-        .map_err(|_| "Serveur indisponible")?;
-    let ok = response.status().is_success();
-    let reply: Value = response.json().await.map_err(|_| "Réponse invalide")?;
-    if ok {
-        Ok(reply)
-    } else {
-        Err(reply["error"]
-            .as_str()
-            .unwrap_or("Mandat refusé")
-            .to_owned())
-    }
 }
 
 fn call_shared_ticket(args: Value) -> Value {

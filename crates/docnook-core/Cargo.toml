@@ -6,6 +6,7 @@ authors = ["Jessica"]
 edition = "2021"
 
 [dependencies]
+nooki-collab = { path = "../nooki-collab", features = ["client"] }
 nooki-core = { path = "../nooki-core" }
 nooki-git = { path = "../nooki-git" }
 nooki-notes = { path = "../nooki-notes" }
