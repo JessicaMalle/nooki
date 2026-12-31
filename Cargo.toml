@@ -1,6 +1,7 @@
 [workspace]
 members = [
   "crates/nooki-core",
+  "crates/nooki-collab",
   "crates/nooki-git",
   "crates/nooki-forge",
   "crates/nooki-notes",

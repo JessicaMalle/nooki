@@ -3230,6 +3230,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nooki-collab"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "nooki-core"
 version = "0.2.0"
 dependencies = [
@@ -3256,6 +3267,7 @@ version = "0.8.1"
 dependencies = [
  "chrono",
  "docnook-core",
+ "nooki-collab",
  "nooki-core",
  "nooki-forge",
  "nooki-git",

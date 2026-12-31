@@ -166,6 +166,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // Unified Nooki Spaces, Config, Modules, Search & Multi-Window
             commands::spaces::get_nooki_config,
+            commands::collab::collaboration_local,
             commands::spaces::forget_credential,
             commands::spaces::set_app_icon_preview,
             commands::spaces::save_nooki_config_cmd,

@@ -12,6 +12,7 @@
           "set_active_space",
           "add_local_repo",
           "create_empty_project",
+          "collaboration_local",
           "change_project_root",
           "add_multiple_repos",
           "remove_repo",

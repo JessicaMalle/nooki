@@ -1,3 +1,4 @@
+pub mod collab;
 pub mod docs;
 pub mod forge;
 pub mod git;
