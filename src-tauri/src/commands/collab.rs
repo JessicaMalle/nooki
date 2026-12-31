@@ -204,7 +204,7 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
                             2,
                         )
                     } else {
-                        (edit.kind.as_str(), 3)
+                        (edit.kind.as_str(), if edit.kind == "chat" { 2 } else { 3 })
                     };
                     if archived || rights[kind].as_u64().unwrap_or_default() < level {
                         p.blocked = Some(Outcome::Rejected(

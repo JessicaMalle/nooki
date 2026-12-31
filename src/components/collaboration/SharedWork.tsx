@@ -6,6 +6,7 @@ import { action, primary } from '@/components/forge/ConnectAccount';
 import { local, Queue, visibleRecords, type Scope, type SharedRecord, type Replica } from './Replica';
 import type { Connection, Rights, Send } from './Teams';
 import { Contents } from './Contents';
+import { Discussion } from './Discussion';
 
 export type Save = (record:SharedRecord)=>Promise<void>;
 export function createRecord(kind:string,fields:Record<string,string>):SharedRecord {
@@ -120,6 +121,7 @@ export function SharedWork({connection,project,localId,send}:{connection:Connect
     {error && <p role="alert" className="text-xs">{error}</p>}
     {!!rights.ticket && <Board records={records} level={rights.ticket} save={save}/>}
     <Contents send={send} records={records} rights={rights} save={save}/>
+    {!!rights.chat && <Discussion records={records} user={connection.user} project={project} rights={rights} send={send} save={save}/>}
     {(rights.ticket??0)>=4 && <details>
       <summary>Copier des tickets locaux dans le projet partagé</summary>
       <p className="text-xs">Choisis les tickets à copier. Les originaux resteront indépendants. Vérifie les informations avant publication.</p>

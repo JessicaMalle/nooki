@@ -12,6 +12,7 @@ pub(crate) const DENIED: &str = "Accès refusé";
 
 pub(crate) fn init(conn: &Connection) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,name TEXT);
+    CREATE TABLE IF NOT EXISTS presence(project TEXT,account TEXT,status TEXT,seen INTEGER,PRIMARY KEY(project,account));
     CREATE TABLE IF NOT EXISTS blobs(project TEXT,id TEXT,owner TEXT,data TEXT,size INTEGER,updated INTEGER,PRIMARY KEY(project,id));
     CREATE TABLE IF NOT EXISTS sessions(fingerprint BLOB PRIMARY KEY,account TEXT,expires INTEGER,device TEXT);
     CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,owner TEXT,chat INTEGER DEFAULT 0);
@@ -175,6 +176,12 @@ impl Database {
                     let access=access(&tx,&user,project)?;
                     match action{
                         "changes"=>crate::records::changes(&tx,project,&user,&access,&input)?,
+                        "presence" if access.level("chat")>0=>{
+                            let status=field(&input,"status")?;
+                            if !matches!(status,"available"|"busy"|"away"|"invisible"){return Err("État invalide".into());}
+                            tx.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,unixepoch())",params![project,user,status]).map_err(err)?;
+                            query(&tx,"SELECT json_object('id',a.id,'name',a.name,'status',CASE WHEN pr.seen>unixepoch()-45 AND pr.status!='invisible' THEN pr.status ELSE 'offline' END) FROM accounts a LEFT JOIN presence pr ON pr.project=?1 AND pr.account=a.id WHERE a.id='owner' OR EXISTS(SELECT 1 FROM grants g WHERE g.project=?1 AND g.account=a.id AND json_extract(g.rights,'$.chat')>0)",[project])?
+                        }
                         "upload"|"download"|"history"=>crate::records::content(&tx,project,&user,&access,&input)?,
                         "apply"=>crate::records::mutate(&tx,project,&user,&access,&input)?,
                         "policy"=>{

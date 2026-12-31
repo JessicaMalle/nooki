@@ -18,7 +18,14 @@ fn module(r: &Record) -> &str {
 }
 
 fn visible(access: &Access, r: &Record, user: &str) -> bool {
-    let _ = user;
+    if r.kind == "chat"
+        && r.fields
+            .get("recipients")
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty() && !s.split(',').any(|person| person == user))
+    {
+        return false;
+    }
     access.level(module(r)) > 0 && (access.owner || r.fields.get("internal").is_none())
 }
 
@@ -34,7 +41,7 @@ fn validate(
         || r.fields.len() > 32
         || !matches!(
             r.kind.as_str(),
-            "ticket" | "task" | "comment" | "page" | "note" | "file"
+            "ticket" | "task" | "comment" | "page" | "note" | "file" | "chat"
         )
     {
         return Err("Objet invalide".into());
@@ -59,6 +66,34 @@ fn validate(
         r.fields.remove("number");
         r.fields.insert("author".into(), user.into());
     }
+    if r.kind == "chat" {
+        if old.is_some() {
+            return Err("Un message publié est immuable".into());
+        }
+        if let Some(people) = r
+            .fields
+            .get("recipients")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            if people.len() > 4096 || !people.split(',').any(|v| v == user) {
+                return Err(DENIED.into());
+            }
+            for person in people.split(',') {
+                if crate::access::access(tx, person, project)?.level("chat") == 0 {
+                    return Err(DENIED.into());
+                }
+            }
+        }
+        r.fields.insert(
+            "sent".into(),
+            tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .map_err(err)?
+            .into(),
+        );
+    }
     if r.kind == "file" {
         let complete:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM blobs WHERE project=? AND id=? AND owner=? AND length(data)=size)",params![project,r.id,user],|row|row.get(0)).map_err(err)?;
         if !complete || old.is_some() {
@@ -72,7 +107,7 @@ fn validate(
             .and_then(Value::as_str)
             .ok_or(DENIED)?;
         let linked = journal::read(tx, project, parent, None)?.ok_or(DENIED)?;
-        if linked.kind == "comment"
+        if matches!(linked.kind.as_str(), "comment" | "chat")
             || linked.kind != module(r)
             || linked.deleted
             || !visible(access, &linked, user)
@@ -125,7 +160,11 @@ pub fn mutate(
     {
         return Err("Identifiants ou dépendances invalides".into());
     }
-    let level = if edit.kind == "comment" { 2 } else { 3 };
+    let level = if matches!(edit.kind.as_str(), "comment" | "chat") {
+        2
+    } else {
+        3
+    };
     if access.archived || !visible(access, edit, user) || access.level(module(edit)) < level {
         return Err(DENIED.into());
     }
@@ -284,6 +323,27 @@ mod tests {
     use super::*;
     use crate::Database;
     use nooki_collab::{id, Outcome};
+    #[test]
+    fn private_audience_is_checked_even_for_owner() {
+        let access = Access {
+            owner: true,
+            rights: [("chat".to_string(), 4)].into(),
+            version: 1,
+            archived: false,
+        };
+        let record = Record {
+            id: id(),
+            kind: "chat".into(),
+            revision: 1,
+            deleted: false,
+            fields: [("recipients".to_string(), "a,b".into())]
+                .into_iter()
+                .collect(),
+        };
+        assert!(visible(&access, &record, "b"));
+        assert!(!visible(&access, &record, "owner"));
+        assert!(!visible(&access, &record, "ab"));
+    }
     #[test]
     fn interrupted_upload_is_invisible_and_retries_idempotent() {
         let dir = tempfile::tempdir().unwrap();
