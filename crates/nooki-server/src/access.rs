@@ -192,6 +192,7 @@ impl Database {
                     | "revoke_device"
                     | "policy"
                     | "changes"
+                    | "directory"
                     | "history"
                     | "download"
                     | "diagnostics"
@@ -417,6 +418,20 @@ impl Database {
             }
         };
         tx.commit().map_err(err)?;
+        if matches!(
+            action,
+            "apply"
+                | "agent"
+                | "accept"
+                | "join"
+                | "policy_update"
+                | "leave"
+                | "handover"
+                | "revoke_device"
+                | "logout"
+        ) {
+            self.updates.send_replace(());
+        }
         Ok(response)
     }
 }

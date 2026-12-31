@@ -5,7 +5,11 @@ export async function browserPilot(origin, owner, api, project) {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const errors = [];
+    const signals = [];
     const desktop = await browser.newPage({ viewport: { width: 1280, height: 840 } });
+    desktop.on('websocket', (socket) =>
+      socket.on('framereceived', ({ payload }) => signals.push(payload))
+    );
     const mobile = await browser.newPage({
       viewport: { width: 375, height: 812 },
       isMobile: true,
@@ -28,13 +32,20 @@ export async function browserPilot(origin, owner, api, project) {
     await mobile.locator('[name=code]').fill(invite);
     await mobile.keyboard.press('Tab');
     await mobile.keyboard.press('Enter');
+    const reset = desktop.waitForEvent('websocket');
     await mobile.getByRole('button', { name: 'Accepter l’invitation' }).click();
+    await reset;
+    assert.ok(signals.includes('check'));
     await mobile.getByRole('heading', { name: 'Prototype v1' }).waitFor();
     assert.equal(await mobile.locator('#tabs button').count(), 1);
+    signals.length = 0;
     await mobile.locator('summary').filter({ hasText: 'Nouvelle demande' }).click();
     await mobile.locator('[name=title]').first().fill('Demande mobile');
     await mobile.getByRole('button', { name: 'Envoyer', exact: true }).dblclick();
     await mobile.getByRole('heading', { name: 'Demande mobile' }).waitFor();
+    await desktop.getByRole('heading', { name: 'Demande mobile' }).waitFor({ timeout: 4500 });
+    assert.ok(signals.includes('changed'));
+    signals.length = 0;
     const snapshot = await api({ action: 'changes', project });
     assert.equal(
       snapshot.page.records.filter(
@@ -45,14 +56,12 @@ export async function browserPilot(origin, owner, api, project) {
     await mobile.locator('[name=feedback]').fill('Changer la couleur');
     await mobile.getByRole('button', { name: 'Demander une correction' }).click();
     await mobile.getByText('Modifications demandées', { exact: true }).waitFor();
-    await desktop.locator('#refresh').click();
     await desktop.getByText('Changer la couleur', { exact: true }).waitFor();
     const article = desktop.locator('article').filter({ hasText: 'Prototype v1' });
     await article.getByText('Modifier', { exact: true }).click();
     await article.locator('[name=title]').first().fill('Prototype v2');
     await article.getByRole('button', { name: 'Enregistrer' }).click();
     await desktop.getByRole('heading', { name: 'Prototype v2' }).waitFor();
-    await mobile.locator('#refresh').click();
     await mobile.getByRole('heading', { name: 'Prototype v2' }).waitFor();
     await mobile.getByRole('button', { name: 'Valider cette version' }).click();
     await mobile.getByText('Validé', { exact: true }).waitFor();

@@ -6,7 +6,7 @@ edition = "2021"
 
 [dependencies]
 nooki-collab = { path = "../nooki-collab" }
-axum = { version = "0.8", default-features = false, features = ["tokio","json","http1"] }
+axum = { version = "0.8", default-features = false, features = ["tokio","json","http1","ws"] }
 tokio = { version = "1", features = ["rt-multi-thread","macros","net","sync","signal","time"] }
 rusqlite = { version = "0.44", features = ["bundled","backup"] }
 serde = { version = "1", features = ["derive"] }

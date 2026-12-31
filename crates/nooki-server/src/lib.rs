@@ -8,6 +8,7 @@ mod planning;
 mod profiles;
 mod records;
 mod repositories;
+mod watch;
 use axum::{
     extract::{DefaultBodyLimit, State},
     http::{header, HeaderMap, StatusCode},
@@ -27,6 +28,7 @@ use std::{
 use tokio::{net::TcpListener, sync::oneshot};
 
 pub struct Database {
+    updates: tokio::sync::watch::Sender<()>,
     conn: Connection,
     _lock: fs::File,
     instance: String,
@@ -66,6 +68,7 @@ impl Database {
                 .map_err(err)
         };
         Ok(Self {
+            updates: tokio::sync::watch::channel(()).0,
             instance: identity("instance")?,
             generation: identity("generation")?,
             conn,
@@ -192,15 +195,7 @@ async fn action(
     } else {
         "nooki_local"
     };
-    let cookie = headers
-        .get(header::COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|line| {
-            line.split(';')
-                .filter_map(|s| s.trim().split_once('='))
-                .find(|(k, _)| *k == cookie_name)
-                .map(|(_, v)| v)
-        });
+    let cookie = watch::cookie(&headers, cookie_name);
     let token = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -295,6 +290,7 @@ pub async fn start(dir: &Path, bind: SocketAddr, external: Option<String>) -> Re
             get(|State(s): State<Service>| async move { Json(s.capabilities) }),
         )
         .route("/api/v1/actions", post(action))
+        .route("/api/v1/watch",get(watch::open))
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .with_state(state);
     let (stop, rx) = oneshot::channel();

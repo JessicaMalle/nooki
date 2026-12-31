@@ -17,6 +17,7 @@ const node = (tag, text = '') => {
   return el;
 };
 let project = '',
+  subscription = null,
   user = '',
   tab = '',
   policy = {},
@@ -31,6 +32,7 @@ function error(e) {
     records = [];
     project = '';
     generation++;
+    stopWatching();
     pending.clear();
     get('account').open = false;
     get('workspace').hidden = true;
@@ -650,8 +652,32 @@ function render() {
     renderRecord(content, r, level);
   }
 }
+function stopWatching() {
+  if (!subscription) return;
+  subscription.onmessage = null;
+  subscription.close();
+  subscription = null;
+}
+function editing() {
+  return tab === 'admin' || get('content').querySelector('details[open],:focus-within');
+}
+function watchProject(cursor) {
+  if (typeof WebSocket === 'undefined' || !cursor) return;
+  const url = new URL('/api/v1/watch', location.href);
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const socket = new WebSocket(url);
+  subscription = socket;
+  const target = project;
+  socket.onopen = () => socket.send(JSON.stringify({ project: target, cursor }));
+  socket.onmessage = ({ data }) => {
+    if (target !== project || loading || socket !== subscription) return;
+    if (data === 'check' || (!editing() && !document.hidden)) refresh().catch(error);
+    else get('state').textContent = 'Modifications disponibles. Actualisez après votre saisie.';
+  };
+}
 async function refresh() {
   if (!project) return;
+  stopWatching();
   const current = ++generation;
   loading = true;
   try {
@@ -677,6 +703,7 @@ async function refresh() {
     notices = inbox;
     render();
     get('state').textContent = 'À jour';
+    watchProject(cursor);
   } finally {
     if (current === generation) loading = false;
   }
@@ -800,14 +827,7 @@ account.ontoggle = () => {
   account.append(button('Sessions actives', list), devices);
 };
 setInterval(() => {
-  if (
-    !project ||
-    loading ||
-    document.hidden ||
-    get('content').querySelector('details[open],:focus-within') ||
-    tab === 'admin'
-  )
-    return;
+  if (!project || loading || document.hidden || editing()) return;
   refresh().catch(error);
 }, 10000);
 load().catch((e) => {
