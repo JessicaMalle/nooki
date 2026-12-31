@@ -21,6 +21,7 @@ let project = '',
   tab = '',
   policy = {},
   records = [],
+  contacts = [],
   loading = false,
   generation = 0,
   notices = { ids: [], muted: false };
@@ -129,6 +130,110 @@ function select(parent, items, current, onSelect, title) {
   parent.append(el);
   return el;
 }
+function uploadForm(parent) {
+  const box = details(parent, 'Partager un fichier');
+  const input = node('input');
+  input.type = 'file';
+  input.setAttribute('aria-label', 'Fichier de 9 Mo maximum');
+  const progress = node('p', 'Visible par tous les lecteurs du module Fichiers.');
+  box.append(
+    input,
+    progress,
+    button('Partager', async () => {
+      const file = input.files[0];
+      if (!file?.size || file.size > 9000000)
+        throw Error('Choisissez un fichier non vide de 9 Mo maximum.');
+      const target = project,
+        sender = user;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const id = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(
+        ''
+      );
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 16384)
+        text += String.fromCharCode(...bytes.slice(i, i + 16384));
+      const data = btoa(text);
+      let offset = 0;
+      while (project === target && user === sender) {
+        if (offset === data.length)
+          return save({
+            ...create('file', { title: file.name, hash: id, size: String(file.size) }),
+            id,
+          });
+        const part = await request('upload', {
+          id,
+          offset,
+          size: data.length,
+          chunk: data.slice(offset, offset + 131072),
+        });
+        if (!(part.offset > offset && part.offset <= data.length))
+          throw Error('Position de reprise incorrecte');
+        offset = part.offset;
+        progress.textContent = Math.floor((100 * offset) / data.length) + ' %';
+      }
+    })
+  );
+}
+function chatForm(parent, level) {
+  const rooms = new Set([
+    'général',
+    ...records
+      .filter((r) => r.kind === 'chat' && !r.fields.recipients)
+      .map((r) => r.fields.channel),
+  ]);
+  const settings = details(parent, 'Notifications des salons');
+  for (const room of rooms) {
+    const mute = !notices.rooms?.includes(room);
+    settings.append(
+      button((mute ? 'Couper les mentions de #' : 'Réactiver #') + room, async () => {
+        await request('inbox', { room, mute });
+        await refresh();
+      })
+    );
+  }
+  if (level < 2) return;
+  const box = details(parent, 'Nouveau message');
+  const roomsByName = Object.fromEntries([...rooms].map((name) => [name, '#' + name]));
+  const channel = select(box, roomsByName, 'général', () => {}, 'Salon');
+  const audience = new Set();
+  for (const person of contacts.filter((p) => p.id !== user)) {
+    const label = node('label', 'En privé avec ' + person.name);
+    const check = node('input');
+    check.type = 'checkbox';
+    check.onchange = () => {
+      if (check.checked) audience.add(person.id);
+      else audience.delete(person.id);
+      channel.disabled = audience.size > 0;
+    };
+    label.prepend(check);
+    box.append(label);
+  }
+  const files = records.filter((r) => r.kind === 'file' && !r.fields.internal);
+  const attachment =
+    level >= 3 && files.length
+      ? select(
+          box,
+          { '': 'Sans fichier', ...Object.fromEntries(files.map((f) => [f.id, f.fields.title])) },
+          '',
+          () => {},
+          'Fichier déjà partagé'
+        )
+      : null;
+  const fields = [['title', 'Message']];
+  if (level >= 4) fields.push(['room', 'Créer un salon public (facultatif)']);
+  form(box, fields, 'Envoyer', ({ title, room }) => {
+    const recipients = audience.size ? [...audience, user].sort().join(',') : '';
+    return save(
+      create('chat', {
+        title,
+        recipients,
+        channel: recipients ? '' : room?.trim() || channel.value,
+        ...(attachment?.value ? { attachment: attachment.value } : {}),
+      })
+    );
+  });
+}
 async function fileDownload(r) {
   const { data } = await request('download', { id: r.id });
   const a = node('a');
@@ -207,6 +312,10 @@ function renderRecord(parent, r, level) {
       );
   }
   if (tab === 'file') tools.append(button('Télécharger', () => fileDownload(r)));
+  if (tab === 'chat' && f.attachment) {
+    const file = records.find((item) => item.kind === 'file' && item.id === f.attachment);
+    if (file) tools.append(button('Télécharger ' + file.fields.title, () => fileDownload(file)));
+  }
   if (tab === 'portal' && f.type === 'delivery') {
     article.append(
       node(
@@ -408,8 +517,41 @@ function admin(parent) {
       person.rights,
       (rights) => update('grant', { account: person.id, rights })
     );
-  for (const person of policy.members)
+  if (policy.rights.git) {
+    const repos = details(parent, 'Dépôts partagés');
+    form(
+      repos,
+      [
+        ['name', 'Nom du dépôt'],
+        ['url', 'URL HTTPS sans identifiants'],
+      ],
+      'Ajouter un dépôt',
+      (fields) => update('repository', fields)
+    );
+    for (const repo of policy.repositories) {
+      repos.append(node('p', repo.name + ' · ' + repo.url));
+      for (const person of policy.members.filter((m) => m.rights.git)) {
+        const allow = !policy.repoAccess.some((a) => a.account === person.id && a.repo === repo.id);
+        repos.append(
+          button((allow ? 'Autoriser ' : 'Retirer ') + person.name + ' · ' + repo.name, () =>
+            update('repository_access', { account: person.id, repo: repo.id, allow })
+          )
+        );
+      }
+    }
+  }
+  for (const person of policy.members) {
+    if (person.rights.chat) {
+      const allow = !policy.directory?.includes(person.id);
+      parent.append(
+        button(
+          (allow ? 'Inscrire dans l’annuaire · ' : 'Masquer dans l’annuaire · ') + person.name,
+          () => update('directory', { account: person.id, allow })
+        )
+      );
+    }
     parent.append(button('Retirer ' + person.name, () => update('remove', { account: person.id })));
+  }
 }
 function render() {
   const tabs = get('tabs'),
@@ -491,15 +633,20 @@ function render() {
       save(create(tab, { ...data, ...(tab === 'ticket' ? { status: 'backlog' } : {}) }))
     );
   }
-  if (tab === 'chat' && level >= 2)
-    form(content, [['title', 'Message au salon général']], 'Envoyer', (data) =>
-      save(create('chat', { ...data, channel: 'général', recipients: '' }))
-    );
+  if (tab === 'chat') chatForm(content, level);
+  if (tab === 'file' && level >= 3) uploadForm(content);
   const items = records.filter((r) => r.kind === tab);
   if (!items.length) content.append(node('p', 'Aucun élément pour le moment.'));
   for (const r of items) {
     if (tab === 'chat')
-      content.append(node('small', r.fields.recipients ? 'Privé' : '#' + r.fields.channel));
+      content.append(
+        node(
+          'small',
+          (r.fields.recipients ? 'Privé' : '#' + r.fields.channel) +
+            ' · ' +
+            (contacts.find((p) => p.id === r.fields.author)?.name ?? 'Membre')
+        )
+      );
     renderRecord(content, r, level);
   }
 }
@@ -522,6 +669,9 @@ async function refresh() {
     } while (true);
     const inbox = await request('inbox');
     if (current !== generation) return;
+    const directory = next.rights.chat ? await request('directory') : [];
+    if (current !== generation) return;
+    contacts = directory;
     policy = next;
     records = result;
     notices = inbox;

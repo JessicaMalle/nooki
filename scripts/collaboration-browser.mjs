@@ -56,6 +56,32 @@ export async function browserPilot(origin, owner, api, project) {
     await mobile.getByRole('heading', { name: 'Prototype v2' }).waitFor();
     await mobile.getByRole('button', { name: 'Valider cette version' }).click();
     await mobile.getByText('Validé', { exact: true }).waitFor();
+    const policy = await api({ action: 'policy', project });
+    await api({ action: 'policy_update', op: 'chat', project, version: policy.version });
+    await desktop.locator('#refresh').click();
+    await desktop.getByRole('button', { name: 'Discussions', exact: true }).waitFor();
+    await desktop.getByRole('button', { name: 'Fichiers', exact: true }).click();
+    await desktop.getByText('Partager un fichier', { exact: true }).click();
+    const buffer = Buffer.alloc(150000, 42);
+    await desktop
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'exemple.bin', mimeType: 'application/octet-stream', buffer });
+    await desktop.getByRole('button', { name: 'Partager', exact: true }).click();
+    await desktop.getByRole('heading', { name: 'exemple.bin' }).waitFor();
+    await desktop.getByRole('button', { name: 'Discussions', exact: true }).click();
+    await desktop.getByText('Nouveau message', { exact: true }).click();
+    await desktop.getByLabel('Fichier déjà partagé').selectOption({ label: 'exemple.bin' });
+    await desktop.locator('#content [name=title]').fill('Document pour relecture');
+    await desktop.getByRole('button', { name: 'Envoyer', exact: true }).click();
+    const download = desktop.waitForEvent('download');
+    await desktop.getByRole('button', { name: 'Télécharger exemple.bin' }).click();
+    const stream = await (await download).createReadStream();
+    const parts = [];
+    for await (const part of stream) parts.push(part);
+    assert.ok(Buffer.concat(parts).equals(buffer));
+    await mobile.locator('#refresh').click();
+    await mobile.getByText('Validé', { exact: true }).waitFor();
+    assert.equal(await mobile.locator('#tabs button').count(), 1);
     await mobile.setViewportSize({ width: 320, height: 680 });
     await mobile.evaluate(() => {
       document.documentElement.style.zoom = '1.25';

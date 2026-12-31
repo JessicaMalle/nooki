@@ -41,9 +41,20 @@ try {
     action: 'create',
     team: 'Studio',
     name: 'Aetherloom',
-    rights: { ticket: 4, portal: 4, agent: 4 },
+    rights: { ticket: 4, portal: 4, agent: 4, file: 4, chat: 4, git: 4 },
   });
   const { invite } = await api({ project, action: 'invite', rights: { portal: 2 } });
+  const race = await api({ project, action: 'invite', rights: { portal: 1 } });
+  const results = await Promise.all(
+    ['One', 'Two'].map((name) =>
+      fetch(origin + '/api/v1/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ protocol: 1, action: 'accept', name, invite: race.invite }),
+      })
+    )
+  );
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 400]);
   const html = await (await fetch(origin)).text();
   const client = await (await fetch(origin + '/client.js')).text();
   dom = new JSDOM(html, { url: origin, runScripts: 'outside-only' });
