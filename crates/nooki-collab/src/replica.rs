@@ -324,6 +324,59 @@ mod tests {
         }
     }
     #[test]
+    fn recovery_after_process_exit_and_sqlite_full() {
+        const CHILD: &str = "NOOKI_TEST_EXIT_DB";
+        let scope = ["host", "account", "project"];
+        if let Some(path) = std::env::var_os(CHILD) {
+            let mut store = Store::open(Path::new(&path)).unwrap();
+            store
+                .update(scope, |r| r.edit(ticket("first"), vec![]))
+                .unwrap();
+            // Deliberately skip all Rust destructors after SQLite confirmed the write.
+            std::process::exit(42);
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("offline.sqlite");
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "replica::tests::recovery_after_process_exit_and_sqlite_full",
+            ])
+            .env(CHILD, &path)
+            .status()
+            .unwrap();
+        assert_eq!(result.code(), Some(42));
+        let mut store = Store::open(&path).unwrap();
+        let pages: i64 = store
+            .0
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        store
+            .0
+            .pragma_update(None, "max_page_count", pages)
+            .unwrap();
+        let failed = store.update(scope, |r| {
+            r.cursor = "unconfirmed".into();
+            let mut large = ticket("large");
+            large
+                .fields
+                .insert("title".into(), "X".repeat(1_000_000).into());
+            r.edit(large, vec![])
+        });
+        assert!(failed.unwrap_err().contains("full"));
+        drop(store);
+        Store::open(&path)
+            .unwrap()
+            .update(scope, |r| {
+                assert!(r.cursor.is_empty());
+                assert_eq!(r.pending.len(), 1);
+                assert_eq!(r.dispatch(0, true)[0].edit.id, "first");
+                r.edit(ticket("second"), vec![])?;
+                Ok(())
+            })
+            .unwrap();
+    }
+    #[test]
     fn interrupted_import_has_no_partial_local_effect() {
         let dir = tempfile::tempdir().unwrap();
         let mut db = Store::open(&dir.path().join("import.db")).unwrap();

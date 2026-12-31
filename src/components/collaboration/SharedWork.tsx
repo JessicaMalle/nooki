@@ -370,7 +370,9 @@ export function SharedWork({
             .catch((e) => setError(String(e)));
         }}
         resolve={(key, record) => {
-          void local(scope, { type: 'resolve', key, record })
+          const current = replica.pending.find((p) => p.change.key === key)?.blocked;
+          if (current?.status !== 'conflict') return;
+          void local(scope, { type: 'resolve', key, record, revision: current.value.revision })
             .then((r) => {
               setReplica(r);
               void sync();

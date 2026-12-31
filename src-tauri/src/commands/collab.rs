@@ -161,6 +161,7 @@ pub enum LocalAction {
     Resolve {
         key: String,
         record: Record,
+        revision: u64,
     },
 }
 
@@ -308,7 +309,10 @@ pub async fn collaboration_local(scope: [String; 3], action: LocalAction) -> Res
                 } => {
                     r.edit(record, dependencies)?;
                 }
-                LocalAction::Resolve { key, record } => {
+                LocalAction::Resolve { key, record,revision } => {
+                    if !r.pending.iter().any(|p|p.change.key==key && matches!(&p.blocked,Some(nooki_collab::Outcome::Conflict(remote)) if remote.revision==revision)){
+                        return Err("La version distante a changé. Vérifie la comparaison.".into());
+                    }
                     r.resolve(&key, record)?;
                 }
             }

@@ -26,7 +26,7 @@ type Action =
   | { type: 'import'; records: SharedRecord[] }
   | { type: 'retry' | 'discard'; key: string }
   | { type: 'edit'; record: SharedRecord; dependencies?: string[] }
-  | { type: 'resolve'; key: string; record: SharedRecord };
+  | { type: 'resolve'; key: string; record: SharedRecord; revision: number };
 export const local = (scope: Scope, action: Action) =>
   invoke<Replica>('collaboration_local', { scope, action });
 
@@ -39,6 +39,26 @@ export function visibleRecords(replica: Replica) {
     else view.set(change.edit.id, change.edit);
   }
   return [...view.values()].filter((r) => !r.deleted);
+}
+
+export function combineFields(
+  base: SharedRecord | null,
+  local: SharedRecord,
+  remote: SharedRecord,
+  choices: FormData
+) {
+  const fields = { ...remote.fields };
+  for (const key of new Set([...Object.keys(local.fields), ...Object.keys(remote.fields)])) {
+    if (['author', 'number', 'module', 'parent', 'repo', 'internal'].includes(key)) continue;
+    if (
+      choices.get(key) === 'local' ||
+      (choices.get(key) === null && base?.fields[key] === remote.fields[key])
+    ) {
+      if (local.fields[key] === undefined) delete fields[key];
+      else fields[key] = local.fields[key];
+    }
+  }
+  return { ...remote, fields };
 }
 
 export function Queue({
@@ -114,6 +134,52 @@ export function Queue({
                   )}
                 </div>
               ))}
+              {!change.edit.deleted && !blocked.value.deleted && (
+                <form
+                  className="col-span-3 space-y-2"
+                  key={blocked.value.revision}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    resolve(
+                      change.key,
+                      combineFields(
+                        change.base,
+                        change.edit,
+                        blocked.value,
+                        new FormData(e.currentTarget)
+                      )
+                    );
+                  }}
+                >
+                  {[
+                    ...new Set([
+                      ...Object.keys(change.edit.fields),
+                      ...Object.keys(blocked.value.fields),
+                    ]),
+                  ]
+                    .filter(
+                      (k) =>
+                        !['author', 'number', 'module', 'parent', 'repo', 'internal'].includes(k) &&
+                        change.edit.fields[k] !== blocked.value.fields[k]
+                    )
+                    .map((k) => (
+                      <label key={k} className="block">
+                        {k}{' '}
+                        <select
+                          className="bg-[var(--bg-elevated)]"
+                          name={k}
+                          defaultValue={
+                            change.base?.fields[k] === blocked.value.fields[k] ? 'local' : 'remote'
+                          }
+                        >
+                          <option value="local">Ma version</option>
+                          <option value="remote">Serveur</option>
+                        </select>
+                      </label>
+                    ))}
+                  <button className="underline">Combiner les champs sélectionnés</button>
+                </form>
+              )}
             </div>
           )}
         </details>
