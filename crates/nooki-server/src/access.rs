@@ -4,8 +4,8 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-pub(crate) const MODULES: [&str; 8] = [
-    "ticket", "task", "page", "note", "file", "chat", "git", "agent",
+pub(crate) const MODULES: [&str; 9] = [
+    "ticket", "task", "page", "note", "file", "chat", "git", "agent", "portal",
 ];
 pub(crate) type Rights = BTreeMap<String, u8>;
 pub(crate) const DENIED: &str = "Accès refusé";

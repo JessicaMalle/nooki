@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { SharedWork } from './SharedWork';
 import { action, primary } from '@/components/forge/ConnectAccount';
 
-export const modules = {ticket:'Tickets',task:'Tâches',page:'Pages',note:'Grimoire',file:'Fichiers',chat:'Messagerie',git:'Git',agent:'Agents'};
+export const modules = {ticket:'Tickets',task:'Tâches',page:'Pages',note:'Grimoire',file:'Fichiers',chat:'Messagerie',git:'Git',agent:'Agents',portal:'Portail client'};
 export type Rights = Partial<Record<keyof typeof modules,number>>;
 interface Project {id:string;name:string;team:string;teamId:string}
 export interface Policy {

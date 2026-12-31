@@ -1,0 +1,224 @@
+const get = id => document.getElementById(id);
+const labels = {portal:'Portail client',ticket:'Tickets',task:'Tâches',page:'Documentation',note:'Grimoire',file:'Fichiers',chat:'Discussions',git:'Dépôts',agent:'Agents'};
+const columns = {backlog:'Backlog',todo:'À faire',doing:'En cours',done:'Terminé'};
+const node = (tag,text='') => {
+  const el=document.createElement(tag);
+  el.textContent=text;
+  return el;
+};
+let project='', user='', tab='', policy={}, records=[], loading=false, generation=0;
+function error(e) {
+  get('state').textContent=e.message||String(e);
+  if(['Accès refusé','Session expirée'].includes(e.message)){
+    records=[];project='';generation++;
+    get('workspace').hidden=true;get('join').hidden=false;
+    get('content').replaceChildren();get('projects').replaceChildren();get('tabs').replaceChildren();
+  }
+}
+async function request(action,data={},token=''){
+  const headers={'Content-Type':'application/json'};
+  if(token) headers.Authorization='Bearer '+token;
+  const response=await fetch('/api/v1/actions',{method:'POST',headers,body:JSON.stringify({protocol:1,project,action,...data})});
+  const result=await response.json();
+  if(!response.ok) throw Error(result.error||'Opération refusée');
+  return result;
+}
+function button(title,callback){
+  const el=node('button',title);
+  el.type='button';
+  el.onclick=async()=>{el.disabled=true;try{await callback();}catch(e){error(e);}finally{el.disabled=false;}};
+  return el;
+}
+function form(parent,fields,title,submit){
+  const box=node('form');
+  for(const [name,label,initial] of fields){
+    const wrapper=node('label',label);
+    const input=node(['body','description','feedback'].includes(name)?'textarea':'input');
+    input.name=name;input.value=initial||'';input.required=name==='title';
+    if(name==='title')input.maxLength=500;
+    wrapper.append(input);box.append(wrapper);
+  }
+  const commit=node('button',title);commit.className='primary';
+  box.append(commit);
+  box.onsubmit=async e=>{
+    e.preventDefault();
+    if(commit.disabled)return;
+    commit.disabled=true;
+    try{await submit(Object.fromEntries(new FormData(box)));}catch(e){error(e);}finally{commit.disabled=false;}
+  };
+  parent.append(box);
+}
+function details(parent,label){
+  const item=node('details');item.append(node('summary',label));parent.append(item);return item;
+}
+const create=(kind,fields)=>({id:crypto.randomUUID(),kind,fields,revision:0,deleted:false});
+const pending=new Map();
+async function save(edit,base=null){
+  const stamp=JSON.stringify([project,edit.kind,edit.fields,base]);
+  const change=pending.get(stamp)??{key:crypto.randomUUID(),base,edit};
+  pending.set(stamp,change);
+  const target=project;
+  const reply=await request('apply',{change});
+  if(reply.status!=='accepted')throw Error('Conflit de versions. Conservez votre texte et actualisez le projet.');
+  pending.delete(stamp);
+  if(target===project)await refresh();
+}
+function select(parent,items,current,onSelect,title){
+  const el=node('select');el.setAttribute('aria-label',title);
+  for(const [key,value] of Object.entries(items))el.add(new Option(value,key,false,key===String(current)));
+  el.onchange=()=>Promise.resolve(onSelect(el.value)).catch(error);
+  parent.append(el);
+  return el;
+}
+async function fileDownload(r){
+  const {data}=await request('download',{id:r.id});
+  const a=node('a');
+  a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))]));
+  a.download=r.fields.title.replace(/[\\/]/g,'-');a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+function renderRecord(parent,r,level){
+  const article=node('article');
+  const f=r.fields;
+  const tools=node('div');tools.className='row';
+  article.append(node('small',(f.number||labels[r.kind])+' · v'+r.revision),node('h3',f.title));
+  if(f.description||f.body)article.append(node('p',f.description||f.body));
+  if(f.assignee)article.append(node('p','Responsable · '+f.assignee));
+  if(tab==='ticket'){
+    if(level>=3) select(tools,columns,f.status,status=>save({...r,fields:{...f,status}},r),'Statut de '+f.title);
+    else article.append(node('p',columns[f.status]));
+  }
+  if(tab==='task') {
+    article.append(node('p',f.done==='yes'?'Terminée':'À faire'));
+    if(level>=3)tools.append(button('Changer le statut',()=>save({...r,fields:{...f,done:f.done==='yes'?'no':'yes'}},r)));
+  }
+  if(tab==='file')tools.append(button('Télécharger',()=>fileDownload(r)));
+  if(tab==='portal'&&f.type==='delivery'){
+    article.append(node('p',f.decision==='accepted'?'Validé':f.decision==='changes'?'Modifications demandées':'En attente de validation'));
+    if(f.feedback)article.append(node('p',f.feedback));
+    if(!policy.owner && !f.decision && level>=2){
+      tools.append(button('Valider cette version',()=>save({...r,fields:{...f,decision:'accepted'}},r)));
+      form(article,[['feedback','Correction souhaitée']],'Demander une correction',extra=>save({...r,fields:{...f,...extra,decision:'changes'}},r));
+    }
+  }
+  if(level>=3 && (['ticket','page','note','task'].includes(tab)||(policy.owner&&tab==='portal'&&f.type==='delivery'))){
+    const field=['page','note'].includes(tab)?'body':'description';
+    const inputs=[['title','Titre',f.title],[field,field==='body'?'Markdown':'Description',f[field]]];
+    if(tab==='ticket')inputs.push(['assignee','Responsable',f.assignee]);
+    form(details(article,'Modifier'),inputs,'Enregistrer',extra=>save({...r,fields:{...f,...extra}},r));
+  }
+  article.append(tools);
+  if(!['chat','git','agent'].includes(tab)){
+    const replies=records.filter(c=>c.kind==='comment'&&c.fields.parent===r.id);
+    const thread=details(article,'Commentaires · '+replies.length);
+    for(const c of replies)thread.append(node('p',c.fields.title));
+    if(level>=2)form(thread,[['title','Réponse']],'Commenter',data=>save(create('comment',{...data,parent:r.id,module:r.kind})));
+  }
+  parent.append(article);
+}
+
+function admin(parent){
+  const levels=['Aucun','Lecture','Commentaire','Modification','Gestion'];
+  const edit=(title,rights,submit)=>{
+    const part=details(parent,title);
+    const draft={...rights};
+    for(const [key,value] of Object.entries(labels)){
+      const label=node('label',value+' ');
+      select(label,levels,rights[key]||0,v=>{draft[key]=Number(v);},value);part.append(label);
+    }
+    part.append(button('Confirmer',()=>submit(draft)));
+  };
+  const update=async(op,extra={})=>{
+    await request('policy_update',{op,version:policy.version,...extra});await refresh();
+  };
+  edit('Modules du projet',policy.modules,rights=>update('modules',{rights}));
+  parent.append(button(policy.chat?'Fermer la messagerie de l’équipe':'Activer la messagerie de l’équipe',()=>update('chat')));
+  edit('Inviter un client ou un collaborateur',{portal:2},async rights=>{
+    const {invite}=await request('invite',{rights});
+    const p=node('p','Code à transmettre une seule fois · '+invite);
+    parent.prepend(p);
+  });
+  for(const person of policy.members)edit(person.name,person.rights,rights=>update('grant',{account:person.id,rights}));
+  for(const person of policy.members)parent.append(button('Retirer '+person.name,()=>update('remove',{account:person.id})));
+}
+function render(){
+  const tabs=get('tabs'),content=get('content');
+  tabs.replaceChildren();content.replaceChildren();
+  const available=Object.keys(labels).filter(k=>policy.rights[k]>0);
+  if(policy.owner)available.push('admin');
+  if(!available.includes(tab))tab=available[0];
+  if(!tab){content.append(node('p','Aucun module disponible pour ce projet.'));return;}
+  for(const k of available){
+    const item=button(labels[k]||'Administration',()=>{tab=k;render();});
+    item.setAttribute('aria-pressed',String(tab===k));tabs.append(item);
+  }
+  if(tab==='admin'){admin(content);return;}
+  const level=policy.archived?1:policy.rights[tab];
+  content.append(node('h1',labels[tab]));
+  if(policy.archived)content.append(node('p','Projet archivé'));
+  if(tab==='portal'&&level>=2){
+    const delivery=policy.owner;
+    form(details(content,delivery?'Publier un livrable':'Nouvelle demande'),[['title','Titre'],['description','Description']],delivery?'Publier':'Envoyer',fields=>save(create('portal',{...fields,type:delivery?'delivery':'request'})));
+  }
+  if(level>=3&&['ticket','task','page','note'].includes(tab)){
+    const fields=[['title','Titre']];
+    if(['page','note'].includes(tab))fields.push(['body','Markdown']);
+    form(details(content,'Ajouter'),fields,'Créer',data=>save(create(tab,{...data,...(tab==='ticket'?{status:'backlog'}:{})})));
+  }
+  if(tab==='chat'&&level>=2)form(content,[['title','Message au salon général']],'Envoyer',data=>save(create('chat',{...data,channel:'général',recipients:''})));
+  const items=records.filter(r=>r.kind===tab);
+  if(!items.length)content.append(node('p','Aucun élément pour le moment.'));
+  for(const r of items){
+    if(tab==='chat')content.append(node('small',r.fields.recipients?'Privé':'#'+r.fields.channel));
+    renderRecord(content,r,level);
+  }
+}
+async function refresh(){
+  if(!project)return;
+  const current=++generation;
+  loading=true;
+  try{
+    const next=await request('policy');
+    const result=[];
+    let cursor='';
+    do{
+      if(current!==generation)return;
+      const {page,more}=await request('changes',{cursor});
+      if(current!==generation)return;
+      if(cursor&&page.reset)throw Error('Droits modifiés. Actualisez le projet.');
+      result.push(...page.records.filter(r=>!r.deleted));cursor=page.next;
+      if(!more)break;
+    }while(true);
+    policy=next;records=result;
+    render();get('state').textContent='À jour';
+  }finally{if(current===generation)loading=false;}
+}
+async function load(token=''){
+  const list=await request('list',{},token);
+  user=list.user;get('projects').replaceChildren();
+  for(const p of list.projects)get('projects').add(new Option(p.team+' · '+p.name,p.id));
+  project=get('projects').value;
+  get('join').hidden=true;get('signout').hidden=false;get('workspace').hidden=false;
+  get('login').reset();
+  if(!project)get('content').textContent='Aucun projet disponible. Créez ou partagez un projet depuis Nooki Desktop.';
+  await refresh();
+}
+get('projects').onchange=()=>{
+  project=get('projects').value;tab='';records=[];get('content').replaceChildren();get('tabs').replaceChildren();refresh().catch(error);
+};
+get('login').onsubmit=async event=>{
+  event.preventDefault();
+  const data=Object.fromEntries(new FormData(event.currentTarget));
+  const invite=event.submitter?.value!=='session';
+  try{
+    if(invite)await request('accept',{invite:data.code.trim(),name:data.name.trim()});
+    await load(invite?'':data.code.trim());
+  }catch(e){error(e);}
+};
+get('refresh').onclick=()=>refresh().catch(error);
+get('signout').onclick=()=>request('logout').then(()=>location.reload()).catch(error);
+setInterval(()=>{
+  if(!project||loading||document.hidden||get('content').querySelector('details[open],:focus-within')||tab==='admin')return;
+  refresh().catch(error);
+},10000);
+load().catch(e=>{if(e.message!=='Session expirée')error(e);});

@@ -130,24 +130,68 @@ async fn action(
         return (
             StatusCode::FORBIDDEN,
             Json(json!({"error":"Origine ou protocole incompatible"})),
-        );
+        )
+            .into_response();
     }
+    let browser = headers.contains_key(header::ORIGIN);
+    let secure = s.origin.starts_with("https://");
+    let cookie_name = if secure {
+        "__Host-nooki"
+    } else {
+        "nooki_local"
+    };
+    let cookie = headers
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|line| {
+            line.split(';')
+                .filter_map(|s| s.trim().split_once('='))
+                .find(|(k, _)| *k == cookie_name)
+                .map(|(_, v)| v)
+        });
     let token = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
+        .or(if browser { cookie } else { None })
         .unwrap_or_default()
         .to_owned();
+    let set_session = browser && matches!(body["action"].as_str(), Some("accept" | "list"));
+    let logout = browser && body["action"] == "logout";
+    let login = token.clone();
     let result =
         tokio::task::spawn_blocking(move || s.db.lock().map_err(err)?.action(&token, body)).await;
-    match result {
-        Ok(Ok(reply)) => (StatusCode::OK, Json(reply)),
+    let mut extra = HeaderMap::new();
+    extra.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    let response = match result {
+        Ok(Ok(mut reply)) => {
+            if set_session || logout {
+                let secret = if logout {
+                    ""
+                } else {
+                    reply["token"].as_str().unwrap_or(&login)
+                };
+                let flags = if secure { "; Secure" } else { "" };
+                let ttl = if logout { 0 } else { 2592000 };
+                if let Ok(value)=format!("{cookie_name}={secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age={ttl}{flags}").parse(){
+                    extra.insert(header::SET_COOKIE,value);
+                }
+                if let Some(fields) = reply.as_object_mut() {
+                    fields.remove("token");
+                }
+            }
+            (StatusCode::OK, Json(reply))
+        }
         Ok(Err(message)) => (StatusCode::BAD_REQUEST, Json(json!({"error":message}))),
         Err(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error":"Service indisponible"})),
         ),
-    }
+    };
+    (extra, response).into_response()
 }
 
 pub struct Running {
@@ -187,6 +231,12 @@ pub async fn start(dir: &Path, bind: SocketAddr, external: Option<String>) -> Re
         capabilities,
     };
     let router = Router::new()
+        .route("/",get(||async{(
+            [(header::CONTENT_SECURITY_POLICY,"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"),
+            (header::REFERRER_POLICY,"no-referrer")],axum::response::Html(include_str!("web/index.html")))
+        }))
+        .route("/client.js",get(||async{([(header::CONTENT_TYPE,"text/javascript; charset=utf-8")],include_str!("web/client.js"))}))
+        .route("/style.css",get(||async{([(header::CONTENT_TYPE,"text/css; charset=utf-8")],include_str!("web/style.css"))}))
         .route(
             "/api/v1/capabilities",
             get(|State(s): State<Service>| async move { Json(s.capabilities) }),
@@ -222,6 +272,34 @@ mod tests {
             .unwrap();
         assert!(Database::open(dir.path()).is_err());
         let client = reqwest::Client::new();
+        let page = client.get(&server.origin).send().await.unwrap();
+        assert!(page.headers().contains_key(header::CONTENT_SECURITY_POLICY));
+        assert!(page.text().await.unwrap().contains("/client.js"));
+        let secret = server.db.lock().unwrap().owner_session().unwrap();
+        let web = client
+            .post(format!("{}/api/v1/actions", server.origin))
+            .header("origin", &server.origin)
+            .bearer_auth(secret)
+            .json(&json!({"protocol":1,"action":"list"}))
+            .send()
+            .await
+            .unwrap();
+        let cookie = web
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+        let next = client
+            .post(format!("{}/api/v1/actions", server.origin))
+            .header("origin", &server.origin)
+            .header(header::COOKIE, cookie.split(';').next().unwrap())
+            .json(&json!({"protocol":1,"action":"list"}))
+            .send()
+            .await
+            .unwrap();
+        assert!(next.status().is_success());
         let response: Value = client
             .get(format!("{}/api/v1/capabilities", server.origin))
             .send()

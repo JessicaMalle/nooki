@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nooki · Espace d'équipe</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/client.js"></script>
+</head>
+<body>
+  <header><div class="brand"><span>n</span>Nooki</div><div id="state" role="status"></div><button hidden id="signout">Déconnexion</button></header>
+  <main>
+    <section id="join">
+      <small>NOOKI COLLABORATION</small>
+      <h1>Rejoindre une équipe</h1>
+      <p>Vérifiez l’adresse de votre serveur avant de saisir votre invitation.</p>
+      <form id="login">
+        <label>Votre nom<input name="name" autocomplete="name" maxlength="80"></label>
+        <label>Code d’invitation ou jeton de session<input type="password" name="code" required autocomplete="off"></label>
+        <button class="primary" value="invite">Accepter l’invitation</button>
+        <button value="session">Utiliser une session</button>
+      </form>
+    </section>
+    <section hidden id="workspace">
+      <div class="row"><select id="projects" aria-label="Projet"></select><button id="refresh">Actualiser</button></div>
+      <nav id="tabs" aria-label="Modules"></nav>
+      <section id="content"></section>
+    </section>
+  </main>
+</body></html>

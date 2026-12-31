@@ -41,7 +41,7 @@ fn validate(
         || r.fields.len() > 32
         || !matches!(
             r.kind.as_str(),
-            "ticket" | "task" | "comment" | "page" | "note" | "file" | "chat"
+            "ticket" | "task" | "comment" | "page" | "note" | "file" | "chat" | "portal"
         )
     {
         return Err("Objet invalide".into());
@@ -65,6 +65,61 @@ fn validate(
     } else {
         r.fields.remove("number");
         r.fields.insert("author".into(), user.into());
+    }
+    if r.kind == "portal" {
+        if let Some(previous) = old {
+            if access.owner {
+                r.fields.remove("decision");
+                r.fields.remove("reviewer");
+                r.fields.remove("feedback");
+            } else {
+                if r.deleted
+                    || previous.fields.get("type").and_then(Value::as_str) != Some("delivery")
+                    || previous.fields.contains_key("decision")
+                    || !matches!(
+                        r.fields.get("decision").and_then(Value::as_str),
+                        Some("accepted" | "changes")
+                    )
+                    || previous
+                        .fields
+                        .iter()
+                        .any(|(k, v)| r.fields.get(k) != Some(v))
+                    || r.fields.keys().any(|k| {
+                        !previous.fields.contains_key(k)
+                            && !matches!(k.as_str(), "decision" | "feedback")
+                    })
+                {
+                    return Err(DENIED.into());
+                }
+                r.fields.insert("reviewer".into(), user.into());
+            }
+        } else if r.fields.get("type").and_then(Value::as_str) == Some("request") {
+            if access.level("portal") < 2 {
+                return Err(DENIED.into());
+            }
+            let mut fields = r.fields.clone();
+            fields.retain(|k, _| matches!(k.as_str(), "title" | "description"));
+            fields.insert("status".into(), "backlog".into());
+            fields.insert("request".into(), r.id.clone().into());
+            let ticket = Record {
+                id: nooki_collab::id(),
+                kind: "ticket".into(),
+                fields,
+                revision: 0,
+                deleted: false,
+            };
+            let op = Change {
+                key: nooki_collab::id(),
+                base: None,
+                edit: ticket,
+                dependencies: vec![],
+            };
+            journal::append(tx, project, user, &op, |t, old| {
+                validate(tx, project, user, access, t, old)
+            })?;
+        } else if !access.owner {
+            return Err(DENIED.into());
+        }
     }
     if r.kind == "chat" {
         if old.is_some() {
@@ -160,7 +215,7 @@ pub fn mutate(
     {
         return Err("Identifiants ou dépendances invalides".into());
     }
-    let level = if matches!(edit.kind.as_str(), "comment" | "chat") {
+    let level = if matches!(edit.kind.as_str(), "comment" | "chat" | "portal") {
         2
     } else {
         3
@@ -177,6 +232,9 @@ pub fn mutate(
         }
     }
     let outcome = journal::append(tx, project, user, &change, |r, old| {
+        if edit.kind == "portal" && old.is_some_and(|o| o.revision != edit.revision) {
+            return Err("Nouvelle version disponible. Actualise avant de valider.".into());
+        }
         validate(tx, project, user, access, r, old)
     })?;
     serde_json::to_value(outcome).map_err(err)
@@ -257,7 +315,7 @@ pub fn content(
             .map_err(|_| DENIED)?;
         return Ok(json!({"data":data}));
     }
-    if input["action"] == "history" && matches!(item.kind.as_str(), "page" | "note") {
+    if input["action"] == "history" && matches!(item.kind.as_str(), "page" | "note" | "portal") {
         return crate::access::query(
             tx,
             "SELECT body FROM events WHERE project=? AND entity=? ORDER BY revision DESC LIMIT 20",
@@ -323,6 +381,57 @@ mod tests {
     use super::*;
     use crate::Database;
     use nooki_collab::{id, Outcome};
+    #[test]
+    fn client_request_creates_one_internal_ticket_and_validates_exact_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        let admin = db.owner_session().unwrap();
+        let p=db.action(&admin,json!({"action":"create","team":"T","name":"Board","rights":{"ticket":4,"portal":4}})).unwrap()["project"].clone();
+        let invite = db
+            .action(
+                &admin,
+                json!({"action":"invite","project":p,"rights":{"portal":2}}),
+            )
+            .unwrap();
+        let guest = db
+            .action(
+                "",
+                json!({"action":"accept","name":"Client","invite":invite["invite"]}),
+            )
+            .unwrap()["token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let new = |ty: &str| json!({"action":"apply","project":p,"change":{"key":id(),"edit":{"id":id(),"revision":0,"kind":"portal","fields":{"type":ty,"title":"Test"}}}});
+        let request = new("request");
+        for _ in 0..2 {
+            db.action(&guest, request.clone()).unwrap();
+        }
+        let snapshot = json!({"action":"changes","project":p});
+        assert_eq!(
+            db.action(&guest, snapshot.clone()).unwrap()["page"]["records"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            db.action(&admin, snapshot).unwrap()["page"]["records"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        let version = db.action(&admin, new("delivery")).unwrap()["value"].clone();
+        let mut decision = version.clone();
+        decision["fields"]["decision"] = "accepted".into();
+        let review = json!({"action":"apply","project":p,"change":{"key":id(),"base":version,"edit":decision}});
+        db.action(&guest, review.clone()).unwrap();
+        db.action(&guest, review.clone()).unwrap();
+        let mut stale = review;
+        stale["change"]["key"] = id().into();
+        assert!(db.action(&guest, stale).is_err());
+    }
     #[test]
     fn private_audience_is_checked_even_for_owner() {
         let access = Access {

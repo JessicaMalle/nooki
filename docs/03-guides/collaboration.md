@@ -43,6 +43,14 @@ Créer une équipe avec son premier projet. Les tickets et les tâches sont acti
 
 Les codes à usage unique expirent après sept jours. Le client Desktop place la session de trente jours dans le coffre système. Le prototype utilise des sessions par appareil. Pour accéder depuis un autre appareil après expiration, une nouvelle invitation crée une nouvelle identité invitée. Le propriétaire peut retirer l'ancienne adhésion.
 
+## Vérifier le portail Web
+
+Ouvrir l'origine du service dans un navigateur. Les deux modes d'hébergement fournissent la même application. Pour un client, activer **Portail client** au niveau du projet et créer une invitation avec le niveau commentaire uniquement sur ce module. Les demandes sont visibles par les participants de ce portail. Créer un projet restreint distinct pour chaque client si leurs échanges doivent rester séparés.
+
+Une demande crée un ticket interne. Les modifications de ce ticket restent internes. Le propriétaire peut publier un livrable dans le portail. Une révision rouvre la validation. Les fichiers partagés appartiennent au module Fichiers et sont visibles par tous ses lecteurs. Ne pas l'activer pour partager une seule pièce confidentielle.
+
+Pour tester le parcours sur une base temporaire, exécuter `cargo build --locked -p nooki-server` puis `node scripts/test-collaboration.mjs` avec les dépendances npm du dépôt installées.
+
 ## Sauvegarder et restaurer
 
 Dans Desktop, **Sauvegarder** crée une copie SQLite à l'emplacement affiché. Protéger cette copie comme les données de l'équipe. Pour le binaire autonome, arrêter le service avant la commande de sauvegarde. Restaurer dans un nouveau dossier.
