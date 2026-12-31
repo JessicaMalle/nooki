@@ -37,6 +37,8 @@ docker compose -f crates/nooki-server/compose.yaml up --build -d
 
 Remplacer le domaine d'exemple par celui de l'instance. Conserver le secret affiché par la commande `owner` pour la première connexion. Cette commande utilise le volume du service arrêté. Si la page des capacités ne répond pas sur un second poste, vérifier la résolution du nom, le certificat, le proxy et la disponibilité de la machine. L'application ne configure ni DNS ni pare-feu.
 
+Si le service refuse de démarrer avec « Port déjà occupé », changer le port d’écoute ou arrêter l’autre instance identifiée. Si la page des capacités ne s’ouvre pas dans un navigateur, vérifier l’hôte et le proxy. En cas d’erreur de certificat, vérifier le nom du domaine, la chaîne de confiance et la validité du certificat. Ne pas désactiver la vérification TLS. Un message « Protocole incompatible » indique que les versions du client et du serveur doivent être vérifiées avant de poursuivre.
+
 ## Créer une équipe et inviter quelqu'un
 
 Sur l'instance intégrée, utiliser **Administrer mon serveur**. Pour le serveur autonome arrêté, exécuter `cargo run --locked -p nooki-server -- owner` avec le même répertoire de données, puis démarrer le service. Conserver la valeur affichée comme un secret. Dans **Équipe**, renseigner l'origine et cette valeur dans **Invitation ou session**, puis choisir **Utiliser une session**.
@@ -55,7 +57,7 @@ Dans les droits d'un membre, **Transférer toute l’équipe** propose de lui co
 
 Ouvrir chaque projet partagé une première fois en ligne. Sur Desktop, une modification du tableau ou d'une page est enregistrée dans la file locale. Le panneau ouvert interroge le serveur toutes les 1,5 seconde. Les projets déjà ouverts sur ce poste reprennent aussi en arrière-plan toutes les 15 secondes et au retour du réseau tant que Desktop tourne. Les transferts de fichiers, les mandats et l'administration demandent une connexion.
 
-En cas de conflit, comparer la base, sa version et la version serveur. Choisir les champs à conserver. Une nouvelle modification distante peut imposer de refaire le choix. Les changements indépendants continuent de partir. Si le serveur a été restauré, vérifier chaque brouillon suspendu avant de le renvoyer. Pour supprimer une série de brouillons dépendants, commencer par le dernier. Une révocation connue retire les copies confirmées du périmètre concerné. Les brouillons locaux restent sur le poste.
+En cas de conflit, comparer la base, sa version et la version serveur. Choisir les champs à conserver. Une nouvelle modification distante peut imposer de refaire le choix. Les changements indépendants continuent de partir. Si le serveur a été restauré, vérifier chaque brouillon suspendu avant de le renvoyer. Pour supprimer une série de brouillons dépendants, commencer par le dernier. Une révocation connue retire les copies confirmées du périmètre concerné. Les brouillons locaux restent sur le poste. Même si le poste est resté hors ligne pendant un retrait et une nouvelle invitation, le changement d’adhésion suspend le renvoi automatique des anciens brouillons.
 
 ## Choisir les données à publier
 
@@ -71,7 +73,7 @@ Pour publier les changements d’un fichier local, choisir **Suivre un fichier M
 
 ## Exporter et réimporter un projet
 
-L'export JSON en ligne contient un manifeste, les éléments confirmés accessibles et les fichiers encodés en base64. Les messages, le portail, les références Git, les objets internes et les brouillons locaux en sont exclus. L'export est interrompu si le projet change pendant sa création. Le texte libre peut contenir des données sensibles. Conserver le fichier dans un emplacement privé.
+L'export JSON en ligne contient un manifeste, les éléments confirmés accessibles et les fichiers encodés en base64. Les messages, le portail, les tickets générés par ses demandes et leurs commentaires, les références Git, les objets internes et les brouillons locaux en sont exclus. L'export est interrompu si le projet change pendant sa création. Le texte libre peut contenir des données sensibles. Conserver le fichier dans un emplacement privé.
 
 Sur l’hôte arrêté, vérifier `NOOKI_DATA` puis importer le fichier avec la commande suivante.
 
@@ -94,6 +96,8 @@ Ouvrir l'origine du service dans un navigateur. Les deux modes d'hébergement fo
 Une demande crée un ticket interne. Les modifications de ce ticket restent internes. Le propriétaire peut publier un livrable dans le portail. Une révision rouvre la validation. Les fichiers partagés appartiennent au module Fichiers et sont visibles par tous ses lecteurs. Ne pas l'activer pour partager une seule pièce confidentielle.
 
 Le navigateur peut envoyer et télécharger des fichiers. Le propriétaire peut gérer les accès aux dépôts. Configurer le proxy pour relayer les connexions WebSocket à `/api/v1/watch` avec la même origine. Le navigateur reprend les changements via HTTP et conserve une vérification périodique si le signal ne passe pas.
+
+Si le portail signale une réponse non confirmée après l’envoi d’une demande, conserver l’onglet et le formulaire ouverts. Une fois la connexion revenue, renvoyer la même demande sans modifier son texte. Le portail réutilise alors l’identifiant initial pour éviter un doublon. Le rechargement de la page perd cette information. Vérifier dans le portail si la demande existe avant de la recréer.
 
 Pour tester le parcours sur une base temporaire, exécuter `cargo build --locked -p nooki-server -p docnook-cli` puis `node scripts/test-collaboration.mjs --browser` avec Chrome et les dépendances npm du dépôt installés.
 

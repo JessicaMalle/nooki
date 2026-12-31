@@ -22,7 +22,7 @@ Les neuf lots ont une implémentation dans le dépôt. La qualification de la li
 | --- | --- | --- |
 | 1 · COL-001 à 006 · `abb95b3` | Projet sans dépôt avec répertoire interne privé, dossier existant ou plusieurs racines. Sauvegarde v1, inventaire et retour à zéro dépôt pour un projet géré. Les tests couvrent les homonymes, un échec avant migration, deux lectures successives, un déplacement et les fichiers conservés. | Le dossier principal historique reste le point d'ancrage des projets existants. Seuls les dossiers supplémentaires se détachent. Le test `1fe9c4b` déplace et détache deux clones Git réels avec deux remotes chacun et préserve l’index et les modifications locales. Restent les essais multi-fenêtres sur les trois systèmes. |
 | 2 · COL-007 à 012 · `335c6b9`, `50c13f4` | File SQLite par serveur, compte et projet, fusion des champs indépendants, arbitrage champ par champ et suspension après restauration. Les essais incluent la sortie immédiate du processus et un refus SQLite par limite de pages. | Refaire les interruptions sur un poste Desktop installé et sur un volume réellement saturé. |
-| 3 · COL-013 à 018 · `21ce85d` | Même moteur pour Desktop et le binaire autonome. Le serveur refuse le second écrivain sur le même répertoire. Sauvegarde SQLite et restauration dans un répertoire distinct avec changement de génération. | Vérifier le conteneur, le certificat du proxy, la veille, le redémarrage de l'hôte intégré et les temps de restauration. La restauration reste une commande locale. |
+| 3 · COL-013 à 018 · `21ce85d` | Même moteur pour Desktop et le binaire autonome. Le serveur refuse le second écrivain sur le même répertoire. Sauvegarde SQLite et restauration dans un répertoire distinct avec changement de génération. | Le proxy HTTPS local, un port occupé, le redémarrage du moteur et la restauration sont testés. Restent la veille, le conteneur et le proxy de déploiement. La restauration reste une commande locale. |
 | 4 · COL-019 à 024 · `6ce6b02`, `939e833` | Aperçu des invitations, acceptation concurrente unique, profils de projet avec exceptions, appareils, récupération locale, transfert accepté par le destinataire et archivage. | Une révocation ne peut effacer une copie sur un appareil déconnecté. Tester le coffre système sur les trois plateformes. |
 | 5 · COL-025 à 030 · `5b19488`, `8fde1ed` | Copie des tickets, commentaires et dépendances. Colonnes configurables avec limite, cycle des sprints, tâches et assignation. Bascule réversible vers le tableau partagé avec blocage des écritures locales dans Desktop, CLI et MCP. | Chaque poste choisit sa bascule. Valider la convergence de deux installations après plusieurs coupures. |
 | 6 · COL-031 à 036 · `1a3b2c4`, `4a27c8c` | Historique, fusion, suivi Markdown sur demande, liens entre notes, fichiers reprenables et réimport atomique dans un projet privé. Vérification du refus d’une archive altérée et du maintien des liens vers un sprint fermé. | Le suivi dure le temps de l’ouverture de la vue. L’export exclut Git, discussions, portail, accès et historique. Vérifier les secrets saisis en texte libre. Les transferts nécessitent le serveur. |
@@ -39,7 +39,7 @@ Les neuf lots ont une implémentation dans le dépôt. La qualification de la li
 
 ## Vérifications locales
 
-Sur Windows avec Rust stable GNU et Node 22, les 178 tests Rust et les 117 tests Vitest sont passés. Le test de transfert contrôle le gel, le refus d'une copie incomplète, l'invalidation de la session précédente et la récupération de l'identité de l'invité. La vérification du format Rust, Clippy sur l'espace de travail, ESLint et la compilation de production de l'interface ont réussi. L'éditeur de liens Windows a émis un avertissement de fusion de manifestes pour le binaire de test Desktop. Aucun installateur n'a été validé.
+Sur Windows avec Rust stable GNU et Node 22, les 185 tests Rust et les 117 tests Vitest sont passés. Le test de transfert contrôle le gel, le refus d'une copie incomplète, l'invalidation de la session précédente et la récupération de l'identité de l'invité. La vérification du format Rust, Clippy sur l'espace de travail, ESLint et la compilation de production de l'interface ont réussi. Le contrôle Windows GNU passe sans avertissement de liaison après la correction `305a4aa`. Les ressources de l’exécutable Desktop et des trois binaires de test Desktop contiennent un seul manifeste d’application. Il conserve les contrôles communs de Tauri, le niveau `asInvoker` et le support des chemins longs de MinGW. Aucun installateur n'a été validé.
 
 Pour reproduire les contrôles avec les dépendances du dépôt installées, exécuter depuis la racine du dépôt les commandes suivantes.
 
@@ -52,11 +52,28 @@ npm run lint
 npm test
 npm run build
 cargo build --locked -p nooki-server -p docnook-cli
-node scripts/test-collaboration.mjs --browser
+node scripts/collaboration-https.mjs
+node scripts/test-collaboration.mjs --browser --archive
 node scripts/test-collaboration.mjs --load --measure-web
 ```
 
-Le script démarre le serveur autonome sur une adresse locale avec un répertoire temporaire, exécute le client Web sous jsdom, puis utilise la CLI et MCP. Les deux commandes ci-dessus nécessitent Chrome installé. Le test de charge de `c4a68ce` ajoute trois passages. À chaque passage, cinq sessions du même compte alimentent deux projets avec 1 000 tickets et 100 pages. Chaque description ou corps de page contient 256 octets. Un lecteur suspend sa lecture pendant 100 modifications et reprend par curseur. L’émetteur rejoue aussi les 100 opérations.
+Le contrôle HTTPS utilise OpenSSL disponible dans le chemin de recherche ou désigné par la variable `OPENSSL`. Il crée une clé et un certificat éphémères pour la boucle locale. Il n’installe aucun certificat dans le système. Utiliser Node 22.18 ou ultérieur de la série 22 pour charger le module TypeScript d’export et Chrome pour les deux commandes de validation du portail.
+
+### Scénarios complémentaires
+
+| Recette | Vérification locale | Résultat observé |
+| --- | --- | --- |
+| R05 | Version incompatible, coupure après validation serveur et interruption entre deux pages | La CLI et le portail n’envoient aucun contenu au serveur incompatible. La reprise retrouve les changements survenus des deux côtés de la limite de page. |
+| R06 et R07 | Serveur autonome derrière un proxy HTTPS local | Refus du certificat non approuvé, d’un domaine incorrect et d’une origine Web étrangère. Connexion WSS avec session sécurisée, diagnostic de port occupé et reprise après arrêt brutal. |
+| R08 à R10 et R18 | Retrait suivi d’une réinvitation pendant la déconnexion, expiration des invitations et de la présence | Une nouvelle adhésion impose une confirmation des brouillons précédents. Une invitation annulée ou expirée échoue. La fermeture de la messagerie efface les anciens statuts de présence. |
+| R11, R14, R15 et R24 | Deux répliques, tickets de même titre, tâche cochée hors ligne, fusion et restauration d’une page, archivage | Numéros et commentaires distincts, tâche liée identique sur les deux répliques, historique préservé et écriture refusée en archive. |
+| R13 | Exécution du module d’export Desktop puis import par le binaire sur une base vierge | Le premier essai a trouvé la copie d’une demande client dans l’archive. Après `d36889d`, les six éléments attendus, les liens et la pièce jointe sont relus sans cette copie ni les données privées du jeu d’essai. |
+| R19 et R20 | Chrome hors connexion puis perte de la réponse après enregistrement et retrait de l’invité | Saisie conservée dans l’onglet, même clé au renvoi, un seul ticket, vue vidée après révocation. |
+| R22 | Deux dépôts Git locaux avec fichiers indexés et modifications non indexées | Les deux versions validées sont liées au ticket. L’invité voit un seul dépôt. Index et fichiers restent inchangés. |
+
+### Charge du serveur autonome
+
+Le script `test-collaboration.mjs` démarre le serveur autonome sur une adresse locale avec un répertoire temporaire, exécute le client Web sous jsdom, puis utilise la CLI et MCP. Le test de charge de `c4a68ce` ajoute trois passages. À chaque passage, cinq sessions du même compte alimentent deux projets avec 1 000 tickets et 100 pages. Chaque description ou corps de page contient 256 octets. Un lecteur suspend sa lecture pendant 100 modifications et reprend par curseur. L’émetteur rejoue aussi les 100 opérations.
 
 | Passage sur AMD Ryzen 7 5800X, binaire de développement | Création des 1 100 objets | 100 éditions avec lecture et affichage | Lecture HTTP p95 | Présence du titre dans Chrome p95 | Doublons après rejeu |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -65,6 +82,8 @@ Le script démarre le serveur autonome sur une adresse locale avec un répertoir
 | 3 | 3 038 ms | 2 124 ms | 2 ms | 26 ms | 0 |
 
 Le lecteur a récupéré les 100 changements à chaque passage. La première tentative, avec reconstruction de 500 formulaires par modification, a été interrompue lorsque le processus de rendu de Chrome a approché 3 Go de mémoire. Les trois mesures ci-dessus utilisent des pages de 25 éléments et une lecture différentielle. Le délai Chrome va de la confirmation HTTP à la détection du nouveau titre dans le DOM sur la même machine. Il ne mesure ni le rendu physique ni un réseau distant. Sur une deuxième série de trois passages, le pic observé pour un processus Chrome individuel a atteint 162,4 Mo et celui du serveur 17,2 Mo. Il s’agit du maximum des pics de mémoire résidente observés sous Windows, sans additionner les processus de Chrome. Sur cette série le p95 du délai Chrome allait de 26 à 29 ms.
+
+Après l’ajout de la vérification de protocole et des contrôles d’accès, trois nouveaux passages sur `d36889d` ont donné des p95 Chrome de 36, 45 et 44 ms. Le lecteur a retrouvé les 100 changements à chaque passage, sans doublon. Les pics observés étaient de 165,5 Mo pour un processus Chrome individuel et de 18,2 Mo pour le serveur. Des compilations tournaient aussi sur le poste, ce qui limite la comparaison des temps. Sous Windows, terminer les parcours navigateur et charge avant de reconstruire le binaire du serveur.
 
 ### File locale et hébergement intégré
 
@@ -78,4 +97,4 @@ Le test `reconnect` utilise la file SQLite et le moteur embarqué avec un vrai p
 
 Ces mesures excluent le temps de saisie, le passage par l’interface et le démarrage du service. Le pilote reste réservé aux essais. La cible de délai entre deux postes et la stabilité de l’application installée restent à vérifier.
 
-Docker et Podman n'étaient pas disponibles sur la machine de test. La CI prévoit un démarrage et une recréation du conteneur avec le même volume. Son exécution reste à confirmer. Les essais sur macOS, Linux, un réseau distant et deux installations réelles de Desktop restent nécessaires avant de proposer cette version à des équipes utilisant des données sensibles.
+Docker, Podman et le sous-système Linux de Windows n'étaient pas disponibles sur la machine de test. La CI prévoit un démarrage et une recréation du conteneur avec le même volume. Son exécution reste à confirmer. Les essais sur macOS, Linux, un réseau distant et deux installations réelles de Desktop restent nécessaires avant de proposer cette version à des équipes utilisant des données sensibles.
