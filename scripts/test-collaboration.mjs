@@ -1,4 +1,4 @@
-// Run after "cargo build -p nooki-server". No existing instance or credentials are used.
+// Run after "cargo build -p nooki-server -p docnook-cli". Uses an isolated instance.
 import { JSDOM } from 'jsdom';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -63,6 +63,11 @@ try{
   assert.ok(!mcp.error&&!mcp.result.isError);
   assert.ok((await api({action:'changes',project})).page.records.some(r=>r.kind==='comment'&&r.fields.parent===ticket&&r.fields.title.endsWith('Fini')));
   console.log('CLI and MCP pilot passed: scoped claim and final report.');
+  if(process.argv.includes('--load')){
+    dom.window.close();
+    const {exerciseLoad}=await import('./collaboration-load.mjs');
+    await exerciseLoad(origin,owner);
+  }
 }finally{
   dom?.window.close();
   if(child && child.exitCode===null){const exit=once(child,'exit');child.kill();await exit;}
