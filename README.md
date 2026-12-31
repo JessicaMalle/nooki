@@ -35,7 +35,7 @@ Install [Nooki](https://github.com/JessicaMalle/nooki/releases/latest) and choos
 
 [Guide de démarrage en français](docs/03-guides/getting-started.md)
 
-**Planned work** · [Nooki Collaboration — spécifications, feuille de route et tickets (FR)](docs/01-overview/collaboration/index.md)
+**Nooki Collaboration · development preview** — [Try the self-hosted server (FR)](docs/03-guides/collaboration.md) · [Test results and limitations (FR)](docs/01-overview/collaboration/etat.md) · [Specifications and roadmap (FR)](docs/01-overview/collaboration/index.md)
 
 ## Screenshots
 

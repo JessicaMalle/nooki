@@ -9,7 +9,7 @@ tags:
 ---
 
 > [!IMPORTANT]
-> Document de conception en revue. Les fonctions décrites sont à développer. La [feuille de route](feuille-de-route.md) précise ce que chaque livraison devra permettre de tester.
+> Ce cahier décrit la cible. Consulter [l'état du pilote et les résultats des tests](etat.md) pour connaître les fonctions disponibles et les limites de chaque lot. Le [guide d'essai](../../03-guides/collaboration.md) explique comment démarrer une instance isolée.
 
 ## Résultat attendu
 

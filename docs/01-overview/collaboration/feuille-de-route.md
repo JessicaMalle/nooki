@@ -8,7 +8,7 @@ tags:
   - specification
 ---
 
-[Cahier des charges](index.md) · [54 tickets](tickets.md) · [Recette](recette.md)
+[Cahier des charges](index.md) · [54 tickets](tickets.md) · [Recette](recette.md) · [État du pilote](etat.md)
 
 ## Proposition de séquencement
 
