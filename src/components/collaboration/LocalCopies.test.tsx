@@ -55,7 +55,13 @@ it('resolves accessible links without copying aliases, local paths or ambiguous 
 });
 it('exports confirmed authorized data and cancels on policy changes', async () => {
   const records = [
-    createRecord('ticket', { title: 'Item', request: 'private' }),
+    createRecord('ticket', { title: 'Item' }),
+    {
+      ...createRecord('ticket', { title: 'private request', request: 'private' }),
+      id: 'portal-ticket',
+    },
+    createRecord('comment', { title: 'private reply', module: 'ticket', parent: 'portal-ticket' }),
+    createRecord('ticket', { title: 'private internal', internal: '' }),
     createRecord('file', { title: 'File' }),
     createRecord('chat', { title: 'private' }),
     createRecord('task', { title: 'Task', ticket: 'private' }),

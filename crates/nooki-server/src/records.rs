@@ -80,7 +80,7 @@ fn validate(
         return Err(DENIED.into());
     }
     if let Some(base) = old {
-        for field in ["author", "number", "parent", "module", "repo"] {
+        for field in ["author", "number", "parent", "module", "repo", "request"] {
             if r.fields.get(field) != base.fields.get(field) {
                 return Err(DENIED.into());
             }
@@ -663,13 +663,18 @@ mod tests {
                 .len(),
             1
         );
-        assert_eq!(
-            db.action(&admin, snapshot).unwrap()["page"]["records"]
-                .as_array()
-                .unwrap()
-                .len(),
-            2
-        );
+        let all = db.action(&admin, snapshot).unwrap();
+        let rows = all["page"]["records"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let base = rows.iter().find(|r| r["kind"] == "ticket").unwrap();
+        let mut edit = base.clone();
+        edit["fields"].as_object_mut().unwrap().remove("request");
+        assert!(db
+            .action(
+                &admin,
+                json!({"action":"apply","project":p,"change":{"key":id(),"base":base,"edit":edit}})
+            )
+            .is_err());
         let version = db.action(&admin, new("delivery")).unwrap()["value"].clone();
         let mut decision = version.clone();
         decision["fields"]["decision"] = "accepted".into();

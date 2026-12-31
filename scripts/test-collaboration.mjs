@@ -183,6 +183,10 @@ try {
     const { browserPilot } = await import('./collaboration-browser.mjs');
     await browserPilot(origin, owner, api, project);
   }
+  if (process.argv.includes('--archive')) {
+    const { archivePilot } = await import('./collaboration-archive.mjs');
+    await archivePilot(api, file, directory, env);
+  }
   if (process.argv.includes('--load')) {
     dom.window.close();
     const { exerciseLoad } = await import('./collaboration-load.mjs');

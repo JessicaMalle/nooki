@@ -7,7 +7,9 @@ interface Page {
 }
 // Resolve by title only within the same module. Never copy a private label, alias or filesystem path.
 export function portableText(body: string, kind: string, records: SharedRecord[]) {
-  const docs = records.filter((r) => r.kind === kind && !r.deleted && !r.fields.internal);
+  const docs = records.filter(
+    (r) => r.kind === kind && !r.deleted && r.fields.internal === undefined
+  );
   const hidden = '[lien local retiré]';
   return body
     .replace(/!?\[\[([^\]\r\n]+)\]\]/g, (_, label: string) => {
@@ -30,7 +32,9 @@ export async function collectArchive(send: Send) {
       ...page.records.filter(
         (r) =>
           !r.deleted &&
-          !r.fields.internal &&
+          r.fields.internal === undefined &&
+          // A ticket generated from a portal request contains a copy of the client's text.
+          !(r.kind === 'ticket' && r.fields.request !== undefined) &&
           r.kind !== 'chat' &&
           r.kind !== 'git' &&
           r.fields.module !== 'git' &&
