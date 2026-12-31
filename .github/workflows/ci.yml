@@ -49,10 +49,44 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --locked
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Test the collaboration portal, CLI and agent mandate
+        run: |
+          npm ci
+          cargo build --locked -p nooki-server -p docnook-cli
+          node scripts/test-collaboration.mjs
       - name: Dogfood Nooki & DocNook CLI documentation check
         run: |
           cargo run -p docnook-cli --bin nooki -- check
           cargo run -p docnook-cli --bin docnook -- check
+
+  collaboration-container:
+    runs-on: ubuntu-latest
+    env:
+      NOOKI_ORIGIN: https://collaboration.example.org
+      COMPOSE_FILE: crates/nooki-server/compose.yaml
+      COMPOSE_PROJECT_NAME: nooki-ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify the container and its persistent volume
+        run: |
+          docker compose config --quiet
+          docker compose up --build --detach
+          probe() {
+            curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:7490/api/v1/capabilities
+          }
+          before="$(probe)"
+          echo "$before" | jq -e '.protocol == 1 and (.instance | length > 0)'
+          curl --fail --silent http://127.0.0.1:7490/ | grep -q 'client.js'
+          docker compose up --detach --force-recreate
+          test "$(probe)" = "$before"
+      - if: always()
+        run: docker compose down --volumes
 
   # Exercise the publisher on a clean runner, without the desktop dependencies.
   release-verifier:

@@ -1,4 +1,5 @@
 node_modules
+/nooki-data/
 dist
 dist-ssr
 coverage

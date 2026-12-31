@@ -30,10 +30,12 @@ Le fichier Compose publie uniquement le port local 7490. Configurer sur l'hôte 
 
 ```powershell
 $env:NOOKI_ORIGIN = 'https://collaboration.example.org'
+docker compose -f crates/nooki-server/compose.yaml build
+docker compose -f crates/nooki-server/compose.yaml run --rm nooki owner
 docker compose -f crates/nooki-server/compose.yaml up --build -d
 ```
 
-Remplacer le domaine d'exemple par celui de l'instance. Si la page des capacités ne répond pas sur un second poste, vérifier la résolution du nom, le certificat, le proxy et la disponibilité de la machine. L'application ne configure ni DNS ni pare-feu.
+Remplacer le domaine d'exemple par celui de l'instance. Conserver le secret affiché par la commande `owner` pour la première connexion. Cette commande utilise le volume du service arrêté. Si la page des capacités ne répond pas sur un second poste, vérifier la résolution du nom, le certificat, le proxy et la disponibilité de la machine. L'application ne configure ni DNS ni pare-feu.
 
 ## Créer une équipe et inviter quelqu'un
 
