@@ -26,6 +26,7 @@ interface Project {
   owner: number;
 }
 export interface Policy {
+  handover: boolean;
   repositories: Repository[];
   repoAccess: { repo: string; account: string }[];
   version: number;
@@ -82,6 +83,78 @@ function Levels({
   );
 }
 
+interface Preview {
+  team: string;
+  project: string;
+  version: number;
+  expires: number;
+  rights: Rights;
+}
+function Invitation({
+  origin,
+  code,
+  label,
+  accept,
+  disabled,
+}: {
+  origin: string;
+  code: string;
+  label: string;
+  accept: (version: number) => void;
+  disabled?: boolean;
+}) {
+  const [view, setView] = useState<Preview>();
+  const [error, setError] = useState('');
+  const preview = async () => {
+    try {
+      setError('');
+      setView(
+        await invoke<Preview>('collaboration_request', {
+          origin,
+          body: { action: 'preview_invite', invite: code },
+        })
+      );
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+  return (
+    <div className="space-y-2 text-xs">
+      {view ? (
+        <>
+          <p>
+            {view.team} · {view.project} · Expire le{' '}
+            {new Date(view.expires * 1000).toLocaleString()}
+          </p>
+          {Object.entries(view.rights).map(([m, l]) => (
+            <p key={m}>
+              {modules[m as keyof Rights]} ·{' '}
+              {['Aucun', 'Lecture', 'Commentaire', 'Modification', 'Gestion'][l]}
+            </p>
+          ))}
+          <button
+            className={primary}
+            disabled={disabled}
+            onClick={() => {
+              setView(undefined);
+              accept(view.version);
+            }}
+          >
+            {label}
+          </button>
+          <button className={action} onClick={() => setView(undefined)}>
+            Annuler
+          </button>
+        </>
+      ) : (
+        <button className={action} disabled={!code || !origin} onClick={() => void preview()}>
+          Vérifier l’invitation
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
 export function Teams({ address, projectId }: { address: string | null; projectId: string }) {
   const key = 'nooki.team.' + projectId;
   const [connection, setConnection] = useState<Connection | null>(() =>
@@ -132,7 +205,7 @@ export function Teams({ address, projectId }: { address: string | null; projectI
       setBusy(false);
     }
   };
-  const connect = (mode: 'owner' | 'connect' | 'accept' | 'pair') =>
+  const connect = (mode: 'owner' | 'connect' | 'accept' | 'pair', version?: number) =>
     void run(async () => {
       const server = mode === 'owner' ? address : origin.trim();
       const token =
@@ -146,7 +219,7 @@ export function Teams({ address, projectId }: { address: string | null; projectI
         token,
         body:
           mode === 'accept'
-            ? { action: 'accept', name, invite: code.trim() }
+            ? { action: 'accept', name, invite: code.trim(), version }
             : mode === 'pair'
               ? { action: 'pair', code: code.trim() }
               : { action: 'connect' },
@@ -184,10 +257,6 @@ export function Teams({ address, projectId }: { address: string | null; projectI
   const update = (op: string, extra: object = {}) =>
     void run(async () => {
       await send({ action: 'policy_update', op, version: policy?.version, ...extra });
-      if (op === 'transfer') {
-        await reload();
-        return;
-      }
       await refresh();
     });
   return (
@@ -229,13 +298,14 @@ export function Teams({ address, projectId }: { address: string | null; projectI
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
               />
-              <button
-                className={primary}
-                disabled={!code || !name || !origin}
-                onClick={() => connect('accept')}
-              >
-                Accepter l'invitation
-              </button>
+              <Invitation
+                key={JSON.stringify([origin, code])}
+                origin={origin.trim()}
+                code={code.trim()}
+                disabled={!name.trim()}
+                accept={(version) => connect('accept', version)}
+                label="Accepter l’invitation"
+              />
               <button
                 className={action}
                 disabled={!code || !origin}
@@ -265,7 +335,7 @@ export function Teams({ address, projectId }: { address: string | null; projectI
                 >
                   {connection.projects.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.team} · {p.name}
+                      {p.team} · {p.name} · {p.id.slice(0, 6)}
                     </option>
                   ))}
                 </select>
@@ -283,6 +353,7 @@ export function Teams({ address, projectId }: { address: string | null; projectI
               </button>
             </div>
             <Account
+              origin={connection.origin}
               key={connection.device}
               send={send}
               run={run}
@@ -353,9 +424,32 @@ export function Teams({ address, projectId }: { address: string | null; projectI
                 </div>
               </details>
             )}
+            {policy?.handover && (
+              <div>
+                Vous êtes invité à administrer tous les projets de cette équipe. L’ancien
+                responsable quittera l’équipe à votre acceptation.
+                {[true, false].map((accept) => (
+                  <button
+                    key={String(accept)}
+                    className={action}
+                    onClick={() =>
+                      void run(async () => {
+                        await send({ action: 'handover', accept });
+                        await reload(selected);
+                      })
+                    }
+                  >
+                    {accept ? 'Accepter la responsabilité' : 'Refuser'}
+                  </button>
+                ))}
+              </div>
+            )}
             {policy?.owner && (
               <details key={selected + policy.version}>
                 <summary>Gérer les modules et les accès</summary>
+                <button className={action} onClick={() => update('cancel_transfer')}>
+                  Annuler le transfert en attente
+                </button>
                 <Levels
                   initial={policy.modules}
                   onSave={(rights) => update('modules', { rights })}
@@ -445,7 +539,7 @@ export function Teams({ address, projectId }: { address: string | null; projectI
                         className={action}
                         onClick={() => update('transfer', { account: m.id })}
                       >
-                        Transférer et quitter cette équipe
+                        Proposer le transfert pour sept jours
                       </button>
                     </details>
                   </div>
@@ -470,6 +564,7 @@ export function Teams({ address, projectId }: { address: string | null; projectI
 
 type Device = { device: string; current: number; expires: number };
 function Account({
+  origin,
   send,
   run,
   reload,
@@ -483,6 +578,7 @@ function Account({
   selected: string;
   forget: () => void;
   canLeave: boolean;
+  origin: string;
 }) {
   const [code, setCode] = useState('');
   const [invite, setInvite] = useState('');
@@ -509,22 +605,23 @@ function Account({
         value={invite}
         onChange={(e) => setInvite(e.target.value)}
       />
-      <button
-        disabled={!invite.trim()}
-        className={action}
-        onClick={() =>
+      <Invitation
+        key={invite}
+        origin={origin}
+        code={invite.trim()}
+        label="Rejoindre avec ce compte"
+        accept={(version) =>
           void run(async () => {
             const { project } = await send<{ project: string }>({
               action: 'join',
+              version,
               invite: invite.trim(),
             });
             setInvite('');
             await reload(project);
           })
         }
-      >
-        Rejoindre avec ce compte
-      </button>
+      />
       <div>
         <button
           className={action}

@@ -68,6 +68,10 @@ try {
   doc.querySelector('[name=name]').value = 'Camille';
   doc.querySelector('[name=code]').value = invite;
   doc.querySelector('[value=invite]').click();
+  await wait(() => doc.querySelector('#login article button'));
+  assert.match(doc.querySelector('#login article').textContent, /Aetherloom/);
+  assert.equal(cookie, '');
+  doc.querySelector('#login article button').click();
   await wait(() => doc.querySelector('#content form'));
   assert.equal(doc.querySelector('#tabs').textContent, 'Portail client');
   doc.querySelector('#content [name=title]').value = 'Nouvelle demande';

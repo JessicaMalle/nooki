@@ -138,7 +138,14 @@ impl Database {
         let temp = Connection::open(&stage).map_err(err)?;
         temp.execute("UPDATE meta SET v=? WHERE k='generation'", [id()])
             .map_err(err)?;
-        for table in ["sessions", "invites", "mandates", "presence", "pairing"] {
+        for table in [
+            "sessions",
+            "invites",
+            "mandates",
+            "presence",
+            "pairing",
+            "handovers",
+        ] {
             if temp.table_exists(None, table).map_err(err)? {
                 temp.execute(&format!("DELETE FROM {table}"), [])
                     .map_err(err)?;

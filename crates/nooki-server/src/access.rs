@@ -25,6 +25,7 @@ pub(crate) fn init(conn: &Connection) -> Result<()> {
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,team TEXT,name TEXT,rights TEXT,version INTEGER DEFAULT 1,archived INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS grants(project TEXT,account TEXT,rights TEXT,PRIMARY KEY(project,account));
     CREATE TABLE IF NOT EXISTS invites(fingerprint BLOB PRIMARY KEY,project TEXT,rights TEXT,expires INTEGER,issuer TEXT,reference TEXT);
+    CREATE TABLE IF NOT EXISTS handovers(team TEXT PRIMARY KEY,project TEXT,issuer TEXT,account TEXT,expires INTEGER);
     CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY,actor TEXT,action TEXT,project TEXT,at INTEGER DEFAULT(unixepoch()));
     INSERT OR IGNORE INTO accounts VALUES('owner','Propriétaire');").map_err(err)
 }
@@ -217,12 +218,41 @@ impl Database {
             tx.execute("DELETE FROM pairing WHERE fingerprint=?", [proof])
                 .map_err(err)?;
             json!({"token":session(&tx,&account)?})
+        } else if action == "preview_invite" {
+            let proof = digest(field(&input, "invite")?);
+            let (preview,grant,modules,chat):(String,String,String,bool)=tx.query_row(
+                "SELECT json_object('team',t.name,'project',p.name,'expires',i.expires,'version',p.version),i.rights,p.rights,t.chat
+                 FROM invites i JOIN projects p ON p.id=i.project JOIN teams t ON t.id=p.team
+                 WHERE fingerprint=? AND expires>unixepoch() AND issuer=t.owner AND p.archived=0",
+                [proof],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(|_|"Invitation expirée ou indisponible")?;
+            let mut view: Value = serde_json::from_str(&preview).map_err(err)?;
+            let limit: Rights = serde_json::from_str(&modules).map_err(err)?;
+            let mut rights: Rights = serde_json::from_str(&grant).map_err(err)?;
+            for (key, value) in &mut rights {
+                *value = if key == "chat" && !chat {
+                    0
+                } else {
+                    (*value).min(*limit.get(key).unwrap_or(&0))
+                };
+            }
+            view["rights"] = json!(rights);
+            view
         } else if action == "accept" || action == "join" {
             if action == "join" && actor.is_none() {
                 return Err("Session expirée".into());
             }
             let proof = digest(field(&input, "invite")?);
             let (project,grant):(String,String)=tx.query_row("SELECT i.project,i.rights FROM invites i JOIN projects p ON p.id=i.project JOIN teams t ON t.id=p.team WHERE fingerprint=? AND expires>unixepoch() AND issuer=t.owner AND p.archived=0",[&proof],|r|Ok((r.get(0)?,r.get(1)?))).map_err(|_|"Invitation expirée ou indisponible")?;
+            if let Some(version) = input.get("version") {
+                let current: i64 = tx
+                    .query_row("SELECT version FROM projects WHERE id=?", [&project], |r| {
+                        r.get(0)
+                    })
+                    .map_err(err)?;
+                if version != &json!(current) {
+                    return Err("Droits modifiés. Vérifie de nouveau l’invitation.".into());
+                }
+            }
             let account = match actor {
                 Some(user) => user,
                 None => {
@@ -285,6 +315,14 @@ impl Database {
                     let mut access=access(&tx,&user,project)?;
                     access.archived|=frozen;
                     match action{
+                        "handover"=>{
+                            let issuer:String=tx.query_row("SELECT h.issuer FROM handovers h JOIN teams t ON h.team=t.id WHERE h.project=? AND h.account=? AND h.issuer=t.owner AND h.expires>unixepoch()",params![project,user],|r|r.get(0)).map_err(|_|DENIED)?;
+                            let accepted=input["accept"].as_bool().ok_or(DENIED)?;
+                            if accepted{transfer(&tx,project,&issuer,&user)?;}
+                            tx.execute("DELETE FROM handovers WHERE project=?",[project]).map_err(err)?;
+                            tx.execute("INSERT INTO audit(actor,action,project) VALUES(?,?,?)",params![user,if accepted{"accepted_transfer"}else{"declined_transfer"},project]).map_err(err)?;
+                            json!({})
+                        }
                         "leave" if !access.owner=>{
                             remove_member(&tx,project,&user)?;
                             tx.execute("UPDATE projects SET version=version+1 WHERE id=?",[project]).map_err(err)?;
@@ -308,6 +346,7 @@ impl Database {
                         "apply"=>crate::records::mutate(&tx,project,&user,&access,&input)?,
                         "policy"=>{
                             let mut result=json!({"version":access.version,"rights":access.rights,"owner":access.owner,"archived":access.archived,"repositories":access.repositories});
+                            result["handover"]=tx.query_row("SELECT EXISTS(SELECT 1 FROM handovers WHERE project=? AND account=? AND expires>unixepoch())",params![project,user],|r|r.get::<_,bool>(0)).map_err(err)?.into();
                             if access.owner{
                                 result["repoAccess"]=query(&tx,"SELECT json_object('repo',repo,'account',account) FROM repo_access WHERE project=?",[project])?;
                                 result["members"]=query(&tx,"SELECT json_object('id',a.id,'name',a.name,'rights',json(g.rights)) FROM accounts a JOIN grants g ON g.account=a.id WHERE g.project=?",[project])?;
@@ -329,7 +368,11 @@ impl Database {
                                 "modules"=>{tx.execute("UPDATE projects SET rights=? WHERE id=?",params![levels(&input["rights"])?,project]).map_err(err)?;},
                                 "grant"=>{tx.execute("UPDATE grants SET rights=? WHERE project=? AND account=?",params![levels(&input["rights"])?,project,field(&input,"account")?]).map_err(err)?;},
                                 "remove"=>remove_member(&tx,project,field(&input,"account")?)?,
-                                "transfer"=>transfer(&tx,project,&user,field(&input,"account")?)?,
+                                "transfer" if !access.archived=>{
+                                    let successor=field(&input,"account")?;
+                                    if successor==user || tx.execute("INSERT OR REPLACE INTO handovers SELECT p.team,p.id,?,g.account,unixepoch()+604800 FROM projects p JOIN grants g ON g.project=p.id WHERE p.id=? AND g.account=?",params![user,project,successor]).map_err(err)?!=1{return Err(DENIED.into())}
+                                },
+                                "cancel_transfer"=>{tx.execute("DELETE FROM handovers WHERE team=(SELECT team FROM projects WHERE id=?)",[project]).map_err(err)?;},
                                 "archive"=>{tx.execute("UPDATE projects SET archived=1-archived WHERE id=?",[project]).map_err(err)?;},
                                 "cancel"=>{tx.execute("DELETE FROM invites WHERE project=? AND reference=?",params![project,field(&input,"reference")?]).map_err(err)?;},
                                 "chat"=>{
@@ -378,6 +421,7 @@ fn remove_member(tx: &Transaction<'_>, project: &str, account: &str) -> Result<(
         "DELETE FROM presence WHERE project=? AND account=?",
         "DELETE FROM notice_read WHERE project=? AND account=?",
         "DELETE FROM muted WHERE project=? AND account=?",
+        "DELETE FROM handovers WHERE project=? AND account=?",
     ] {
         tx.execute(sql, params![project, account]).map_err(err)?;
     }
@@ -486,6 +530,22 @@ mod tests {
         let transfer = json!({"action":"policy_update","project":project,"version":version,"op":"transfer","account":list["user"]});
         assert!(db.action(user, transfer.clone()).is_err());
         db.action(&owner, transfer).unwrap();
+        assert!(
+            db.action(&owner, json!({"action":"policy","project":project}))
+                .unwrap()["owner"]
+                == true
+        );
+        assert!(db
+            .action(
+                &owner,
+                json!({"action":"handover","project":project,"accept":true})
+            )
+            .is_err());
+        db.action(
+            user,
+            json!({"action":"handover","project":project,"accept":true}),
+        )
+        .unwrap();
         assert_eq!(
             db.action(&owner, json!({"action":"list"})).unwrap()["projects"],
             json!([])
@@ -511,6 +571,14 @@ mod tests {
             )
             .unwrap();
         let accept = json!({"action":"accept","invite":code["invite"],"name":"Guest"});
+        let preview = json!({"action":"preview_invite","invite":code["invite"]});
+        let view = db.action("", preview.clone()).unwrap();
+        assert_eq!(view["rights"]["chat"], 0);
+        assert!(view.get("token").is_none());
+        let mut stale = accept.clone();
+        stale["version"] = json!(0);
+        assert!(db.action("", stale).is_err());
+        assert_eq!(view, db.action("", preview).unwrap());
         let reply = db.action("", accept.clone()).unwrap();
         let guest = reply["token"].as_str().unwrap();
         assert!(db.action("", accept).is_err());

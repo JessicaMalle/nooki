@@ -293,6 +293,24 @@ function admin(parent) {
     await refresh();
   };
   edit('Modules du projet', policy.modules, (rights) => update('modules', { rights }));
+  parent.append(button('Annuler le transfert en attente', () => update('cancel_transfer')));
+  for (const person of policy.members)
+    parent.append(
+      button(
+        'Proposer la responsabilité de toute l’équipe à ' +
+          person.name +
+          ' · ' +
+          person.id.slice(0, 8),
+        () => {
+          if (
+            confirm(
+              'Cette personne administrera tous les projets et vous quitterez l’équipe si elle accepte sous sept jours. Continuer ?'
+            )
+          )
+            return update('transfer', { account: person.id });
+        }
+      )
+    );
   parent.append(
     button(
       policy.chat ? 'Fermer la messagerie de l’équipe' : 'Activer la messagerie de l’équipe',
@@ -333,6 +351,21 @@ function render() {
     content = get('content');
   tabs.replaceChildren();
   content.replaceChildren();
+  if (policy.handover) {
+    content.append(
+      node(
+        'p',
+        'Vous êtes invité à administrer tous les projets de l’équipe. Le responsable actuel quittera l’équipe à votre acceptation.'
+      )
+    );
+    for (const accept of [true, false])
+      content.append(
+        button(accept ? 'Accepter la responsabilité' : 'Refuser', async () => {
+          await request('handover', { accept });
+          await load();
+        })
+      );
+  }
   const available = Object.keys(labels).filter((k) => policy.rights[k] > 0);
   if (policy.owner) available.push('admin');
   if (!available.includes(tab)) tab = available[0];
@@ -456,13 +489,44 @@ get('projects').onchange = () => {
   get('tabs').replaceChildren();
   refresh().catch(error);
 };
+async function previewInvite(invite, parent, accept) {
+  const view = await request('preview_invite', { invite });
+  const box = node('article');
+  box.append(
+    node('h3', view.team + ' · ' + view.project),
+    node('p', 'Expire le ' + new Date(view.expires * 1000).toLocaleString())
+  );
+  for (const [key, level] of Object.entries(view.rights))
+    box.append(
+      node(
+        'p',
+        labels[key] + ' · ' + ['Aucun', 'Lecture', 'Commentaire', 'Modification', 'Gestion'][level]
+      )
+    );
+  box.append(
+    button('Accepter l’invitation', async () => {
+      box.remove();
+      await accept(view.version);
+    }),
+    button('Annuler', () => box.remove())
+  );
+  parent.querySelector('article')?.remove();
+  parent.append(box);
+}
+get('login').oninput = () => get('login').querySelector('article')?.remove();
 get('login').onsubmit = async (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(event.currentTarget));
   const mode = event.submitter?.value || 'invite';
   try {
-    if (mode === 'invite')
-      await request('accept', { invite: data.code.trim(), name: data.name.trim() });
+    if (mode === 'invite') {
+      const invite = data.code.trim();
+      await previewInvite(invite, get('login'), async (version) => {
+        await request('accept', { invite, name: data.name.trim(), version });
+        await load();
+      });
+      return;
+    }
     if (mode === 'pair') await request('pair', { code: data.code.trim() });
     await load(mode === 'session' ? data.code.trim() : '');
   } catch (e) {
@@ -483,9 +547,11 @@ account.ontoggle = () => {
     [['invite', 'Invitation à un autre projet']],
     'Rejoindre avec ce compte',
     async ({ invite }) => {
-      await request('join', { invite });
-      account.open = false;
-      await load();
+      await previewInvite(invite, account, async (version) => {
+        await request('join', { invite, version });
+        account.open = false;
+        await load();
+      });
     }
   );
   const code = node('p');
