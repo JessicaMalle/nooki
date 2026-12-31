@@ -681,6 +681,52 @@ mod tests {
         assert!(db.action(&guest, stale).is_err());
     }
     #[test]
+    fn unfinished_upload_quota_is_released_on_revocation_and_departure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Database::open(dir.path()).unwrap();
+        let owner = db.owner_session().unwrap();
+        let project = db
+            .action(
+                &owner,
+                json!({"action":"create","team":"T","name":"Board","rights":{"file":4}}),
+            )
+            .unwrap()["project"]
+            .clone();
+        let invite = db
+            .action(
+                &owner,
+                json!({"action":"invite","project":project,"rights":{"file":3}}),
+            )
+            .unwrap();
+        let session = db
+            .action(
+                "",
+                json!({"action":"accept","invite":invite["invite"],"name":"Alex"}),
+            )
+            .unwrap();
+        let guest = session["token"].as_str().unwrap();
+        let account = db.action(guest, json!({"action":"list"})).unwrap()["user"].clone();
+        let chunk = |i| json!({"action":"upload","project":project,"id":format!("item-{i}"),"size":12000000,"offset":0,"chunk":"YQ"});
+        for i in 0..10 {
+            db.action(guest, chunk(i)).unwrap();
+        }
+        assert!(db.action(guest, chunk(10)).is_err());
+        let info = json!({"action":"diagnostics","project":project});
+        assert_eq!(
+            db.action(&owner, info.clone()).unwrap()["reserved"],
+            120000000
+        );
+        for level in [1, 3] {
+            let version = db.action(&owner, info.clone()).unwrap()["version"].clone();
+            db.action(&owner,json!({"action":"policy_update","project":project,"op":"grant","version":version,"account":account,"rights":{"file":level}})).unwrap();
+            assert_eq!(db.action(&owner, info.clone()).unwrap()["reserved"], 0);
+            assert_eq!(db.action(guest, chunk(0)).is_ok(), level == 3);
+        }
+        db.action(guest, json!({"action":"leave","project":project}))
+            .unwrap();
+        assert_eq!(db.action(&owner, info).unwrap()["reserved"], 0);
+    }
+    #[test]
     fn mentions_are_unique_across_sessions_and_diagnostics_are_restricted() {
         let dir = tempfile::tempdir().unwrap();
         let mut db = Database::open(dir.path()).unwrap();

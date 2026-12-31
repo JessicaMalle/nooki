@@ -448,6 +448,7 @@ fn remove_member(tx: &Transaction<'_>, project: &str, account: &str) -> Result<(
         return Err(DENIED.into());
     }
     for sql in [
+        "DELETE FROM blobs WHERE project=? AND owner=? AND NOT EXISTS(SELECT 1 FROM events WHERE project=blobs.project AND entity=blobs.id)",
         "DELETE FROM repo_access WHERE project=? AND account=?",
         "DELETE FROM mandates WHERE project=? AND issuer=?",
         "DELETE FROM presence WHERE project=? AND account=?",
@@ -473,6 +474,7 @@ fn transfer(tx: &Transaction<'_>, project: &str, owner: &str, successor: &str) -
         params![successor, team],
     )
     .map_err(err)?;
+    tx.execute("DELETE FROM blobs WHERE project IN (SELECT id FROM projects WHERE team=?) AND owner=? AND NOT EXISTS(SELECT 1 FROM events WHERE project=blobs.project AND entity=blobs.id)",params![team,owner]).map_err(err)?;
     for sql in [
         "DELETE FROM grants WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",
         "DELETE FROM assignments WHERE project IN (SELECT id FROM projects WHERE team=?) AND account IN (?,?)",

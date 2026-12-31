@@ -117,6 +117,14 @@ impl Replica {
                     ));
                 }
             }
+            // While offline a room may have closed and reopened, or its audience changed.
+            if !self.cursor.is_empty() {
+                for pending in &mut self.pending {
+                    if pending.change.edit.kind == "chat" && pending.blocked.is_none() {
+                        pending.blocked=Some(Outcome::Rejected("Accès modifiés. Vérifie les destinataires avant de renvoyer le message.".into()));
+                    }
+                }
+            }
             self.confirmed.clear();
         }
         for r in page.records {
@@ -395,6 +403,34 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+    #[test]
+    fn offline_chat_waits_for_review_after_policy_reset_even_if_chat_reopened() {
+        let mut r = Replica {
+            cursor: "host:1:12".into(),
+            ..Default::default()
+        };
+        let mut message = ticket("message");
+        message.kind = "chat".into();
+        let key = r.edit(message, vec![]).unwrap();
+        let other = r.edit(ticket("ticket"), vec![]).unwrap();
+        r.receive(
+            "p",
+            Page {
+                protocol: PROTOCOL,
+                scope: "p".into(),
+                from: r.cursor.clone(),
+                next: "host:3:12".into(),
+                reset: true,
+                records: vec![],
+            },
+        )
+        .unwrap();
+        let ready = r.dispatch(0, true);
+        assert_eq!(ready.len(), 1);
+        assert_eq!(ready[0].key, other);
+        r.retry(&key).unwrap();
+        assert_eq!(r.dispatch(0, false)[0].key, key);
     }
     #[test]
     fn restored_generation_needs_explicit_review_and_preserves_children() {
