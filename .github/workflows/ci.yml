@@ -57,6 +57,7 @@ jobs:
         run: |
           npm ci
           cargo build --locked -p nooki-server -p docnook-cli
+          node scripts/collaboration-https.mjs
           node scripts/test-collaboration.mjs --browser
       - name: Dogfood Nooki & DocNook CLI documentation check
         run: |

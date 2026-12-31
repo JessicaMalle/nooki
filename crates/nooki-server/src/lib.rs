@@ -256,7 +256,14 @@ impl Running {
     }
 }
 pub async fn start(dir: &Path, bind: SocketAddr, external: Option<String>) -> Result<Running> {
-    let listener = TcpListener::bind(bind).await.map_err(err)?;
+    let listener = TcpListener::bind(bind)
+        .await
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::AddrInUse => {
+                format!("Port {} déjà occupé. Choisis un autre port.", bind.port())
+            }
+            _ => format!("Impossible d’écouter sur {bind} : {error}"),
+        })?;
     let address = listener.local_addr().map_err(err)?;
     let origin = match external {
         Some(s) => {
