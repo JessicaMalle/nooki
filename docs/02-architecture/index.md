@@ -13,6 +13,8 @@ DocNook partage la même architecture desktop local-first que **NoteNook** et **
 
 ## Stack
 
+L'[architecture proposée pour Nooki Collaboration](../01-overview/collaboration/architecture.md) décrit séparément les évolutions du modèle de projet, du serveur et de la synchronisation.
+
 | Couche | Technologies |
 | --- | --- |
 | Shell Desktop | Tauri v2 (macOS Overlay titlebar, asset protocol) |
