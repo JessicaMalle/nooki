@@ -162,15 +162,40 @@ function renderRecord(parent, r, level) {
     );
   if (f.assignee) article.append(node('p', 'Responsable · ' + f.assignee));
   if (tab === 'ticket') {
+    const workflow = {
+      ...columns,
+      ...Object.fromEntries(
+        records.filter((r) => r.kind === 'column').map((c) => [c.id.slice(7), c.fields.title])
+      ),
+    };
+    const sprints = Object.fromEntries(
+      records
+        .filter((s) => s.kind === 'sprint' && (s.fields.state !== 'closed' || s.id === f.sprint))
+        .map((s) => [
+          s.id,
+          s.fields.title +
+            ' · ' +
+            { active: 'actif', planned: 'prévu', closed: 'clos' }[s.fields.state],
+        ])
+    );
     if (level >= 3)
       select(
         tools,
-        columns,
+        { '': 'Sans sprint', ...sprints },
+        f.sprint || '',
+        (sprint) => save({ ...r, fields: { ...f, sprint } }, r),
+        'Sprint de ' + f.title
+      );
+    else if (f.sprint) article.append(node('p', sprints[f.sprint] || f.sprint));
+    if (level >= 3)
+      select(
+        tools,
+        workflow,
         f.status,
         (status) => save({ ...r, fields: { ...f, status } }, r),
         'Statut de ' + f.title
       );
-    else article.append(node('p', columns[f.status]));
+    else article.append(node('p', workflow[f.status]));
   }
   if (tab === 'task') {
     article.append(node('p', f.done === 'yes' ? 'Terminée' : 'À faire'));

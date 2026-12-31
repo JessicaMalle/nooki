@@ -223,7 +223,9 @@ pub async fn collaboration_sync(scope: [String; 3], device: String, force: bool)
                 r.receive(project, page)?;
                 for p in &mut r.pending {
                     let edit = &p.change.edit;
-                    let (kind, level) = if edit.kind == "comment" {
+                    let (kind, level) = if matches!(edit.kind.as_str(), "column" | "sprint") {
+                        ("ticket", 4)
+                    } else if edit.kind == "comment" {
                         (
                             edit.fields
                                 .get("module")

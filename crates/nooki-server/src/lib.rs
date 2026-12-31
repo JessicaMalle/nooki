@@ -2,6 +2,7 @@
 mod access;
 mod agents;
 pub mod journal;
+mod planning;
 mod profiles;
 mod records;
 mod repositories;

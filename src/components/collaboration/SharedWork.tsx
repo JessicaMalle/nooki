@@ -13,6 +13,7 @@ import {
 import type { Connection, Rights, Send } from './Teams';
 import { Contents } from './Contents';
 import { Discussion, Inbox } from './Discussion';
+import { Planning, workflow } from './Planning';
 import { Repositories, Mandates, type Repository } from './Repositories';
 
 export type Save = (record: SharedRecord) => Promise<void>;
@@ -21,7 +22,6 @@ export function createRecord(kind: string, fields: Record<string, string>): Shar
 }
 export const fieldStyle =
   'min-w-0 w-full text-xs p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]';
-const columns = { backlog: 'Backlog', todo: 'À faire', doing: 'En cours', done: 'Terminé' };
 export function Comments({
   item,
   records,
@@ -85,12 +85,15 @@ export function Board({
   level: number;
 }) {
   const [sprint, setSprint] = useState('');
+  const { columns, limits, sprints, labels } = workflow(records);
+  const available = sprints.filter((s) => s.fields.state !== 'closed');
   const [title, setTitle] = useState('');
   const items = records.filter(
     (r) => r.kind === 'ticket' && (!sprint || r.fields.sprint === sprint)
   );
   return (
     <section className="space-y-3">
+      {level >= 4 && <Planning records={records} save={save} />}
       <div className="flex gap-2">
         {level >= 3 && (
           <form
@@ -99,7 +102,11 @@ export function Board({
               e.preventDefault();
               if (title.trim()) {
                 await save(
-                  createRecord('ticket', { title: title.trim(), status: 'backlog', sprint })
+                  createRecord('ticket', {
+                    title: title.trim(),
+                    status: 'backlog',
+                    sprint: available.some((s) => s.id === sprint) ? sprint : '',
+                  })
                 );
                 setTitle('');
               }
@@ -123,15 +130,10 @@ export function Board({
           onChange={(e) => setSprint(e.target.value)}
         >
           <option value="">Tous les sprints</option>
-          {[
-            ...new Set(
-              records
-                .filter((r) => r.kind === 'ticket')
-                .map((r) => r.fields.sprint)
-                .filter(Boolean)
-            ),
-          ].map((s) => (
-            <option key={s}>{s}</option>
+          {[...labels].map(([id, title]) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
           ))}
         </select>
       </div>
@@ -140,7 +142,7 @@ export function Board({
           <div key={id} className="rounded-xl p-2 bg-[var(--bg-elevated)] space-y-2">
             <h3 className="font-medium text-xs px-1">
               {label} · {items.filter((t) => t.fields.status === id).length}
-              {id === 'doing' ? '/3' : ''}
+              {limits[id] ? '/' + limits[id] : ''}
             </h3>
             {items
               .filter((t) => t.fields.status === id)
@@ -197,7 +199,6 @@ export function Board({
                       {Object.entries({
                         title: 'Titre',
                         assignee: 'Responsable',
-                        sprint: 'Sprint',
                         priority: 'Priorité',
                         description: 'Description',
                       }).map(([k, v]) => (
@@ -211,6 +212,26 @@ export function Board({
                           />
                         </label>
                       ))}
+                      <label>
+                        Sprint
+                        <select
+                          className={fieldStyle}
+                          name="sprint"
+                          disabled={level < 3}
+                          defaultValue={t.fields.sprint ?? ''}
+                        >
+                          <option value="">Sans sprint</option>
+                          {[...labels]
+                            .filter(
+                              ([id]) => id === t.fields.sprint || available.some((s) => s.id === id)
+                            )
+                            .map(([id, title]) => (
+                              <option key={id} value={id}>
+                                {title}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
                       {level >= 3 && <button className={action}>Enregistrer</button>}
                     </form>
                     <Comments item={t} save={save} records={records} enabled={level >= 2} />
@@ -310,15 +331,20 @@ export function SharedWork({
     };
   }, [scope, sync, connection.device]);
   const save: Save = async (record) => {
-    const parent = replica.pending
-      .slice()
-      .reverse()
-      .find((p) => p.change.edit.id === record.fields.parent);
+    const parents = [
+      record.fields.parent,
+      record.fields.ticket,
+      record.fields.sprint,
+      'column:' + record.fields.status,
+    ];
+    const dependencies = replica.pending
+      .filter((p) => parents.includes(p.change.edit.id))
+      .map((p) => p.change.key);
     try {
       const updated = await local(scope, {
         type: 'edit',
         record,
-        dependencies: parent ? [parent.change.key] : [],
+        dependencies,
       });
       setReplica(updated);
       void sync();

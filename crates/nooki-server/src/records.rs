@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 fn module(r: &Record) -> &str {
     match r.kind.as_str() {
+        "column" | "sprint" => "ticket",
         "comment" => r
             .fields
             .get("module")
@@ -51,7 +52,17 @@ fn validate(
         || r.fields.len() > 32
         || !matches!(
             r.kind.as_str(),
-            "ticket" | "task" | "comment" | "page" | "note" | "file" | "chat" | "portal" | "git"
+            "ticket"
+                | "task"
+                | "comment"
+                | "page"
+                | "note"
+                | "file"
+                | "chat"
+                | "portal"
+                | "git"
+                | "column"
+                | "sprint"
         )
     {
         return Err("Objet invalide".into());
@@ -275,21 +286,11 @@ fn validate(
             return Err(DENIED.into());
         }
     }
+    if matches!(r.kind.as_str(), "column" | "sprint") {
+        crate::planning::validate(tx, project, r, old)?;
+    }
     if r.kind == "ticket" {
-        let status = r
-            .fields
-            .get("status")
-            .and_then(Value::as_str)
-            .unwrap_or("backlog");
-        if !matches!(status, "backlog" | "todo" | "doing" | "done") {
-            return Err("Colonne inconnue".into());
-        }
-        if !r.deleted && status == "doing" {
-            let count:i64=tx.query_row("SELECT count(*) FROM events e WHERE project=?1 AND entity<>?2 AND revision=(SELECT max(revision) FROM events WHERE project=?1 AND entity=e.entity) AND json_extract(body,'$.kind')='ticket' AND json_extract(body,'$.deleted')=0 AND json_extract(body,'$.fields.status')='doing'",params![project,r.id],|row|row.get(0)).map_err(err)?;
-            if count >= 3 {
-                return Err("La colonne En cours est pleine".into());
-            }
-        }
+        crate::planning::ticket(tx, project, r, old)?;
         if old.is_none() {
             let number:i64=tx.query_row("SELECT count(*)+1 FROM events WHERE project=? AND revision=1 AND json_extract(body,'$.kind')='ticket'",[project],|row|row.get(0)).map_err(err)?;
             r.fields
@@ -316,7 +317,14 @@ pub fn mutate(
     {
         return Err("Identifiants ou dépendances invalides".into());
     }
-    let level = if matches!(edit.kind.as_str(), "comment" | "chat" | "portal") {
+    if (edit.id.starts_with("column:") && edit.kind != "column")
+        || (edit.id.starts_with("sprint:") && edit.kind != "sprint")
+    {
+        return Err(DENIED.into());
+    }
+    let level = if matches!(edit.kind.as_str(), "column" | "sprint") {
+        4
+    } else if matches!(edit.kind.as_str(), "comment" | "chat" | "portal") {
         2
     } else {
         3
