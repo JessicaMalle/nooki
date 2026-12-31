@@ -26,6 +26,7 @@ pub(crate) fn init(conn: &Connection) -> Result<()> {
     CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,owner TEXT,chat INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,team TEXT,name TEXT,rights TEXT,version INTEGER DEFAULT 1,archived INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS grants(project TEXT,account TEXT,rights TEXT,PRIMARY KEY(project,account));
+    CREATE TABLE IF NOT EXISTS memberships(project TEXT,account TEXT,epoch TEXT,PRIMARY KEY(project,account));
     CREATE TABLE IF NOT EXISTS invites(fingerprint BLOB PRIMARY KEY,project TEXT,rights TEXT,expires INTEGER,issuer TEXT,reference TEXT);
     CREATE TABLE IF NOT EXISTS handovers(team TEXT PRIMARY KEY,project TEXT,issuer TEXT,account TEXT,expires INTEGER);
     CREATE TABLE IF NOT EXISTS profiles(project TEXT,name TEXT,rights TEXT,PRIMARY KEY(project,name));
@@ -277,6 +278,12 @@ impl Database {
             .map_err(|_| "Cette personne a déjà accès au projet")?;
             tx.execute("DELETE FROM invites WHERE fingerprint=?", [proof])
                 .map_err(err)?;
+            // A device can miss both a removal and the new invitation while offline.
+            tx.execute(
+                "INSERT OR REPLACE INTO memberships VALUES(?,?,?)",
+                params![project, account, id()],
+            )
+            .map_err(err)?;
             tx.execute(
                 "UPDATE projects SET version=version+1 WHERE id=?",
                 [&project],
@@ -394,6 +401,7 @@ impl Database {
                                 "cancel"=>{tx.execute("DELETE FROM invites WHERE project=? AND reference=?",params![project,field(&input,"reference")?]).map_err(err)?;},
                                 "chat"=>{
                                     tx.execute("UPDATE teams SET chat=1-chat WHERE id=(SELECT team FROM projects WHERE id=?)",[project]).map_err(err)?;
+                                    tx.execute("DELETE FROM presence WHERE project IN (SELECT id FROM projects WHERE team=(SELECT team FROM projects WHERE id=?))",[project]).map_err(err)?;
                                     tx.execute("UPDATE projects SET version=version+1 WHERE team=(SELECT team FROM projects WHERE id=?) AND id<>?",[project,project]).map_err(err)?;
                                 },
                                 _=>return Err(DENIED.into())
@@ -408,6 +416,7 @@ impl Database {
                                 _=>{}
                             }
                             tx.execute("UPDATE projects SET version=version+1 WHERE id=?",[project]).map_err(err)?;
+                            tx.execute("DELETE FROM presence WHERE project=?1 AND NOT EXISTS(SELECT 1 FROM projects p JOIN teams t ON t.id=p.team LEFT JOIN grants g ON g.project=p.id AND g.account=presence.account WHERE p.id=?1 AND p.archived=0 AND t.chat=1 AND json_extract(p.rights,'$.chat')>0 AND (presence.account=t.owner OR json_extract(g.rights,'$.chat')>0))",[project]).map_err(err)?;
                             tx.execute("DELETE FROM blobs WHERE project=?1 AND NOT EXISTS(SELECT 1 FROM events WHERE project=?1 AND entity=blobs.id) AND NOT EXISTS(SELECT 1 FROM projects p JOIN teams t ON p.team=t.id LEFT JOIN grants g ON g.project=p.id AND g.account=blobs.owner WHERE p.id=?1 AND p.archived=0 AND json_extract(p.rights,'$.file')>=3 AND (t.owner=blobs.owner OR json_extract(g.rights,'$.file')>=3))",[project]).map_err(err)?;
                             tx.execute("INSERT INTO audit(actor,action,project) VALUES(?,?,?)",params![user,field(&input,"op")?,project]).map_err(err)?;
                             json!({})
@@ -448,6 +457,7 @@ fn remove_member(tx: &Transaction<'_>, project: &str, account: &str) -> Result<(
         return Err(DENIED.into());
     }
     for sql in [
+        "DELETE FROM memberships WHERE project=? AND account=?",
         "DELETE FROM blobs WHERE project=? AND owner=? AND NOT EXISTS(SELECT 1 FROM events WHERE project=blobs.project AND entity=blobs.id)",
         "DELETE FROM repo_access WHERE project=? AND account=?",
         "DELETE FROM mandates WHERE project=? AND issuer=?",

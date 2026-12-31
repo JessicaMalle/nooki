@@ -4,6 +4,8 @@ mod agents;
 mod archive;
 mod chat;
 pub mod journal;
+#[cfg(test)]
+mod lifecycle;
 mod planning;
 mod profiles;
 mod records;

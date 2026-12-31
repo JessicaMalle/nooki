@@ -106,15 +106,18 @@ impl Replica {
             return Err("Page incompatible ou périmée".into());
         }
         if page.reset {
-            // Policy changes use the same generation. Restores do not. In the
-            // latter case the remote receipts may have rolled back as well.
+            // A restore or a new membership invalidates automatic replay.
             if !self.cursor.is_empty()
                 && self.cursor.split(':').next() != page.next.split(':').next()
             {
+                let reason =
+                    if self.cursor.split(['/', ':']).next() == page.next.split(['/', ':']).next() {
+                        "Nouvelle adhésion. Vérifie le brouillon avant de le renvoyer."
+                    } else {
+                        "Serveur restauré. Vérifie le brouillon avant de le renvoyer."
+                    };
                 for pending in &mut self.pending {
-                    pending.blocked = Some(Outcome::Rejected(
-                        "Serveur restauré. Vérifie le brouillon avant de le renvoyer.".into(),
-                    ));
+                    pending.blocked = Some(Outcome::Rejected(reason.into()));
                 }
             }
             // While offline a room may have closed and reopened, or its audience changed.

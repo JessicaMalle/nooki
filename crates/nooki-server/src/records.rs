@@ -576,7 +576,7 @@ pub fn changes(
     input: &Value,
 ) -> Result<Value> {
     let generation: String = tx
-        .query_row("SELECT v FROM meta WHERE k='generation'", [], |r| r.get(0))
+        .query_row("SELECT v||coalesce((SELECT '/'||epoch FROM memberships WHERE project=? AND account=?),'') FROM meta WHERE k='generation'", params![project,user], |r| r.get(0))
         .map_err(err)?;
     let from = input["cursor"].as_str().unwrap_or_default();
     let prefix = format!("{}:{}:", generation, access.version);
