@@ -26,7 +26,7 @@ export function AddProjectModal({
   onOpenScanModal,
   onAdded,
 }: AddProjectModalProps) {
-  const [tab, setTab] = useState<AddTab>(initial === 'local' || initial === 'init' ? initial : 'clone');
+  const [tab, setTab] = useState<AddTab>(initial === 'github' || initial === 'gitnook' ? 'clone' : initial);
   const [provider, setProvider] = useState<'github' | 'gitnook' | 'url'>(
     initial === 'gitnook' ? 'gitnook' : 'github'
   );
@@ -41,13 +41,13 @@ export function AddProjectModal({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || (tab !== 'clone' && tab !== 'init')) return;
     setError(null);
     api
       .getDefaultCloneDir()
-      .then((d) => setParentDir(d))
+      .then((d) => setParentDir((current) => current || d))
       .catch(() => {});
-  }, [open]);
+  }, [open, tab]);
 
   return (
     <Modal open={open} onClose={onClose} title="Ajouter un projet" maxWidth="max-w-xl">

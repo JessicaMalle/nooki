@@ -145,13 +145,13 @@ function pickInitialTarget(cfg: NookiConfig): ActiveNavTarget {
       if (found.kind === 'grimoire' && cfg.modules.grimoires) {
         return { kind: 'space', spaceId: found.id };
       }
-      if (found.kind === 'project' && (cfg.modules.git || cfg.modules.docs || cfg.modules.tickets || cfg.modules.terminal)) {
+      if (found.kind === 'project' && (cfg.modules.git || cfg.modules.docs || cfg.modules.tickets || cfg.modules.tasks || cfg.modules.terminal)) {
         return { kind: 'space', spaceId: found.id };
       }
     }
   }
   const firstProject = cfg.spaces.find((s) => s.kind === 'project');
-  if (firstProject && (cfg.modules.git || cfg.modules.docs || cfg.modules.tickets || cfg.modules.terminal)) {
+  if (firstProject && (cfg.modules.git || cfg.modules.docs || cfg.modules.tickets || cfg.modules.tasks || cfg.modules.terminal)) {
     return { kind: 'space', spaceId: firstProject.id };
   }
   const firstGrimoire = cfg.spaces.find((s) => s.kind === 'grimoire');
@@ -705,7 +705,7 @@ export function App() {
                   }
                 >
                   {activeTarget.kind === 'projects' &&
-                    (config.modules.git || config.modules.docs || config.modules.terminal) && (
+                    (config.modules.git || config.modules.docs || config.modules.tickets || config.modules.tasks || config.modules.terminal) && (
                     <ProjectsHubView
                       projects={projectSpaces}
                       groups={config.project_groups ?? []}
@@ -867,7 +867,7 @@ export function App() {
                       </p>
                     </div>
                     <div className="flex flex-wrap justify-center gap-2">
-                      {(config.modules.git || config.modules.docs) && (
+                      {(config.modules.git || config.modules.docs || config.modules.tickets || config.modules.tasks || config.modules.terminal) && (
                         <button
                           type="button"
                           onClick={() => setAddProjectOpen(true)}

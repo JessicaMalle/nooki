@@ -16,7 +16,7 @@ L’identité Git est facultative au démarrage. Le nom et le courriel apparaît
 
 ## Créer un projet sans Git et associer des dépôts
 
-Depuis **Ajouter un projet → Sans Git**, saisis le nom et choisis **Créer le projet**. Les documents utilisent un dossier interne de Nooki et le tableau est privé. Aucun dépôt Git n'est initialisé. Pour travailler dans un dossier existant avec ou sans Git, choisis **Dossier local**.
+Au premier lancement, choisis **Créer un projet sans Git**. Tu peux aussi passer par **Ajouter un projet → Sans Git**. Saisis le nom et choisis **Créer le projet**. Les documents utilisent un dossier interne de Nooki et le tableau est privé. Aucun dépôt Git n'est initialisé. Pour travailler dans un dossier existant avec ou sans Git, choisis **Dossier local**.
 
 Dans le projet, **Associer un dossier ou dépôt** ajoute un dossier de travail existant. Sélectionne la racine du clone. Le sélecteur **Dossier actif** change la cible de Git, de la documentation et du terminal dans la fenêtre courante. Les tickets et tâches restent ceux du projet principal. Pour éviter une cible ambiguë, utilise la vue Git du dossier au lieu des raccourcis de la zone de notification.
 

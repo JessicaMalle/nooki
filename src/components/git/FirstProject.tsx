@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, FolderOpen, GitBranch, Server, FolderPlus } from 'lucide-react';
+import { ArrowRight, FolderOpen, GitBranch, Server, FolderPlus, PanelsTopLeft } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { api } from '@/lib/tauri';
 import { action, inputStyle, primary } from '@/components/forge/ConnectAccount';
 
-export type ProjectAction = 'local' | 'init' | 'github' | 'gitnook';
+export type ProjectAction = 'empty' | 'local' | 'init' | 'github' | 'gitnook';
 const choices = [
+  ['empty', 'Créer un projet sans Git', 'Commencer hors ligne et associer des dossiers plus tard.', PanelsTopLeft],
+  ['local', 'Ouvrir un projet local', 'Choisir un dossier ou importer plusieurs projets.', FolderOpen],
   ['github', 'Connecter GitHub', 'Rechercher et cloner mes dépôts.', GitBranch],
   [
     'gitnook',
@@ -13,8 +15,7 @@ const choices = [
     'Serveur auto-hébergé uniquement. Nooki ne fournit pas de serveur.',
     Server,
   ],
-  ['local', 'Ouvrir un projet local', 'Choisir un dossier ou importer plusieurs projets.', FolderOpen],
-  ['init', 'Créer un projet', 'Initialiser un dépôt Git sur cet appareil.', FolderPlus],
+  ['init', 'Créer un dépôt Git', 'Initialiser un dépôt sur cet appareil.', FolderPlus],
 ] as const;
 
 export function CommitIdentity({ onSaved }: { onSaved?: () => void }) {
@@ -87,16 +88,20 @@ export function FirstProject({
   choose: (action: ProjectAction) => void;
   skip: () => void;
 }) {
+  const [identityOpen, setIdentityOpen] = useState(false);
   return (
     <Modal title="Ton premier projet" open onClose={skip} maxWidth="max-w-xl">
       <div className="flex flex-col p-5 gap-4 overflow-auto max-h-[75vh]">
         <p className="text-sm text-[var(--text-secondary)]">
           Git est inclus dans Nooki. Tu peux aussi travailler sans compte.
         </p>
-        <details className="rounded-xl bg-[var(--bg-elevated)] p-3 text-xs">
+        <details
+          onToggle={(event) => setIdentityOpen(event.currentTarget.open)}
+          className="rounded-xl bg-[var(--bg-elevated)] p-3 text-xs"
+        >
           <summary className="cursor-pointer font-medium">Configurer mon identité Git · Facultatif</summary>
           <div className="mt-3">
-            <CommitIdentity />
+            {identityOpen && <CommitIdentity />}
           </div>
         </details>
         <div className="grid grid-cols-2 gap-3">

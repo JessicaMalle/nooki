@@ -1147,7 +1147,7 @@ export function NookiRail({
     return map;
   }, [projectGroups]);
 
-  const showProjectsZone = modules.git || modules.docs;
+  const showProjectsZone = modules.git || modules.docs || modules.tickets || modules.tasks || modules.terminal;
   const showMindZone = modules.sanctuary || modules.tasks || modules.grimoires;
   const activeSpaceId = activeTarget.kind === 'space' ? activeTarget.spaceId : null;
 
