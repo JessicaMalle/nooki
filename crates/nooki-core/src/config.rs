@@ -117,9 +117,18 @@ pub fn load_nooki_config() -> Result<NookiConfig, String> {
     let mut cfg: NookiConfig = serde_json::from_str(&raw)
         .map_err(|e| format!("Configuration Nooki JSON invalide: {e}"))?;
 
-    if crate::credentials::contains_plaintext(&cfg) {
+    if cfg.config_version > CURRENT_CONFIG_VERSION {
+        return Err(
+            "Configuration créée avec une version plus récente de Nooki. Mise à jour requise."
+                .into(),
+        );
+    }
+    let contained_secrets = crate::credentials::contains_plaintext(&cfg);
+    if contained_secrets {
         crate::credentials::prepare(&mut cfg, None, &crate::secrets::OsKeyringSecretStore::new())?;
-        save_nooki_config(&cfg)?;
+        if cfg.config_version == CURRENT_CONFIG_VERSION {
+            save_nooki_config(&cfg)?;
+        }
     }
 
     // Automatic backup before bumping config schema version across app updates
@@ -136,11 +145,16 @@ pub fn load_nooki_config() -> Result<NookiConfig, String> {
                 )?;
             }
             if !backup.exists() {
-                write_atomic(
-                    &backup,
-                    &serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?,
-                    Some(0o600),
-                )?;
+                // Preserve unrecognized settings and original formatting when
+                // possible, but never copy an old plaintext credential.
+                let bytes = if contained_secrets {
+                    serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?
+                } else {
+                    raw.into_bytes()
+                };
+                write_atomic(&backup, &bytes, Some(0o600))?;
+            } else if !backup.is_file() {
+                return Err("Destination de sauvegarde occupée".into());
             }
         }
         cfg.config_version = CURRENT_CONFIG_VERSION;
@@ -227,6 +241,28 @@ mod tests {
         let migrated = fs::read(&cfg_file).unwrap();
         load_nooki_config().unwrap();
         assert_eq!(migrated, fs::read(&cfg_file).unwrap());
+
+        let legacy = r#"{"config_version":1,"unknown_setting":"keep","spaces":[{"kind":"project","id":"p","name":"Board","path":"missing","group_id":"g","linked_grimoire_id":"notes"}]}"#;
+        fs::write(&cfg_file, legacy).unwrap();
+        let backup = tmp.path().join("config.v1.bak.json");
+        fs::create_dir(&backup).unwrap();
+        assert!(load_nooki_config().is_err());
+        assert_eq!(fs::read_to_string(&cfg_file).unwrap(), legacy);
+        fs::remove_dir(&backup).unwrap();
+        for _ in 0..2 {
+            let config = load_nooki_config().unwrap();
+            assert_eq!(config.spaces.len(), 1);
+            assert_eq!(config.spaces[0].id, "p");
+            assert_eq!(
+                config.spaces[0].linked_grimoire_id.as_deref(),
+                Some("notes")
+            );
+            assert_eq!(fs::read_to_string(&backup).unwrap(), legacy);
+        }
+        let future = r#"{"config_version":9999}"#;
+        fs::write(&cfg_file, future).unwrap();
+        assert!(load_nooki_config().is_err());
+        assert_eq!(fs::read_to_string(&cfg_file).unwrap(), future);
 
         unsafe {
             match prev {

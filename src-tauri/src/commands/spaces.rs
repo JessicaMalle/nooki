@@ -81,6 +81,7 @@ pub fn save_nooki_config_cmd(
     config.commit_email = previous.commit_email;
     config.ssh = previous.ssh;
     config.spaces = previous.spaces;
+    config.config_version = previous.config_version;
     config.project_layouts = previous.project_layouts;
     save_nooki_config(&config)?;
     if !config.modules.terminal {
@@ -180,6 +181,14 @@ pub fn change_project_root(
     }
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
+    let old_path = root_id.as_ref().and_then(|id| {
+        cfg.project_layouts
+            .get(&project_id)?
+            .roots
+            .iter()
+            .find(|r| &r.id == id)
+            .map(|r| r.path.clone())
+    });
     if let Some(id) = &root_id {
         if terminal.count_active_sessions_for_space(id) > 0 {
             return Err("Ferme les terminaux de ce dossier avant de le retirer.".into());
@@ -198,6 +207,9 @@ pub fn change_project_root(
     save_nooki_config(&cfg)?;
     if let Some(old) = root_id {
         watcher.suspend_space_watch(&old);
+    }
+    if let Some(path) = old_path {
+        deny_removed_assets(&app, &cfg, &path)?;
     }
     broadcast_sync(&app, "nooki:config-updated", &cfg);
     Ok(target)
@@ -290,13 +302,29 @@ pub fn add_multiple_repos(app: AppHandle, paths: Vec<String>) -> Result<Vec<Repo
     Ok(added)
 }
 
+fn deny_removed_assets(app: &AppHandle, cfg: &NookiConfig, path: &str) -> Result<(), String> {
+    if !cfg
+        .spaces
+        .iter()
+        .chain(cfg.project_layouts.values().flat_map(|l| &l.roots))
+        .any(|s| Path::new(&s.path).starts_with(path))
+    {
+        app.asset_protocol_scope()
+            .forbid_directory(path, true)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn remove_repo(
     app: AppHandle,
+    watcher: State<'_, MultiSpaceWatcher>,
     terminal: State<'_, Arc<TerminalManager>>,
     repo_id: String,
 ) -> Result<NookiConfig, String> {
     terminal.close_space_sessions(&repo_id);
+    watcher.suspend_space_watch(&repo_id);
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
     if let Some(icon) = cfg
@@ -307,17 +335,23 @@ pub fn remove_repo(
     {
         delete_icon_file(&icon);
     }
-    if let Some(space) = cfg.spaces.iter().find(|s| s.id == repo_id) {
-        app.asset_protocol_scope()
-            .forbid_directory(&space.path, true)
-            .map_err(|e| e.to_string())?;
-    }
+    let mut removed = cfg
+        .spaces
+        .iter()
+        .filter(|s| s.id == repo_id)
+        .map(|s| s.path.clone())
+        .collect::<Vec<_>>();
     if let Some(layout) = cfg.project_layouts.remove(&repo_id) {
         for root in layout.roots {
             terminal.close_space_sessions(&root.id);
+            watcher.suspend_space_watch(&root.id);
+            removed.push(root.path);
         }
     }
     cfg.spaces.retain(|s| s.id != repo_id);
+    for path in removed {
+        deny_removed_assets(&app, &cfg, &path)?;
+    }
     for s in &mut cfg.spaces {
         if s.linked_grimoire_id.as_deref() == Some(repo_id.as_str()) {
             s.linked_grimoire_id = None;

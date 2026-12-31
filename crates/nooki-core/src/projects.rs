@@ -177,6 +177,40 @@ mod tests {
             .exists());
     }
     #[test]
+    fn two_clones_back_to_zero_preserves_documents_and_indexes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut cfg = NookiConfig::default();
+        let project = create(&mut cfg, tmp.path(), "Projet").unwrap();
+        let docs = Path::new(&cfg.spaces[0].path).join("draft.md");
+        std::fs::write(&docs, "offline").unwrap();
+        let mut ids = vec![];
+        for name in ["service", "interface"] {
+            let path = tmp.path().join(name);
+            std::fs::create_dir_all(path.join(".git")).unwrap();
+            std::fs::write(path.join(".git/index"), name).unwrap();
+            std::fs::write(path.join("local.md"), "uncommitted").unwrap();
+            ids.push(attach(&mut cfg, &project, &path, None).unwrap());
+        }
+        let mut cfg: NookiConfig =
+            serde_json::from_slice(&serde_json::to_vec(&cfg).unwrap()).unwrap();
+        for id in ids {
+            let root = super::root(&cfg, &id).unwrap().clone();
+            detach(&mut cfg, &project, &id).unwrap();
+            let dir = Path::new(&root.path);
+            assert_eq!(
+                std::fs::read_to_string(dir.join(".git/index")).unwrap(),
+                root.name
+            );
+            assert_eq!(
+                std::fs::read_to_string(dir.join("local.md")).unwrap(),
+                "uncommitted"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(docs).unwrap(), "offline");
+        assert!(cfg.project_layouts[&project].roots.is_empty());
+        assert!(managed(&cfg, &project))
+    }
+    #[test]
     fn old_project_remains_primary_across_attach_move_and_detach() {
         let tmp = tempfile::tempdir().unwrap();
         let mut cfg:NookiConfig=serde_json::from_str(r#"{"config_version":1,"spaces":[{"kind":"project","id":"legacy","name":"Board","path":"missing","group_id":"g","linked_grimoire_id":"notes"}]}"#).unwrap();
