@@ -1,7 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { synchronize,rememberScope } from './sync';
-import { api } from '@/lib/tauri';
-import type { Ticket } from '@/types';
+import { LocalCopies } from './LocalCopies';
 import { action, primary } from '@/components/forge/ConnectAccount';
 import { local, Queue, visibleRecords, type Scope, type SharedRecord, type Replica } from './Replica';
 import type { Connection, Rights, Send } from './Teams';
@@ -54,6 +53,7 @@ export function Board({records,save,level}:{records:SharedRecord[];save:Save;lev
           <article key={t.id} className="bg-[var(--bg-surface)] p-2 space-y-2 rounded-lg text-xs break-words">
             <span className="text-[var(--text-muted)]">{t.fields.number??'~'+t.id.slice(0,6)} {t.fields.assignee}</span>
             <p className="font-medium">{t.fields.title}</p>
+            {t.fields.blockedBy?.split(',').map(id=>records.find(r=>r.kind==='ticket'&&r.id===id)).filter(Boolean).map(r=><p key={r!.id}>Dépend de {r!.fields.number} · {r!.fields.title}</p>)}
             <select className={fieldStyle} aria-label={'Statut · '+t.fields.title} disabled={level<3} value={id} onChange={e=>void save({...t,fields:{...t.fields,status:e.target.value}})}>
               {Object.entries(columns).map(([k,v])=><option value={k} key={k}>{v}</option>)}
             </select>
@@ -82,7 +82,6 @@ export function SharedWork({connection,project,localId,send}:{connection:Connect
   const [online,setOnline]=useState(false);
   const [error,setError]=useState('');
   const [task,setTask]=useState('');
-  const [preview,setPreview]=useState<Ticket[]>([]);
   const [repositories,setRepositories]=useState<Repository[]>([]);
   const lock=useRef(false);
   const sync=useCallback(async(force=false)=>{
@@ -130,17 +129,27 @@ export function SharedWork({connection,project,localId,send}:{connection:Connect
     {(rights.agent??0)>=3 && (rights.ticket??0)>=3 && online && <Mandates records={records} send={send}/>}
     <Contents send={send} records={records} rights={rights} save={save}/>
     {!!rights.chat && <Discussion records={records} user={connection.user} project={project} rights={rights} send={send} save={save}/>}
-    {(rights.ticket??0)>=4 && <details>
-      <summary>Copier des tickets locaux dans le projet partagé</summary>
-      <p className="text-xs">Choisis les tickets à copier. Les originaux resteront indépendants. Vérifie les informations avant publication.</p>
-      <button className={action} onClick={()=>void api.ticketsGetBoard(localId).then(s=>setPreview(s.tickets)).catch(e=>setError(String(e)))}>Prévisualiser</button>
-      {preview.map(t=><div className="p-2" key={t.id}><b>{t.id} · {t.title}</b><p>{t.description}</p>
-        <button className={action} disabled={records.some(r=>r.fields.source===t.id)} onClick={()=>void save(createRecord('ticket',{title:t.title,description:t.description,source:t.id,status:'backlog'}))}>Copier le titre et la description</button></div>)}
-    </details>}
+    <LocalCopies rights={rights} localId={localId} records={records} commit={async items=>{
+      setReplica(await local(scope,{type:'import',records:items}));void sync();
+    }}/>
     {!!rights.task && <details open><summary>Tâches partagées</summary>
-      {records.filter(r=>r.kind==='task').map(t=><label key={t.id} className="block py-1 text-xs">
+      {records.filter(r=>r.kind==='task').map(t=><div key={t.id} className="block py-1 text-xs"><label>
         <input type="checkbox" checked={t.fields.done==='yes'} disabled={rights.task!<3} onChange={e=>void save({...t,fields:{...t.fields,done:e.target.checked?'yes':'no'}})}/> {t.fields.title}
-      </label>)}
+      </label>
+      <details><summary>{t.fields.assignee||'Détails et commentaires'}</summary>
+        {rights.task!>=3&&<form key={t.revision} className="flex gap-2" onSubmit={async e=>{
+          e.preventDefault();await save({...t,fields:{...t.fields,...Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>}});
+        }}>
+          <input name="assignee" className={fieldStyle} defaultValue={t.fields.assignee} placeholder="Responsable"/>
+          {!!rights.ticket&&<select name="ticket" className={fieldStyle} defaultValue={t.fields.ticket}>
+            <option value="">Sans ticket</option>
+            {records.filter(r=>r.kind==='ticket'&&r.revision).map(r=><option key={r.id} value={r.id}>{r.fields.number} · {r.fields.title}</option>)}
+          </select>}
+          <button className={action}>Enregistrer</button>
+        </form>}
+        <p>{records.find(r=>r.kind==='ticket'&&r.id===t.fields.ticket)?.fields.title}</p>
+        <Comments item={t} save={save} records={records} enabled={rights.task!>=2}/>
+      </details></div>)}
       {rights.task>=3 && <form className="flex gap-2 mt-2" onSubmit={async e=>{
         e.preventDefault();if(!task.trim())return;
         await save(createRecord('task',{title:task.trim(),done:'no'}));setTask('');

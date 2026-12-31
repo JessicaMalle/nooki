@@ -18,7 +18,7 @@ export interface Replica {
   cursor: string;
   pending: Pending[];
 }
-type Action = { type: 'read' } | {type:'retry'|'discard';key:string} | { type: 'edit'; record: SharedRecord; dependencies?: string[] } |
+type Action = { type: 'read' } | {type:'import';records:SharedRecord[]} | {type:'retry'|'discard';key:string} | { type: 'edit'; record: SharedRecord; dependencies?: string[] } |
   { type: 'resolve'; key: string; record: SharedRecord };
 export const local = (scope: Scope, action: Action) =>
   invoke<Replica>('collaboration_local', { scope, action });

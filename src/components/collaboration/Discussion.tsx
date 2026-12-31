@@ -59,14 +59,15 @@ export function Discussion({records,user,project,rights,send,save}:{
           {visible.map(m=><article key={m.id} className="rounded-lg p-2 text-xs bg-[var(--bg-elevated)] break-words">
             <span className="text-[var(--text-muted)]">{people.find(p=>p.id===m.fields.author)?.name??m.fields.author??'En attente'} · {m.fields.sent?new Date(m.fields.sent).toLocaleString(): 'Local'}</span>
             <p>{m.fields.title}</p>
-            {(rights.ticket??0)>=3&&<button className={action} onClick={()=>setDraft(m.fields.title)}>Préparer un ticket</button>}
+            {((rights.ticket??0)>=3||(rights.task??0)>=3)&&<button className={action} onClick={()=>setDraft(m.fields.title)}>Préparer une copie</button>}
           </article>)}
         </div>
         {draft && <div>
-          <label>Texte à publier à tous les lecteurs du tableau
+          <label>Texte à publier à tous les lecteurs du module choisi
             <input className={fieldStyle} value={draft} onChange={e=>setDraft(e.target.value)}/>
           </label>
-          <button className={action} onClick={()=>void save(createRecord('ticket',{title:draft,status:'backlog'})).then(()=>setDraft(''))}>Publier le ticket</button>
+          {(rights.ticket??0)>=3&&<button className={action} onClick={()=>void save(createRecord('ticket',{title:draft,status:'backlog'})).then(()=>setDraft(''))}>Publier le ticket</button>}
+          {(rights.task??0)>=3&&<button className={action} onClick={()=>void save(createRecord('task',{title:draft,done:'no'})).then(()=>setDraft(''))}>Publier la tâche</button>}
           <button className={action} onClick={()=>setDraft('')}>Annuler</button>
         </div>}
         {(rights.chat??0)>=2 && <form className="flex items-center gap-2" onSubmit={async e=>{

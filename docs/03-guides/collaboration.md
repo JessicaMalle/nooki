@@ -53,6 +53,14 @@ Ouvrir chaque projet partagé une première fois en ligne. Sur Desktop, une modi
 
 En cas de conflit, comparer la base, sa version et la version serveur. Les changements indépendants continuent de partir. Si le serveur a été restauré, vérifier chaque brouillon suspendu avant de le renvoyer. Pour supprimer une série de brouillons dépendants, commencer par le dernier. Une révocation connue retire les copies confirmées du périmètre concerné. Les brouillons locaux restent sur le poste.
 
+## Choisir les données à publier
+
+Dans **Copier des données locales dans le projet partagé**, sélectionner les tickets et cocher individuellement les commentaires à publier. Les dépendances entre tickets sélectionnés sont réécrites vers leurs nouveaux identifiants. Les copies arrivent dans le backlog. Les fichiers, les branches, les auteurs d'origine et les liens vers les tickets absents ne sont pas repris. Les outils locaux continuent d'écrire dans le tableau local.
+
+On peut aussi copier le texte et l'état d'une tâche ou préparer une copie éditable d'une note personnelle. Vérifier les liens privés éventuellement présents dans le texte avant de confirmer. Une tâche partagée peut être attribuée et liée à un ticket déjà synchronisé.
+
+L'export JSON en ligne contient un manifeste, les éléments confirmés accessibles et les fichiers encodés en base64. Les messages, le portail et les brouillons locaux en sont exclus. L'export est interrompu si le projet change pendant sa création. Garder une sauvegarde de l'instance pour une restauration complète.
+
 ## Vérifier le portail Web
 
 Ouvrir l'origine du service dans un navigateur. Les deux modes d'hébergement fournissent la même application. Pour un client, activer **Portail client** au niveau du projet et créer une invitation avec le niveau commentaire uniquement sur ce module. Les demandes sont visibles par les participants de ce portail. Créer un projet restreint distinct pour chaque client si leurs échanges doivent rester séparés.

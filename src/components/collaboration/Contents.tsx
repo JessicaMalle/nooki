@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { collectArchive } from './archive';
 import { action, primary } from '@/components/forge/ConnectAccount';
 import type { SharedRecord } from './Replica';
 import type { Rights, Send } from './Teams';
@@ -36,13 +37,16 @@ export function Contents({records,rights,send,save}:{records:SharedRecord[];righ
   const [history,setHistory]=useState<SharedRecord[]>([]);
   const [status,setStatus]=useState('');
   const [progress,setProgress]=useState<number|null>(null);
-  const docs=records.filter(r=>r.kind==='page'||r.kind==='note');
+  const [query,setQuery]=useState('');
+  const [exporting,setExporting]=useState(false);
+  const docs=records.filter(r=>(r.kind==='page'||r.kind==='note') && [r.fields.title,r.fields.body].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const current=draft && rights[draft.kind as keyof Rights]?draft:null;
   const open=(record:SharedRecord)=>{setDraft(record);setHistory([]);};
   return <section className="space-y-2">
     {status && <p role="status">{status}</p>}
     {!!(rights.page||rights.note)&&<details open>
       <summary>Documents et carnets partagés</summary>
+      <input placeholder="Rechercher dans les pages et notes visibles" className={fieldStyle} value={query} onChange={e=>setQuery(e.target.value)}/>
       <div className="grid grid-cols-[180px_1fr] gap-3 my-2">
         <div className="space-y-1">
           {(['page','note'] as const).map(kind=> <div key={kind}>
@@ -77,6 +81,8 @@ export function Contents({records,rights,send,save}:{records:SharedRecord[];righ
         download(r.fields.title,new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))]));
       }).catch(e=>setStatus(String(e)))}>{r.fields.title} ↓</button>)}
     </details>}
-    <button className={action} onClick={()=>download('projet.json',new Blob([JSON.stringify(records,null,2)],{type:'application/json'}))}>Exporter les données visibles (JSON hors fichiers)</button>
+    <button className={action} disabled={exporting} onClick={()=>{setExporting(true);setStatus('');
+      void collectArchive(send).then(archive=>download('projet.json',new Blob([JSON.stringify(archive,null,2)],{type:'application/json'}))).catch(e=>setStatus(String(e))).finally(()=>setExporting(false));
+    }}>Exporter les données confirmées avec fichiers (hors messagerie et portail)</button>
   </section>;
 }

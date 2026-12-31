@@ -20,6 +20,27 @@ pub struct Replica {
 }
 
 impl Replica {
+    /// Called inside Store::update. Commit the entire selection, including
+    /// dependencies, before attempting any network operation.
+    pub fn import(&mut self, records: Vec<Record>) -> Result<()> {
+        for record in records {
+            if record.revision != 0
+                || self.confirmed.contains_key(&record.id)
+                || self.pending.iter().any(|p| p.change.edit.id == record.id)
+            {
+                return Err("Import déjà présent".into());
+            }
+            let deps = record
+                .fields
+                .get("parent")
+                .and_then(|v| v.as_str())
+                .and_then(|id| self.pending.iter().find(|p| p.change.edit.id == id))
+                .map(|p| vec![p.change.key.clone()])
+                .unwrap_or_default();
+            self.edit(record, deps)?;
+        }
+        Ok(())
+    }
     pub fn edit(&mut self, edit: Record, mut dependencies: Vec<String>) -> Result<String> {
         let mut base = self.confirmed.get(&edit.id).cloned();
         if let Some(last) = self
@@ -301,6 +322,26 @@ mod tests {
             fields: Default::default(),
             deleted: false,
         }
+    }
+    #[test]
+    fn interrupted_import_has_no_partial_local_effect() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Store::open(&dir.path().join("import.db")).unwrap();
+        let scope = ["s", "a", "p"];
+        assert!(db
+            .update(scope, |r| r.import(vec![ticket("a"), ticket("a")]))
+            .is_err());
+        let mut comment = ticket("c");
+        comment.kind = "comment".into();
+        comment.fields.insert("parent".into(), "a".into());
+        db.update(scope, |r| r.import(vec![ticket("a"), comment]))
+            .unwrap();
+        db.update(scope, |r| {
+            assert_eq!(r.dispatch(0, true).len(), 1);
+            assert_eq!(r.pending[1].change.dependencies[0], r.pending[0].change.key);
+            Ok(())
+        })
+        .unwrap();
     }
     #[test]
     fn restored_generation_needs_explicit_review_and_preserves_children() {

@@ -59,7 +59,9 @@ fn validate(
     if r.fields
         .get("title")
         .and_then(Value::as_str)
-        .is_none_or(|s| s.trim().is_empty() || s.len() > 500)
+        .is_none_or(|s| {
+            s.trim().is_empty() || s.chars().count() > if r.kind == "comment" { 32000 } else { 500 }
+        })
     {
         return Err("Titre invalide".into());
     }
@@ -183,9 +185,49 @@ fn validate(
         );
     }
     if r.kind == "file" {
-        let complete:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM blobs WHERE project=? AND id=? AND owner=? AND length(data)=size)",params![project,r.id,user],|row|row.get(0)).map_err(err)?;
-        if !complete || old.is_some() {
+        use base64::Engine;
+        if old.is_some() {
             return Err("Fichier incomplet ou déjà publié".into());
+        }
+        let data: String = tx
+            .query_row(
+                "SELECT data FROM blobs WHERE project=? AND id=? AND owner=? AND length(data)=size",
+                params![project, r.id, user],
+                |row| row.get(0),
+            )
+            .map_err(|_| "Fichier incomplet")?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|_| "Contenu invalide")?;
+        let hash = ring::digest::digest(&ring::digest::SHA256, &bytes)
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        if r.id != hash || bytes.is_empty() {
+            return Err("Empreinte du fichier incorrecte".into());
+        }
+        r.fields.insert("hash".into(), hash.into());
+        r.fields
+            .insert("size".into(), bytes.len().to_string().into());
+    }
+    if r.kind == "task" {
+        if let Some(ticket) = r
+            .fields
+            .get("ticket")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            if old.and_then(|prev| prev.fields.get("ticket")) != r.fields.get("ticket") {
+                let linked = journal::read(tx, project, ticket, None)?.ok_or(DENIED)?;
+                if linked.kind != "ticket"
+                    || linked.deleted
+                    || linked.fields.contains_key("internal")
+                    || !visible(access, &linked, user)
+                {
+                    return Err(DENIED.into());
+                }
+            }
         }
     }
     if r.kind == "comment" {
@@ -502,12 +544,13 @@ mod tests {
             )
             .unwrap()["project"]
             .clone();
+        let hash = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb";
         let mut part =
-            json!({"action":"upload","id":"f","project":project,"chunk":"YQ","offset":0,"size":4});
+            json!({"action":"upload","id":hash,"project":project,"chunk":"YQ","offset":0,"size":4});
         for _ in 0..2 {
             assert_eq!(db.action(&admin, part.clone()).unwrap()["offset"], 2);
         }
-        let publish = json!({"action":"apply","project":project,"change":{"key":"o","edit":{"kind":"file","revision":0,"id":"f","fields":{"title":"a"}}}});
+        let publish = json!({"action":"apply","project":project,"change":{"key":"o","edit":{"kind":"file","revision":0,"id":hash,"fields":{"title":"a"}}}});
         assert!(db.action(&admin, publish.clone()).is_err());
         part["offset"] = 2.into();
         part["chunk"] = "==".into();
@@ -516,7 +559,7 @@ mod tests {
         assert_eq!(
             db.action(
                 &admin,
-                json!({"action":"download","id":"f","project":project})
+                json!({"action":"download","id":hash,"project":project})
             )
             .unwrap()["data"],
             "YQ=="

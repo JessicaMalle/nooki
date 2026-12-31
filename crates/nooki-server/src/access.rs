@@ -262,6 +262,7 @@ impl Database {
                                 _=>{}
                             }
                             tx.execute("UPDATE projects SET version=version+1 WHERE id=?",[project]).map_err(err)?;
+                            tx.execute("DELETE FROM blobs WHERE project=?1 AND NOT EXISTS(SELECT 1 FROM events WHERE project=?1 AND entity=blobs.id) AND NOT EXISTS(SELECT 1 FROM projects p JOIN teams t ON p.team=t.id LEFT JOIN grants g ON g.project=p.id AND g.account=blobs.owner WHERE p.id=?1 AND p.archived=0 AND json_extract(p.rights,'$.file')>=3 AND (t.owner=blobs.owner OR json_extract(g.rights,'$.file')>=3))",[project]).map_err(err)?;
                             tx.execute("INSERT INTO audit(actor,action,project) VALUES(?,?,?)",params![user,field(&input,"op")?,project]).map_err(err)?;
                             json!({})
                         }

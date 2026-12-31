@@ -144,6 +144,9 @@ pub async fn collaboration_host(
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LocalAction {
     Read,
+    Import {
+        records: Vec<Record>,
+    },
     Retry {
         key: String,
     },
@@ -294,6 +297,7 @@ pub async fn collaboration_local(scope: [String; 3], action: LocalAction) -> Res
         store()?.update(scope.each_ref().map(String::as_str), |r| {
             match action {
                 LocalAction::Read => {}
+                LocalAction::Import { records } => r.import(records)?,
                 LocalAction::Retry { key } => r.retry(&key)?,
                 LocalAction::Discard { key } => r.discard(&key)?,
                 LocalAction::Edit {
