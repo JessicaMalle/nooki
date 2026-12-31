@@ -43,6 +43,41 @@ fn mark_and_watch_board(watcher: &MultiSpaceWatcher, space_id: &str, board_dir: 
 }
 
 #[tauri::command]
+pub fn collaboration_board(
+    space_id: String,
+    operation: String,
+    scope: [String; 3],
+    expected: Option<[String; 2]>,
+) -> Result<Option<[String; 2]>, String> {
+    use nooki_tickets::store::{set_shared_board, shared_board};
+    let cfg = load_nooki_config()?;
+    let (_, board, _) = resolve_project_board(&cfg, &space_id)?;
+    match operation.as_str() {
+        "read" => {}
+        "detach" => set_shared_board(&board, expected, None)?,
+        "activate" => {
+            let mut store = nooki_collab::replica::Store::open(
+                &nooki_core::config::nooki_config_dir()?.join("replicas.sqlite"),
+            )?;
+            store.update(scope.each_ref().map(String::as_str), |r| {
+                if !r.pending.is_empty()
+                    || !r.confirmed.values().any(|t| {
+                        !t.deleted && t.kind == "ticket" && t.fields.contains_key("source")
+                    })
+                {
+                    return Err(
+                        "Confirme la synchronisation des tickets copiés avant la bascule.".into(),
+                    );
+                }
+                set_shared_board(&board, None, Some([scope[0].clone(), scope[2].clone()]))
+            })?;
+        }
+        _ => return Err("Opération inconnue".into()),
+    }
+    shared_board(&board)
+}
+
+#[tauri::command]
 pub fn tickets_get_board(
     space_id: String,
     filter: Option<TicketFilter>,

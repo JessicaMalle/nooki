@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Users } from 'lucide-react';
 import { Teams } from './Teams';
+import { BoardLink } from './BoardLink';
 import { Modal } from '@/components/ui/Modal';
 import { primary, action } from '@/components/forge/ConnectAccount';
 
@@ -109,6 +110,7 @@ export function Collaboration({ projectId }: { projectId: string }) {
             </p>
           )}
           <Teams address={address} projectId={projectId} />
+          {open && <BoardLink localId={projectId} />}
         </div>
       </Modal>
     </>

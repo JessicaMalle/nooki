@@ -14,6 +14,7 @@ import type { Connection, Rights, Send } from './Teams';
 import { Contents } from './Contents';
 import { Discussion, Inbox } from './Discussion';
 import { Planning, workflow } from './Planning';
+import { BoardLink } from './BoardLink';
 import { Repositories, Mandates, type Repository } from './Repositories';
 
 export type Save = (record: SharedRecord) => Promise<void>;
@@ -415,6 +416,12 @@ export function SharedWork({
           void sync();
         }}
       />
+      {rights.ticket === 4 &&
+        online &&
+        replica.pending.length === 0 &&
+        Object.values(replica.confirmed).some(
+          (r) => r.kind === 'ticket' && !r.deleted && r.fields.source
+        ) && <BoardLink localId={localId} scope={scope} />}
       {!!rights.task && (
         <details open>
           <summary>Tâches partagées</summary>

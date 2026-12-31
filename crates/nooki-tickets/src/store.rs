@@ -19,10 +19,72 @@ use crate::models::{
 
 static BOARD_LOCK: Mutex<()> = Mutex::new(());
 
-fn lock_boards() -> Result<MutexGuard<'static, ()>, String> {
-    BOARD_LOCK
+fn lock_boards() -> Result<(MutexGuard<'static, ()>, fs::File), String> {
+    let guard = BOARD_LOCK
         .lock()
-        .map_err(|_| "Verrou Kanban tickets corrompu".to_string())
+        .map_err(|_| "Verrou Kanban tickets corrompu".to_string())?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(nooki_config_dir()?.join("boards.lock"))
+        .map_err(|e| e.to_string())?;
+    lock.try_lock()
+        .map_err(|_| "Un autre processus modifie le tableau.".to_string())?;
+    Ok((guard, lock))
+}
+
+type Bindings = std::collections::BTreeMap<PathBuf, [String; 2]>;
+fn bindings() -> Result<Bindings, String> {
+    match fs::read(nooki_config_dir()?.join("shared-boards.json")) {
+        Ok(raw) => serde_json::from_slice(&raw).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Bindings::new()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+fn canonical_board(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_owned())
+}
+fn check_writable(board: &Path) -> Result<(), String> {
+    if bindings()?.contains_key(&canonical_board(board)) {
+        return Err(
+            "Tableau local en lecture seule. Utilise le tableau partagé dans Équipe.".into(),
+        );
+    }
+    Ok(())
+}
+fn lock_writable(board: &Path) -> Result<(MutexGuard<'static, ()>, fs::File), String> {
+    let guard = lock_boards()?;
+    check_writable(board)?;
+    Ok(guard)
+}
+
+/// This association is per installation. It never writes metadata into the worktree.
+pub fn shared_board(board: &Path) -> Result<Option<[String; 2]>, String> {
+    Ok(bindings()?.remove(&canonical_board(board)))
+}
+
+pub fn set_shared_board(
+    board: &Path,
+    expected: Option<[String; 2]>,
+    next: Option<[String; 2]>,
+) -> Result<(), String> {
+    let _guard = lock_boards()?;
+    let mut map = bindings()?;
+    let key = board
+        .canonicalize()
+        .map_err(|_| "Tableau local introuvable")?;
+    if map.remove(&key) != expected {
+        return Err("Association modifiée. Actualise le tableau.".into());
+    }
+    if let Some(target) = next {
+        map.insert(key, target);
+    }
+    write_atomic(
+        &nooki_config_dir()?.join("shared-boards.json"),
+        &serde_json::to_vec_pretty(&map).map_err(|e| e.to_string())?,
+        Some(0o600),
+    )
 }
 
 fn now_iso() -> String {
@@ -157,6 +219,7 @@ pub fn ensure_board_initialized(
     board_dir: &Path,
     project_name_hint: &str,
 ) -> Result<BoardConfig, String> {
+    check_writable(board_dir)?;
     let cfg_path = board_config_path(board_dir);
     let t_dir = tickets_dir(board_dir);
     if cfg_path.is_file() {
@@ -183,7 +246,7 @@ fn write_board_config_unchecked(board_dir: &Path, cfg: &BoardConfig) -> Result<(
 }
 
 pub fn save_board_config(board_dir: &Path, cfg: &BoardConfig) -> Result<BoardConfig, String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let mut sanitized = cfg.clone();
     let key = derive_project_key(&sanitized.project_key);
     sanitized.project_key = key;
@@ -503,7 +566,7 @@ pub fn create_ticket(
     project_name_hint: &str,
     input: CreateTicketInput,
 ) -> Result<Ticket, String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let title = input.title.trim();
     if title.is_empty() {
         return Err("Le titre du ticket est obligatoire".to_string());
@@ -614,7 +677,7 @@ pub fn update_ticket(
     ticket_id: &str,
     patch: UpdateTicketInput,
 ) -> Result<Ticket, String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let cfg = load_board_config(board_dir, project_name_hint);
     let mut ticket = find_ticket_unchecked(board_dir, ticket_id)?;
 
@@ -735,7 +798,7 @@ pub fn move_ticket(
     comment: Option<String>,
     author: Option<String>,
 ) -> Result<MoveTicketResult, String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let cfg = load_board_config(board_dir, project_name_hint);
     let Some(col) = cfg.column_by_id(target_status) else {
         return Err(format!("Colonne cible inconnue: {target_status}"));
@@ -816,7 +879,7 @@ pub fn reorder_column_tickets(
     status: &str,
     ordered_ids: &[String],
 ) -> Result<(), String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let cfg = load_board_config(board_dir, project_name_hint);
     if cfg.column_by_id(status).is_none() {
         return Err(format!("Colonne inconnue: {status}"));
@@ -845,7 +908,7 @@ pub fn reorder_column_tickets(
 }
 
 pub fn delete_ticket(board_dir: &Path, ticket_id: &str) -> Result<(), String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let all = read_all_tickets_unchecked(board_dir);
     let target_norm = normalize_ticket_id(ticket_id);
     let target = all
@@ -893,7 +956,7 @@ pub fn claim_ticket(
     branch: Option<String>,
     force: bool,
 ) -> Result<Ticket, String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let agent = agent_name.trim();
     if agent.is_empty() {
         return Err("Le nom de l'agent (`agent_name`) est obligatoire".to_string());
@@ -993,7 +1056,7 @@ pub fn release_ticket_lock(
     ticket_id: &str,
     reason: Option<String>,
 ) -> Result<Ticket, String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let mut ticket = find_ticket_unchecked(board_dir, ticket_id)?;
     let prev_agent = ticket.agent_lock.take().map(|l| l.agent);
     let now = now_iso();
@@ -1026,7 +1089,7 @@ pub fn add_comment(
     ticket_id: &str,
     input: AddCommentInput,
 ) -> Result<Ticket, String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let body = input.body.trim();
     if body.is_empty() {
         return Err("Le contenu du commentaire est vide".to_string());
@@ -1057,7 +1120,7 @@ pub fn complete_ticket(
     ticket_id: &str,
     input: CompleteTicketInput,
 ) -> Result<Ticket, String> {
-    let _guard = lock_boards()?;
+    let _guard = lock_writable(board_dir)?;
     let summary = input.summary.trim();
     if summary.is_empty() {
         return Err("Le résumé d'implémentation (`summary`) est obligatoire".to_string());
@@ -1138,6 +1201,8 @@ pub fn migrate_storage_mode(
     let from_dir = resolve_board_dir(repo_root, Some(space_id), from_mode)?;
     let to_dir = resolve_board_dir(repo_root, Some(space_id), to_mode)?;
 
+    check_writable(&from_dir)?;
+    check_writable(&to_dir)?;
     if from_mode == to_mode || from_dir == to_dir {
         return Ok(to_dir);
     }
@@ -1251,6 +1316,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(blocker.id, "MYAPP-001");
+        let target = ["https://studio.example".to_string(), "test".to_string()];
+        set_shared_board(&board, None, Some(target.clone())).unwrap();
+        assert!(set_shared_board(&board, None, None).is_err());
+        assert!(delete_ticket(&board, &blocker.id).is_err());
+        assert!(save_board_config(&board, &load_board_config(&board, "my-app")).is_err());
+        assert!(get_ticket_detail(&board, "my-app", &blocker.id).is_ok());
+        set_shared_board(&board, Some(target), None).unwrap();
         assert_eq!(blocker.status, "backlog");
 
         let child = create_ticket(
