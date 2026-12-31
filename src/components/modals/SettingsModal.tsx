@@ -1,3 +1,5 @@
+import { ConnectAccount, guidance, type Provider } from '../forge/ConnectAccount';
+import { CommitIdentity } from '../git/FirstProject';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   Check,
@@ -142,6 +144,7 @@ export function SettingsModal({
   const [refreshingCli, setRefreshingCli] = useState(false);
   const [testingGn, setTestingGn] = useState(false);
   const [gnStatus, setGnStatus] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState<Provider | null>(null);
   const [testingGh, setTestingGh] = useState(false);
   const [ghStatus, setGhStatus] = useState<string | null>(null);
   const [reindexing, setReindexing] = useState(false);
@@ -167,6 +170,7 @@ export function SettingsModal({
       setPreview(null);
       setPreviewIconId(null);
       setError(null);
+      setConnecting(null);
       setGnStatus(null);
       setGhStatus(null);
       api
@@ -1041,6 +1045,42 @@ export function SettingsModal({
 
           {tab === 'servers' && (
             <div className="space-y-5">
+              <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] p-4">
+                <h3 className="font-semibold text-sm">Connecter un compte</h3>
+                <div className="flex flex-wrap gap-2">
+                  {(['github', 'gitnook'] as const).map((p) => (
+                    <button
+                      type="button"
+                      className="px-3 py-2 rounded-lg border border-[var(--border-subtle)] cursor-pointer"
+                      key={p}
+                      aria-pressed={p === connecting}
+                      onClick={() => setConnecting(p === connecting ? null : p)}
+                    >
+                      {p === 'github' ? 'GitHub' : 'GitNook · Auto-hébergé'}
+                    </button>
+                  ))}
+                </div>
+                {connecting && (
+                  <ConnectAccount
+                    key={connecting}
+                    provider={connecting}
+                    onDone={async () => {
+                      const cfg = await api.getNookiConfig();
+                      setDraft((d) => ({
+                        ...d,
+                        [connecting]: cfg[connecting],
+                        stored_secrets: { ...d.stored_secrets, [connecting]: true },
+                      }));
+                      setConnecting(null);
+                      onToast?.('Compte connecté · @' + cfg[connecting].username);
+                    }}
+                  />
+                )}
+                <details>
+                  <summary className="cursor-pointer">Identité Git</summary>
+                  <CommitIdentity />
+                </details>
+              </section>
               {/* GitNook Self-Hosted Server */}
               <div
                 className="p-4 rounded-2xl border space-y-3 bg-[var(--bg-canvas)]"
@@ -1049,7 +1089,7 @@ export function SettingsModal({
                 <div className="flex items-center justify-between">
                   <div className="font-semibold text-sm flex items-center gap-2">
                     <Globe className="w-4 h-4 text-[var(--accent)]" />
-                    Serveur GitNook (self-hosted)
+                    GitNook · Serveur auto-hébergé uniquement
                   </div>
                   <button
                     type="button"
@@ -1058,10 +1098,7 @@ export function SettingsModal({
                       setTestingGn(true);
                       setGnStatus(null);
                       try {
-                        const info = await api.testGitNookConnection(
-                          draft.gitnook.url,
-                          draft.gitnook.token
-                        );
+                        const info = await api.testGitNookConnection(draft.gitnook.url, draft.gitnook.token);
                         setDraft((d) => ({
                           ...d,
                           gitnook: {
@@ -1075,7 +1112,7 @@ export function SettingsModal({
                           `Connecté en tant que @${info.username}${info.version ? ` (v${info.version})` : ''}`
                         );
                       } catch (e) {
-                        setGnStatus(`Erreur : ${String(e)}`);
+                        setGnStatus(guidance(e));
                       } finally {
                         setTestingGn(false);
                       }
@@ -1083,7 +1120,11 @@ export function SettingsModal({
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border hover:bg-[var(--bg-elevated)] cursor-pointer disabled:opacity-50"
                     style={{ borderColor: 'var(--border-strong)' }}
                   >
-                    {testingGn ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3 text-[var(--accent)]" />}
+                    {testingGn ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Check className="w-3 h-3 text-[var(--accent)]" />
+                    )}
                     Tester la connexion
                   </button>
                 </div>
@@ -1164,24 +1205,17 @@ export function SettingsModal({
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="font-semibold text-sm">GitHub (CLI `gh` ou PAT)</div>
+                  <div className="font-semibold text-sm">GitHub · Réglages avancés</div>
                   <div className="flex gap-1.5">
                     <button
                       type="button"
                       onClick={async () => {
                         try {
                           const det = await api.detectGitHubConfig();
-                          setDraft((d) => ({
-                            ...d,
-                            github: {
-                              ...d.github,
-                              username: det.username || d.github.username,
-                            },
-                          }));
                           setGhStatus(
-                            det.detected && det.username
-                              ? `Détecté (@${det.username} via ${det.source})`
-                              : 'Aucune session gh/SSH détectée'
+                            det.gh_installed
+                              ? 'GitHub CLI détecté. Choisis GitHub ci-dessus pour confirmer le compte.'
+                              : 'GitHub CLI facultatif. Connecte GitHub dans le navigateur ou relance la détection après installation.'
                           );
                         } catch (e) {
                           setGhStatus(String(e));
@@ -1202,7 +1236,7 @@ export function SettingsModal({
                           setDraft((d) => ({ ...d, github: { ...d.github, username: user } }));
                           setGhStatus(`Connecté à GitHub en tant que @${user}`);
                         } catch (e) {
-                          setGhStatus(`Erreur : ${String(e)}`);
+                          setGhStatus(guidance(e));
                         } finally {
                           setTestingGh(false);
                         }

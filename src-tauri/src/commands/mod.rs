@@ -2,6 +2,7 @@ pub mod docs;
 pub mod forge;
 pub mod git;
 pub mod notes;
+pub mod setup;
 pub mod spaces;
 pub mod ssh;
 pub mod terminal;

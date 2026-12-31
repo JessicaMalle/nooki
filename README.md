@@ -11,7 +11,7 @@
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/security.yml/badge.svg?branch=main" alt="Security Audit" /></a>
     <a href="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml"><img src="https://github.com/JessicaMalle/nooki/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL" /></a>
-    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://badgen.net/badge/release/v0.7.2/blue" alt="Latest Release" /></a>
+    <a href="https://github.com/JessicaMalle/nooki/releases/latest"><img src="https://img.shields.io/github/v/release/JessicaMalle/nooki?label=release" alt="Latest Release" /></a>
     <a href="LICENSE"><img src="https://badgen.net/badge/license/MIT/purple" alt="MIT License" /></a>
   </p>
 </div>
@@ -23,6 +23,17 @@
 <p align="center">
   <img src="docs/assets/nooki-preview.png" alt="Nooki desktop workspace showing project rail, multi-remote Git diff, docs, Kanban tickets, terminal, SSH/SFTP, and linked Grimoire" width="100%" />
 </p>
+
+## Your first project
+
+Install [Nooki](https://github.com/JessicaMalle/nooki/releases/latest) and choose **Dev Studio** or **Suite Complète**. Git comes with the desktop app. You can skip setup and come back through **Ajouter un projet**.
+
+1. Open a local folder, create a repository or choose **Cloner**. Add a commit name and email if needed. Existing Git identities take priority.
+2. For **GitHub**, confirm a local GitHub CLI session, Git credential or personal token. If you just installed GitHub CLI, switch back to Nooki or select **Vérifier à nouveau**. The official 0.8.0 packages do not enable GitHub browser sign-in.
+3. For **GitNook**, enter the HTTPS address of your **self-hosted** server. Nooki has no default GitNook instance. Browser pairing needs the [server update](integrations/gitnook/README.md). Older servers work with a personal token.
+4. Search by owner or repository name, check the destination folder and select **Cloner et ouvrir**. Choose **Ouvrir** for a project Nooki already knows. You can also paste an HTTPS or SSH URL.
+
+[Guide de démarrage en français](docs/03-guides/getting-started.md)
 
 ## Screenshots
 
@@ -95,7 +106,7 @@ Grab the latest build from the **[Releases](https://github.com/JessicaMalle/nook
 │   ├── nooki-tickets/      # Per-project Kanban ticket store, sprint views & agent skill
 │   ├── nooki-terminal/     # Safe cross-platform PTY session manager
 │   ├── nooki-ssh/          # Hardened SSH/SFTP Finder, DevOps, tunnels & remote Git
-│   ├── nooki-forge/        # Self-hosted GitNook connector
+│   ├── nooki-forge/        # GitHub and self-hosted GitNook connectors
 │   ├── docnook-core/       # Documentation engine, link checker & local MCP server
 │   └── docnook-cli/        # `nooki` and `docnook` CLI binaries
 ├── website/                # Static landing page (GitHub Pages)
@@ -131,6 +142,21 @@ npm run audit
 # Build a local desktop bundle
 npm run tauri build
 ```
+
+### First-run integrations
+
+Packaged builds include Git from [dugite-native](https://github.com/desktop/dugite-native/releases/tag/v2.56.1-1). The Tauri build hook downloads and verifies the pinned archive before bundling it. For cross-builds set `NOOKI_BUNDLE_TARGET` to the release target triple. The supported builds are Windows x64, Linux x64 and macOS arm64. Development uses system Git when the bundled runtime is absent.
+
+For GitHub sign-in, register a GitHub App that supports installation by the intended accounts. Enable Device Flow and grant repository Contents read and write with Metadata read. Users choose the repositories when installing the app. User tokens are limited by the permissions of both the installation and the user. Configure these **public** values before building.
+
+| Local environment | GitHub Actions repository variable | Value |
+| --- | --- | --- |
+| `NOOKI_GITHUB_CLIENT_ID` | `NOOKI_GITHUB_CLIENT_ID` | Client ID of the GitHub App |
+| `VITE_GITHUB_APP_SLUG` | `NOOKI_GITHUB_APP_SLUG` | App slug from its public installation URL |
+
+Keep client secrets, private keys and personal tokens out of builds. Without the client ID, browser sign-in to GitHub is unavailable. Users can still explicitly choose an existing local connection, use a personal token or work offline.
+
+GitNook is self-hosted only. Each operator can add browser pairing with the [GitNook server patch and deployment guide](integrations/gitnook/README.md). Older instances support the manual token fallback.
 
 ### Publishing a new release (macOS + Windows + Linux)
 

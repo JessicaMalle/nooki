@@ -1,21 +1,7 @@
 use base64::Engine;
 use nooki_core::models::{GitHubConfig, GitNookConfig};
 
-pub fn enriched_path() -> String {
-    let base = std::env::var("PATH").unwrap_or_default();
-    let home = std::env::var("HOME").unwrap_or_default();
-    let mut parts = vec![
-        format!("{home}/.local/bin"),
-        "/opt/homebrew/bin".to_string(),
-        "/usr/local/bin".to_string(),
-        "/usr/bin".to_string(),
-        "/bin".to_string(),
-    ];
-    if !base.is_empty() {
-        parts.push(base);
-    }
-    parts.join(":")
-}
+pub use nooki_core::git_runtime::path as enriched_path;
 
 pub fn redact_secrets(input: &str) -> String {
     let mut out = input.to_string();
@@ -31,7 +17,15 @@ pub fn redact_secrets(input: &str) -> String {
         auth_idx = start + "[REDACTED]".len();
     }
 
-    for prefix in ["gnp_", "ghp_", "gho_", "ghu_", "ghs_", "github_pat_"] {
+    for prefix in [
+        "gnp_",
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghr_",
+        "ghs_",
+        "github_pat_",
+    ] {
         let mut idx = 0;
         while let Some(rel) = out[idx..].find(prefix) {
             let start = idx + rel;
@@ -153,6 +147,13 @@ pub fn validate_remote_url(url: &str) -> Result<String, String> {
     if lower.starts_with("ext::") || lower.starts_with("file://") {
         return Err("Protocole de remote interdit".to_string());
     }
+    if (lower.starts_with("https://") || lower.starts_with("http://"))
+        && parse_http_origin(clean).is_none()
+    {
+        return Err(
+            "Retire les identifiants de l’adresse et connecte le compte séparément.".into(),
+        );
+    }
     let is_valid_scheme = lower.starts_with("https://")
         || lower.starts_with("http://")
         || lower.starts_with("ssh://");
@@ -173,23 +174,21 @@ mod tests {
     #[test]
     fn injects_auth_only_for_exact_matching_gitnook_origin() {
         let server = GitNookConfig {
-            url: "https://gitnook.kijewoku.com/".to_string(),
+            url: "https://git.example.org/".to_string(),
             username: "jessica".to_string(),
             token: "gnp_secret123".to_string(),
-            ssh_host: "gitnook.kijewoku.com".to_string(),
+            ssh_host: "git.example.org".to_string(),
             ssh_port: 2222,
         };
         assert_eq!(
-            git_auth_args_for_url("https://gitnook.kijewoku.com/jessica/demo.git", &server).len(),
+            git_auth_args_for_url("https://git.example.org/jessica/demo.git", &server).len(),
             2
         );
         assert!(
-            git_auth_args_for_url("https://gitnook.kijewoku.com.evil.org/a/b.git", &server)
-                .is_empty()
+            git_auth_args_for_url("https://git.example.org.evil.org/a/b.git", &server).is_empty()
         );
         assert!(
-            git_auth_args_for_url("https://gitnook.kijewoku.com@evil.org/a/b.git", &server)
-                .is_empty()
+            git_auth_args_for_url("https://git.example.org@evil.org/a/b.git", &server).is_empty()
         );
         assert!(git_auth_args_for_url("https://github.com/a/b.git", &server).is_empty());
         let insecure = GitNookConfig {

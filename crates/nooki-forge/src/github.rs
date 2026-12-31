@@ -27,12 +27,6 @@ pub struct GitHubLinkResult {
     pub username: String,
 }
 
-#[derive(Debug, Clone)]
-struct GhAuthInfo {
-    username: String,
-    protocol: String,
-}
-
 fn home_dir() -> Option<PathBuf> {
     std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -60,92 +54,55 @@ fn detect_ssh_available() -> bool {
     false
 }
 
-fn is_gh_installed() -> bool {
-    Command::new("gh")
-        .arg("--version")
-        .env("PATH", enriched_path())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-fn parse_gh_auth_status(output: &str) -> Option<GhAuthInfo> {
-    let mut current_user: Option<String> = None;
-    let mut current_protocol = "https".to_string();
-    let mut current_active = false;
-    let mut fallback: Option<GhAuthInfo> = None;
-
-    for raw_line in output.lines() {
-        let line = raw_line.trim();
-        if let Some(after) = line.split("account ").nth(1) {
-            if let Some(prev_user) = current_user.take() {
-                let info = GhAuthInfo {
-                    username: prev_user,
-                    protocol: current_protocol.clone(),
+fn gh_path() -> Option<PathBuf> {
+    if let Some(file) = std::env::split_paths(&enriched_path())
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join(if cfg!(windows) { "gh.exe" } else { "gh" }))
+        .find(|p| p.is_file())
+    {
+        return Some(file);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // A running application retains its original environment after an MSI install.
+        if let Some(win) = std::env::var_os("SystemRoot") {
+            for hive in [
+                r"HKCU\Environment",
+                r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+            ] {
+                let Ok(out) = Command::new(PathBuf::from(&win).join("System32/reg.exe"))
+                    .creation_flags(0x08000000)
+                    .args(["query", hive, "/v", "Path"])
+                    .output()
+                else {
+                    continue;
                 };
-                if current_active {
-                    return Some(info);
+                for line in String::from_utf8_lossy(&out.stdout).lines() {
+                    if let Some((_, value)) = line
+                        .split_once("REG_EXPAND_SZ")
+                        .or_else(|| line.split_once("REG_SZ"))
+                    {
+                        if let Some(file) = std::env::split_paths(value.trim())
+                            .filter(|p| p.is_absolute())
+                            .map(|p| p.join("gh.exe"))
+                            .find(|p| p.is_file())
+                        {
+                            return Some(file);
+                        }
+                    }
                 }
-                if fallback.is_none() {
-                    fallback = Some(info);
-                }
-            }
-            let user = after
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .trim_matches(|c: char| c == '(' || c == ')' || c == ',' || c == ':')
-                .to_string();
-            if !user.is_empty() {
-                current_user = Some(user);
-                current_protocol = "https".to_string();
-                current_active = false;
-            }
-        } else if line.contains("Active account: true") {
-            current_active = true;
-        } else if let Some(after) = line.split("Git operations protocol:").nth(1) {
-            let proto = after.trim().to_ascii_lowercase();
-            if proto == "ssh" || proto == "https" {
-                current_protocol = proto;
             }
         }
     }
-
-    if let Some(user) = current_user {
-        let info = GhAuthInfo {
-            username: user,
-            protocol: current_protocol,
-        };
-        if current_active || fallback.is_none() {
-            return Some(info);
-        }
-    }
-    fallback
-}
-
-fn detect_gh_auth_status() -> Option<GhAuthInfo> {
-    let output = Command::new("gh")
-        .args(["auth", "status", "--hostname", "github.com"])
-        .env("PATH", enriched_path())
-        .env("GH_PROMPT_DISABLED", "1")
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let combined = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    parse_gh_auth_status(&combined)
+    None
 }
 
 fn get_gh_token() -> Option<String> {
-    let output = Command::new("gh")
+    let output = Command::new(gh_path()?)
         .args(["auth", "token", "--hostname", "github.com"])
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
         .env("PATH", enriched_path())
         .env("GH_PROMPT_DISABLED", "1")
         .output()
@@ -162,7 +119,7 @@ fn get_gh_token() -> Option<String> {
 }
 
 fn get_git_credential_github() -> Option<(String, String)> {
-    let mut child = Command::new("git")
+    let mut child = nooki_core::git_runtime::command()
         .args(["-c", "credential.interactive=never", "credential", "fill"])
         .env("PATH", enriched_path())
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -196,7 +153,7 @@ fn get_git_credential_github() -> Option<(String, String)> {
 }
 
 fn get_git_config_github_user() -> Option<String> {
-    let output = Command::new("git")
+    let output = nooki_core::git_runtime::command()
         .args(["config", "--global", "--get", "github.user"])
         .env("PATH", enriched_path())
         .output()
@@ -220,129 +177,46 @@ fn get_env_github_token() -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-fn is_placeholder_git_user(user: &str) -> bool {
-    let u = user.trim().to_ascii_lowercase();
-    u.is_empty() || u == "x-access-token" || u == "git" || u == "oauth2" || u == "token"
-}
-
 pub fn resolve_github_token(saved: &GitHubConfig) -> Option<(String, &'static str)> {
-    let saved_tok = saved.token.trim();
-    if !saved_tok.is_empty() {
-        return Some((saved_tok.to_string(), "token configuré"));
-    }
-    if let Some(tok) = get_gh_token() {
-        return Some((tok, "gh CLI"));
-    }
-    if let Some(tok) = get_env_github_token() {
-        return Some((tok, "variable d'environnement"));
-    }
-    if let Some((_, pass)) = get_git_credential_github() {
-        return Some((pass, "git credential"));
-    }
-    None
+    (!saved.token.trim().is_empty()).then(|| (saved.token.clone(), "Nooki"))
 }
 
+/// Called only after an explicit request to reuse credentials on this computer.
+pub fn local_token(source: &str) -> Option<String> {
+    match source {
+        "gh" => get_gh_token(),
+        "env" => get_env_github_token(),
+        "git" => get_git_credential_github().map(|(_, t)| t),
+        _ => None,
+    }
+}
 pub fn detect_github_local_config(saved: &GitHubConfig) -> GitHubLocalConfig {
-    let gh_installed = is_gh_installed();
-    let ssh_available = detect_ssh_available();
-
-    if !saved.token.trim().is_empty() {
-        return GitHubLocalConfig {
-            detected: true,
-            authenticated: true,
-            can_create_repo: true,
-            username: saved.username.trim().to_string(),
-            source: "token configuré".to_string(),
-            preferred_protocol: "https".to_string(),
-            gh_installed,
-            ssh_available,
-        };
-    }
-    if gh_installed {
-        if let Some(gh) = detect_gh_auth_status() {
-            return GitHubLocalConfig {
-                detected: true,
-                authenticated: true,
-                can_create_repo: true,
-                username: gh.username,
-                source: "gh CLI".to_string(),
-                preferred_protocol: gh.protocol,
-                gh_installed,
-                ssh_available,
-            };
-        }
-    }
-    if get_env_github_token().is_some() {
-        let user = get_git_config_github_user().unwrap_or_default();
-        return GitHubLocalConfig {
-            detected: true,
-            authenticated: true,
-            can_create_repo: true,
-            username: user,
-            source: "variable d'environnement".to_string(),
-            preferred_protocol: "https".to_string(),
-            gh_installed,
-            ssh_available,
-        };
-    }
-    if let Some((cred_user, _)) = get_git_credential_github() {
-        let user = if !is_placeholder_git_user(&cred_user) {
-            cred_user
-        } else {
-            get_git_config_github_user().unwrap_or_default()
-        };
-        return GitHubLocalConfig {
-            detected: true,
-            authenticated: true,
-            can_create_repo: true,
-            username: user,
-            source: "git credential".to_string(),
-            preferred_protocol: "https".to_string(),
-            gh_installed,
-            ssh_available,
-        };
-    }
-    if let Some(user) = get_git_config_github_user() {
-        return GitHubLocalConfig {
-            detected: true,
-            authenticated: false,
-            can_create_repo: false,
-            username: user,
-            source: if ssh_available {
-                "git config + SSH".to_string()
-            } else {
-                "git config".to_string()
-            },
-            preferred_protocol: if ssh_available {
-                "ssh".to_string()
-            } else {
-                "https".to_string()
-            },
-            gh_installed,
-            ssh_available,
-        };
-    }
-
+    let gh_installed = gh_path().is_some();
+    let has_token = !saved.token.is_empty();
+    let source = if has_token {
+        "Nooki"
+    } else if get_env_github_token().is_some() {
+        "env"
+    } else if gh_installed {
+        "gh"
+    } else {
+        "git"
+    };
     GitHubLocalConfig {
-        detected: false,
+        gh_installed,
+        source: source.into(),
         authenticated: false,
         can_create_repo: false,
-        username: saved.username.trim().to_string(),
-        source: if ssh_available {
-            "clé SSH détectée (non connecté)".to_string()
+        detected: has_token || gh_installed || source == "env",
+        username: if has_token {
+            saved.username.clone()
         } else {
-            "non détecté".to_string()
+            get_git_config_github_user().unwrap_or_default()
         },
-        preferred_protocol: if ssh_available {
-            "ssh".to_string()
-        } else {
-            "https".to_string()
-        },
-        gh_installed,
-        ssh_available,
+        preferred_protocol: "https".into(),
+        ssh_available: detect_ssh_available(),
     }
 }
-
 pub async fn fetch_github_username(token: &str) -> Result<String, String> {
     let tok = token.trim();
     if tok.is_empty() {
@@ -504,47 +378,75 @@ fn parse_github_repo_item(v: &serde_json::Value) -> Option<RemoteRepoItem> {
     })
 }
 
-pub async fn list_github_user_repos(saved: &GitHubConfig) -> Result<Vec<RemoteRepoItem>, String> {
-    let saved_clone = saved.clone();
-    let (token, _) = tokio::task::spawn_blocking(move || resolve_github_token(&saved_clone))
-        .await
-        .map_err(|e| format!("Tâche interrompue: {e}"))?
-        .ok_or_else(|| {
-            "Aucune authentification GitHub détectée. Connecte-toi avec `gh auth login` ou ajoute un token GitHub dans les Réglages.".to_string()
-        })?;
-
-    let client = reqwest::Client::new();
-    let res = client
-        .get("https://api.github.com/user/repos")
-        .query(&[
-            ("affiliation", "owner,collaborator,organization_member"),
-            ("sort", "updated"),
-            ("direction", "desc"),
-            ("per_page", "100"),
-        ])
+async fn github_get(path: &str, token: &str, page: u32) -> Result<serde_json::Value, String> {
+    if token.is_empty() {
+        return Err("Connecte ton compte GitHub pour afficher tes dépôts.".into());
+    }
+    let res = reqwest::Client::new()
+        .get(format!("https://api.github.com/{path}"))
+        .timeout(std::time::Duration::from_secs(30))
+        .query(&[("per_page", 100), ("page", page)])
         .header("User-Agent", "Nooki")
-        .header("Accept", "application/vnd.github+json")
-        .bearer_auth(&token)
+        .bearer_auth(token)
         .send()
         .await
-        .map_err(|e| {
-            format!(
-                "Connexion impossible à GitHub: {}",
-                redact_secrets(&e.to_string())
-            )
-        })?;
-
-    if !res.status().is_success() {
-        return Err(format!("GitHub a répondu HTTP {}", res.status()));
+        .map_err(|_| "GitHub est inaccessible. Vérifie le réseau puis réessaie.")?;
+    match res.status().as_u16(){
+        200=>res.json().await.map_err(|_|"Réponse GitHub illisible.".into()),
+        401=>Err("Session GitHub expirée. Reconnecte ton compte.".into()),
+        403|429=>Err("Accès GitHub limité. Vérifie les autorisations de l’organisation ou réessaie plus tard.".into()),
+        code=>Err(format!("GitHub indisponible (HTTP {code}). Réessaie."))
     }
-    let arr: Vec<serde_json::Value> = res
-        .json()
-        .await
-        .map_err(|e| format!("Réponse GitHub illisible: {e}"))?;
-
-    Ok(arr.iter().filter_map(parse_github_repo_item).collect())
 }
-
+pub async fn installations(token: &str) -> Result<Vec<u64>, String> {
+    let mut ids = Vec::new();
+    for page in 1.. {
+        let v = github_get("user/installations", token, page).await?;
+        let items = v["installations"]
+            .as_array()
+            .ok_or("Installations GitHub illisibles.")?;
+        ids.extend(items.iter().filter_map(|i| i["id"].as_u64()));
+        if items.len() < 100 {
+            break;
+        }
+    }
+    Ok(ids)
+}
+pub async fn repo_page(
+    token: &str,
+    installation: Option<u64>,
+    page: u32,
+) -> Result<Vec<RemoteRepoItem>, String> {
+    let path = installation
+        .map(|id| format!("user/installations/{id}/repositories"))
+        .unwrap_or_else(|| {
+            "user/repos?affiliation=owner,collaborator,organization_member&sort=updated".into()
+        });
+    let data = github_get(&path, token, page).await?;
+    let items = if installation.is_some() {
+        &data["repositories"]
+    } else {
+        &data
+    };
+    Ok(items
+        .as_array()
+        .ok_or("Liste GitHub illisible.")?
+        .iter()
+        .filter_map(parse_github_repo_item)
+        .collect())
+}
+pub async fn list_github_user_repos(saved: &GitHubConfig) -> Result<Vec<RemoteRepoItem>, String> {
+    let mut repos = Vec::new();
+    for page in 1.. {
+        let items = repo_page(&saved.token, None, page).await?;
+        let end = items.len() < 100;
+        repos.extend(items);
+        if end {
+            break;
+        }
+    }
+    Ok(repos)
+}
 pub async fn search_github_repos(
     query: &str,
     saved: &GitHubConfig,

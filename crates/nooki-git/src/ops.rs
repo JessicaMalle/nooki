@@ -132,7 +132,7 @@ pub struct PathInspection {
 }
 
 pub fn run_git(repo_path: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+    let output = nooki_core::git_runtime::command()
         .arg("-c")
         .arg("protocol.ext.allow=never")
         .arg("-C")
@@ -162,7 +162,9 @@ fn network_args<'a>(cmd: &'a mut Command, args: &[String]) -> &'a mut Command {
         if let Some((key, value)) = config.split_once("=Authorization: Basic ") {
             if flag == "-c" && key.starts_with("http.https://") && key.ends_with("/.extraHeader") {
                 return cmd
-                    .env("GIT_CONFIG_COUNT", "2")
+                    .env("GIT_CONFIG_COUNT", "3")
+                    .env("GIT_CONFIG_KEY_2", "credential.helper")
+                    .env("GIT_CONFIG_VALUE_2", "")
                     .env("GIT_CONFIG_KEY_0", key)
                     .env(
                         "GIT_CONFIG_VALUE_0",
@@ -178,7 +180,7 @@ fn network_args<'a>(cmd: &'a mut Command, args: &[String]) -> &'a mut Command {
 }
 #[test]
 fn git_credentials_stay_out_of_argv() {
-    let mut cmd = Command::new("git");
+    let mut cmd = nooki_core::git_runtime::command();
     network_args(
         &mut cmd,
         &[
@@ -192,7 +194,7 @@ fn git_credentials_stay_out_of_argv() {
 }
 
 pub(crate) fn run_git_owned_combined(repo_path: &str, args: &[String]) -> Result<String, String> {
-    let mut command = Command::new("git");
+    let mut command = nooki_core::git_runtime::command();
     command
         .arg("-c")
         .arg("protocol.ext.allow=never")
@@ -781,6 +783,44 @@ pub fn git_pull(
     })
 }
 
+const NEED_IDENTITY: &str = "Configure ton identité Git (nom et e-mail) avant le premier commit, ou désactive le commit initial.";
+fn identity_options(repo: Option<&str>) -> Result<Vec<String>, String> {
+    let mut args = Vec::new();
+    let mut fallback = None;
+    for key in ["user.name", "user.email"] {
+        let mut cmd = nooki_core::git_runtime::command();
+        if let Some(path) = repo {
+            cmd.args(["-C", path, "config", "--get", key]);
+        } else {
+            cmd.args(["config", "--global", "--get", key]);
+        }
+        let result = cmd
+            .output()
+            .map_err(|e| format!("Échec lancement git: {e}"))?;
+        if result.status.success() && !String::from_utf8_lossy(&result.stdout).trim().is_empty() {
+            continue;
+        }
+        let cfg = fallback
+            .get_or_insert_with(|| nooki_core::config::load_nooki_config().unwrap_or_default());
+        let value = if key == "user.name" {
+            &cfg.commit_name
+        } else {
+            &cfg.commit_email
+        };
+        if value.trim().is_empty() {
+            return Err(NEED_IDENTITY.into());
+        }
+        args.extend(["-c".into(), format!("{key}={value}")]);
+    }
+    Ok(args)
+}
+
+fn commit(repo: &str, args: &[&str], options: &[String]) -> Result<String, String> {
+    let mut combined: Vec<_> = options.iter().map(String::as_str).collect();
+    combined.extend_from_slice(args);
+    run_git(repo, &combined)
+}
+
 pub fn execute_commit_plan(
     repo_path: &str,
     plan: &[PlannedCommit],
@@ -804,6 +844,7 @@ pub fn execute_commit_plan(
         }
     }
 
+    let options = identity_options(Some(repo_path))?;
     if matches!(policy, CommitPolicy::FullProject | CommitPolicy::VaultSync)
         && run_git(repo_path, &["rev-parse", "--verify", "HEAD"]).is_ok()
     {
@@ -834,7 +875,7 @@ pub fn execute_commit_plan(
                 for f in &item.files {
                     commit_args.push(f.as_str());
                 }
-                run_git(repo_path, &commit_args)?;
+                commit(repo_path, &commit_args, &options)?;
             }
             CommitPolicy::FullProject | CommitPolicy::VaultSync => {
                 for chunk in item.files.chunks(150) {
@@ -845,7 +886,7 @@ pub fn execute_commit_plan(
                     run_git(repo_path, &add_args)?;
                 }
 
-                let diff_cached = Command::new("git")
+                let diff_cached = nooki_core::git_runtime::command()
                     .arg("-C")
                     .arg(repo_path)
                     .args(["diff", "--cached", "--quiet"])
@@ -856,7 +897,7 @@ pub fn execute_commit_plan(
                     continue;
                 }
 
-                run_git(repo_path, &["commit", "-m", msg])?;
+                commit(repo_path, &["commit", "-m", msg], &options)?;
             }
         }
 
@@ -977,6 +1018,11 @@ pub fn init_git_repo(
         return Err("Ce dossier est déjà un dépôt Git (.git présent)".to_string());
     }
 
+    let options = if initial_commit {
+        identity_options(None)?
+    } else {
+        Vec::new()
+    };
     if !target_buf.exists() {
         fs::create_dir_all(&target_buf)
             .map_err(|e| format!("Création du dossier impossible : {e}"))?;
@@ -1009,23 +1055,12 @@ pub fn init_git_repo(
 
     if initial_commit {
         run_git(&target_str, &["add", "-A"])?;
-        let has_staged = !Command::new("git")
-            .arg("-C")
-            .arg(&target_str)
-            .args(["diff", "--cached", "--quiet"])
-            .env("PATH", enriched_path())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(true);
-
-        if has_staged {
-            run_git(&target_str, &["commit", "-m", "Initial commit"])?;
-        } else {
-            run_git(
-                &target_str,
-                &["commit", "--allow-empty", "-m", "Initial commit"],
-            )?;
-        }
+        commit(
+            &target_str,
+            &["commit", "--allow-empty", "-m", "Initial commit"],
+            &options,
+        )
+        .map_err(|e| format!("Dépôt créé. Ouvre le dossier pour reprendre le commit. {e}"))?;
     }
 
     Ok(target_str)
@@ -1090,13 +1125,17 @@ pub fn clone_repo(
         }
     }
 
+    // Only the account explicitly selected in Nooki may authenticate a new HTTPS clone.
     let mut args = auth_args;
+    if args.is_empty() && parse_http_origin(clean_url).is_some() {
+        args.extend(["-c".into(), "credential.helper=".into()]);
+    }
     args.push("clone".to_string());
     args.push("--".to_string());
     args.push(clean_url.to_string());
     args.push(target_str.clone());
 
-    let mut command = Command::new("git");
+    let mut command = nooki_core::git_runtime::command();
     command.arg("-c").arg("protocol.ext.allow=never");
     let output = network_args(&mut command, &args)
         .env("PATH", enriched_path())
@@ -1200,7 +1239,7 @@ pub fn continue_git_operation(repo_path: &str) -> Result<GitOpOutcome, String> {
         }
     };
 
-    let output = Command::new("git")
+    let output = nooki_core::git_runtime::command()
         .arg("-c")
         .arg("protocol.ext.allow=never")
         .arg("-C")

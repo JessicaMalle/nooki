@@ -1219,7 +1219,7 @@ function GrimoireSettingsForm({
           type="text"
           value={remoteUrl}
           onChange={(e) => setRemoteUrl(e.target.value)}
-          placeholder="https://gitnook.kijewoku.com/..."
+          placeholder="https://git.example.org/..."
           className="px-3 py-1.5 rounded-lg border bg-[var(--bg-elevated)] font-mono"
           style={{ borderColor: 'var(--border-subtle)' }}
         />

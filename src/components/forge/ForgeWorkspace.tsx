@@ -1,22 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Check,
-  Download,
   FileText,
   Folder,
   GitBranch,
   Globe,
   KeyRound,
   Loader2,
-  Lock,
-  Pin,
   Plus,
   RefreshCw,
   Shield,
   ShieldCheck,
   Trash2,
-  Unlock,
 } from 'lucide-react';
+import { RepositoryPicker, sessionKey } from './RepositoryPicker';
 import { MarkdownReader } from '@/components/editor/MarkdownReader';
 import { Modal } from '@/components/ui/Modal';
 import { api } from '@/lib/tauri';
@@ -39,16 +35,28 @@ interface ForgeWorkspaceProps {
   onToast: (msg: string) => void;
 }
 
-export function ForgeWorkspace({
+type ForgeTab = 'gitnook' | 'github' | 'security';
+
+export function ForgeWorkspace(props: ForgeWorkspaceProps) {
+  const { config } = props;
+  const [tab, setTab] = useState<ForgeTab>(config.stored_secrets?.gitnook ? 'gitnook' : 'github');
+  const key =
+    tab === 'github'
+      ? [tab, config.github_session, sessionKey(config, 'github')].join('|')
+      : [tab, config.gitnook_session, sessionKey(config, 'gitnook')].join('|');
+  return <ForgePanel key={key} {...props} tab={tab} setTab={setTab} />;
+}
+
+function ForgePanel({
   config,
   onOpenLocalSpace,
   onOpenSettings,
   onClonedProject,
   onToast,
-}: ForgeWorkspaceProps) {
-  const [tab, setTab] = useState<'gitnook' | 'github' | 'security'>('gitnook');
-  const [gnRepos, setGnRepos] = useState<RemoteRepoItem[]>([]);
-  const [ghRepos, setGhRepos] = useState<RemoteRepoItem[]>([]);
+  tab,
+  setTab,
+}: ForgeWorkspaceProps & { tab: ForgeTab; setTab: (tab: ForgeTab) => void }) {
+  const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,23 +83,16 @@ export function ForgeWorkspace({
   const [newRepoPrivate, setNewRepoPrivate] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const hasGitNook = Boolean(config.gitnook.url.trim() && (config.stored_secrets?.gitnook || config.gitnook.token.trim()));
+  const hasGitNook = Boolean(
+    config.gitnook.url.trim() && (config.stored_secrets?.gitnook || config.gitnook.token.trim())
+  );
 
   const loadTab = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      if (tab === 'gitnook') {
-        if (!hasGitNook) {
-          setGnRepos([]);
-          return;
-        }
-        const list = await api.listGitNookRepos();
-        setGnRepos(list);
-      } else if (tab === 'github') {
-        const list = await api.listGitHubRepos();
-        setGhRepos(list);
-      } else if (tab === 'security' && hasGitNook) {
+      if (tab !== 'security') setRevision((r) => r + 1);
+      else if (tab === 'security' && hasGitNook) {
         const [sec, pats, keys] = await Promise.all([
           api.getGitNookSecurityStatus(),
           api.listGitNookTokens(),
@@ -109,11 +110,15 @@ export function ForgeWorkspace({
   }, [tab, hasGitNook]);
 
   useEffect(() => {
-    void loadTab();
-  }, [loadTab]);
+    if (tab === 'security') void loadTab();
+  }, [loadTab, tab]);
 
+  const inspectRequest = useRef(0);
   const inspectGitNookRepo = async (repo: RemoteRepoItem) => {
+    const request = ++inspectRequest.current;
     setSelectedRepo(repo);
+    setRemoteTree([]);
+    setRemoteCommits([]);
     setRemoteBlob(null);
     setInspectLoading(true);
     try {
@@ -121,45 +126,20 @@ export function ForgeWorkspace({
         api.getGitNookRemoteTree(repo.owner, repo.name, repo.default_branch),
         api.getGitNookRemoteCommits(repo.owner, repo.name, repo.default_branch),
       ]);
+      if (request !== inspectRequest.current) return;
       setRemoteTree(tree);
       setRemoteCommits(commits);
       const readme = tree.find((e) => e.name.toLowerCase() === 'readme.md');
       if (readme) {
-        const blob = await api.getGitNookRemoteBlob(
-          repo.owner,
-          repo.name,
-          readme.path,
-          repo.default_branch
-        );
-        setRemoteBlob(blob);
+        const blob = await api.getGitNookRemoteBlob(repo.owner, repo.name, readme.path, repo.default_branch);
+        if (request === inspectRequest.current) setRemoteBlob(blob);
       }
     } catch (e) {
-      onToast(String(e));
+      if (request === inspectRequest.current) onToast(String(e));
     } finally {
-      setInspectLoading(false);
+      if (request === inspectRequest.current) setInspectLoading(false);
     }
   };
-
-  const findLocalMatch = (repo: RemoteRepoItem) =>
-    config.spaces.find(
-      (s) => s.name.toLowerCase() === repo.name.toLowerCase() && s.kind === 'project'
-    );
-
-  const cloneDirect = async (repo: RemoteRepoItem) => {
-    setBusy(true);
-    try {
-      const dir = await api.getDefaultCloneDir();
-      const summary = await api.cloneRemoteProject(repo.http_url, dir, repo.name);
-      onToast(`${repo.name} cloné et ajouté dans Nooki ✨`);
-      onClonedProject(summary.id);
-    } catch (e) {
-      onToast(String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const reposToDisplay = tab === 'gitnook' ? gnRepos : ghRepos;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--bg-canvas)]">
@@ -189,7 +169,7 @@ export function ForgeWorkspace({
         >
           {(
             [
-              ['gitnook', 'GitNook Server'],
+              ['gitnook', 'GitNook · Auto-hébergé'],
               ['github', 'GitHub'],
               ['security', 'Sécurité & Clés'],
             ] as const
@@ -234,6 +214,11 @@ export function ForgeWorkspace({
           </button>
         </div>
       </header>
+      {error && (
+        <p role="alert" className="p-3 text-xs text-[var(--status-danger)]">
+          {error}
+        </p>
+      )}
 
       {/* Body */}
       {tab === 'security' ? (
@@ -242,8 +227,8 @@ export function ForgeWorkspace({
             <div className="max-w-md mx-auto text-center py-12 flex flex-col gap-3 items-center">
               <Shield className="w-8 h-8 text-[var(--accent)]" />
               <p className="text-sm text-[var(--text-secondary)]">
-                Configure ton serveur GitNook dans les Paramètres pour gérer tes tokens PAT, clés
-                SSH et le statut 2FA.
+                Configure ton serveur GitNook dans les Paramètres pour gérer tes tokens PAT, clés SSH et le
+                statut 2FA.
               </p>
               <button
                 type="button"
@@ -267,9 +252,7 @@ export function ForgeWorkspace({
                       <ShieldCheck
                         className="w-4 h-4"
                         style={{
-                          color: security.totp_enabled
-                            ? 'var(--status-success)'
-                            : 'var(--status-warning)',
+                          color: security.totp_enabled ? 'var(--status-success)' : 'var(--status-warning)',
                         }}
                       />
                       {security.totp_enabled ? 'Actif' : 'Non activé'}
@@ -411,9 +394,7 @@ export function ForgeWorkspace({
                   >
                     <div>
                       <div className="font-semibold">{k.name}</div>
-                      <div className="text-[11px] font-mono text-[var(--text-muted)]">
-                        {k.fingerprint}
-                      </div>
+                      <div className="text-[11px] font-mono text-[var(--text-muted)]">{k.fingerprint}</div>
                     </div>
                     <button
                       type="button"
@@ -434,126 +415,32 @@ export function ForgeWorkspace({
       ) : (
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* Remote Repo List */}
-          <div className="w-[420px] shrink-0 border-r overflow-y-auto scroller p-4 flex flex-col gap-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
-            {tab === 'gitnook' && !hasGitNook && (
-              <div className="p-6 text-center flex flex-col items-center gap-3 text-xs text-[var(--text-secondary)]">
-                <Globe className="w-7 h-7 text-[var(--accent)]" />
-                <span>Connecte ton serveur GitNook self-hosted dans les Paramètres.</span>
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className="px-4 py-2 rounded-xl font-semibold text-white cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent-strong)' }}
-                >
-                  Configurer GitNook
-                </button>
-              </div>
-            )}
-
-            {error && (
-              <div className="p-3 rounded-xl text-xs bg-[var(--bg-elevated)]" style={{ color: 'var(--status-danger)' }}>
-                {error}
-              </div>
-            )}
-
-            {reposToDisplay.map((repo) => {
-              const local = findLocalMatch(repo);
-              const isSelected = selectedRepo?.full_name === repo.full_name;
-              return (
-                <div
-                  key={`${repo.provider}:${repo.full_name}`}
-                  className={`rounded-2xl border p-3.5 flex flex-col gap-2 transition-colors ${
-                    isSelected ? 'ring-1 ring-[var(--accent)]' : 'hover:border-[var(--border-strong)]'
-                  }`}
-                  style={{
-                    backgroundColor: isSelected ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (repo.provider === 'gitnook') void inspectGitNookRepo(repo);
-                        else setSelectedRepo(repo);
-                      }}
-                      className="text-left min-w-0 cursor-pointer"
-                    >
-                      <div className="text-sm font-semibold truncate flex items-center gap-1.5">
-                        {repo.is_private ? (
-                          <Lock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                        ) : (
-                          <Unlock className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                        )}
-                        {repo.full_name}
-                      </div>
-                      {repo.description && (
-                        <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-2">
-                          {repo.description}
-                        </p>
-                      )}
-                    </button>
-
-                    {repo.provider === 'gitnook' && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await api.updateGitNookRepo({
-                            owner: repo.owner,
-                            name: repo.name,
-                            pinned: !repo.pinned,
-                          });
-                          await loadTab();
-                        }}
-                        title={repo.pinned ? 'Désépingler sur GitNook' : 'Épingler sur GitNook'}
-                        className={`p-1 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer ${
-                          repo.pinned ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
-                        }`}
-                      >
-                        <Pin className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                      {repo.default_branch}
-                      {repo.language ? ` · ${repo.language}` : ''}
-                    </span>
-                    {local ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenLocalSpace(local.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer"
-                        style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--status-success)' }}
-                      >
-                        <Check className="w-3 h-3" />
-                        Ouvrir localement
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void cloneDirect(repo)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium text-white cursor-pointer"
-                        style={{ backgroundColor: 'var(--accent-strong)' }}
-                      >
-                        <Download className="w-3 h-3" />
-                        Cloner
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+          <div
+            className="w-[420px] shrink-0 border-r overflow-y-auto scroller p-4 flex flex-col gap-2.5"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <RepositoryPicker
+              key={sessionKey(config, tab)}
+              config={config}
+              provider={tab}
+              refresh={revision}
+              onOpen={(id) =>
+                config.spaces.some((s) => s.id === id) ? onOpenLocalSpace(id) : onClonedProject(id)
+              }
+              onInspect={(repo) => {
+                if (repo.provider === 'gitnook') void inspectGitNookRepo(repo);
+                else setSelectedRepo(repo);
+              }}
+            />
           </div>
 
           {/* Remote Inspector Pane */}
           <div className="flex-1 min-w-0 overflow-y-auto scroller p-6">
             {!selectedRepo ? (
               <div className="h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
-                Clique sur un dépôt GitNook pour inspecter ses fichiers, son README et ses commits
-                sans le cloner.
+                {tab === 'gitnook'
+                  ? 'Choisis un dépôt GitNook pour consulter ses fichiers, son README et ses commits.'
+                  : 'Choisis un dépôt GitHub pour afficher ses informations et le cloner.'}
               </div>
             ) : inspectLoading ? (
               <div className="h-full flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
@@ -586,13 +473,15 @@ export function ForgeWorkspace({
                         type="button"
                         onClick={async () => {
                           if (entry.kind === 'blob') {
+                            const request = ++inspectRequest.current;
+                            setInspectLoading(false);
                             const blob = await api.getGitNookRemoteBlob(
                               selectedRepo.owner,
                               selectedRepo.name,
                               entry.path,
                               selectedRepo.default_branch
                             );
-                            setRemoteBlob(blob);
+                            if (request === inspectRequest.current) setRemoteBlob(blob);
                           }
                         }}
                         className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] truncate text-left cursor-pointer"
@@ -613,15 +502,9 @@ export function ForgeWorkspace({
                     className="rounded-2xl border p-5"
                     style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                   >
-                    <div className="text-xs font-mono text-[var(--text-muted)] mb-3">
-                      {remoteBlob.path}
-                    </div>
+                    <div className="text-xs font-mono text-[var(--text-muted)] mb-3">{remoteBlob.path}</div>
                     {remoteBlob.path.toLowerCase().endsWith('.md') ? (
-                      <MarkdownReader
-                        body={remoteBlob.content}
-                        repoPath=""
-                        relPath={remoteBlob.path}
-                      />
+                      <MarkdownReader body={remoteBlob.content} repoPath="" relPath={remoteBlob.path} />
                     ) : (
                       <pre className="text-xs font-mono overflow-x-auto whitespace-pre-wrap">
                         {remoteBlob.content}
@@ -632,9 +515,7 @@ export function ForgeWorkspace({
 
                 {remoteCommits.length > 0 && (
                   <div className="flex flex-col gap-1.5">
-                    <div className="text-xs font-semibold text-[var(--text-muted)]">
-                      Derniers commits
-                    </div>
+                    <div className="text-xs font-semibold text-[var(--text-muted)]">Derniers commits</div>
                     {remoteCommits.slice(0, 8).map((c) => (
                       <div
                         key={c.hash}

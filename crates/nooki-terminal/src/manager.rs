@@ -76,6 +76,7 @@ struct TerminalSession {
     cwd: String,
     shell: String,
     created_at: i64,
+    #[cfg(unix)]
     shell_pid: Option<u32>,
     state: Arc<Mutex<SessionState>>,
     writer: Mutex<Box<dyn Write + Send>>,
@@ -259,6 +260,7 @@ impl TerminalManager {
                 resolved.display_name
             )
         })?;
+        #[cfg(unix)]
         let shell_pid = child.process_id();
         // Drop slave handle in parent immediately so EOF is observed cleanly when child exits.
         drop(pair.slave);
@@ -306,6 +308,7 @@ impl TerminalManager {
             cwd: canon_cwd.to_string_lossy().to_string(),
             shell: resolved.program.to_string_lossy().to_string(),
             created_at: chrono::Utc::now().timestamp(),
+            #[cfg(unix)]
             shell_pid,
             state: Arc::clone(&state),
             writer: Mutex::new(writer),
@@ -780,15 +783,44 @@ mod tests {
             on_sessions_changed: None,
         });
 
+        // A deterministic shell avoids PowerShell profiles and interactive startup prompts on CI.
+        let shell = if cfg!(windows) {
+            std::env::var("COMSPEC").ok()
+        } else {
+            None
+        };
         let info = manager
-            .create_session("space-test", tmp.path(), None, Some("Test Shell"), 80, 24)
+            .create_session(
+                "space-test",
+                tmp.path(),
+                shell.as_deref(),
+                Some("Test Shell"),
+                80,
+                24,
+            )
             .unwrap();
         assert_eq!(info.title, "Test Shell");
         assert!(info.alive);
         assert_eq!(manager.count_active_sessions_for_space("space-test"), 1);
 
+        // ConPTY waits for the terminal cursor position before starting the shell.
+        #[cfg(windows)]
+        {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < deadline {
+                let output = output_acc.lock().unwrap().clone();
+                if output.contains("\x1b[6n") {
+                    manager.write_input(&info.id, "\x1b[1;1R").unwrap();
+                    break;
+                }
+                if !output.is_empty() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
         manager
-            .write_input(&info.id, "echo NOOKI_PTY_MARKER_42\n")
+            .write_input(&info.id, "echo NOOKI_PTY_MARKER_42\r")
             .unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(5);

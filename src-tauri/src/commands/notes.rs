@@ -5,7 +5,6 @@ use docnook_core::harness::triage::{suggest_dump_triage, DumpTriageSuggestion};
 use nooki_core::config::{config_guard, find_space_by_id, load_nooki_config, save_nooki_config};
 use nooki_core::icons::pick_space_color;
 use nooki_core::models::{SpaceEntry, SpaceKind};
-use nooki_forge::resolve_github_token;
 use nooki_git::{
     add_remote, clone_repo, commit_and_sync_vault, get_vault_git_status, init_vault_repo,
     resolve_vault_conflicts, set_remote_url, VaultConflictResolution, VaultGitStatusInfo,
@@ -142,16 +141,15 @@ pub async fn clone_grimoire_cmd(
     parent_dir: String,
     folder_name: String,
 ) -> Result<GrimoireCard, String> {
-    let cfg = authenticated(Purpose::Git)?;
+    let cfg = super::setup::git_config(std::slice::from_ref(&url)).await?;
     let cloned = tokio::task::spawn_blocking(move || {
-        let gh_tok = resolve_github_token(&cfg.github).map(|(t, _)| t);
         clone_repo(
             &url,
             &parent_dir,
             &folder_name,
             &cfg.gitnook,
             &cfg.github,
-            gh_tok.as_deref(),
+            None,
         )
     })
     .await

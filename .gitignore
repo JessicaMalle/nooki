@@ -5,6 +5,8 @@ coverage
 *.local
 .DS_Store
 target
+src-tauri/runtime/bundled-git/
+src-tauri/.git-stage-*/
 src-tauri/target
 src-tauri/gen
 ml/.venv

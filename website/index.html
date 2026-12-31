@@ -415,9 +415,9 @@
               </span>
               <span class="bento-tag">GitNook · ⌘1</span>
             </div>
-            <h3 data-i18n="p1Title">Git visuel &amp; multi-remotes</h3>
+            <h3 data-i18n="p1Title">Git intégré dès le premier projet</h3>
             <p data-i18n="p1Desc">
-              Diff clair, commits IA, historique réorganisable et push simultané vers GitHub, GitLab et GitNook.
+              Recherche tes dépôts GitHub ou GitNook par nom ou propriétaire. Clone le bon projet, consulte les différences et publie sur plusieurs serveurs.
             </p>
             <div class="bento-stage remotes-visual" aria-hidden="true">
               <span class="node-pill node-main">
@@ -657,6 +657,27 @@
           </details>
 
           <details>
+            <summary data-i18n="faqSetupQ">Faut-il installer Git ou GitHub CLI ?</summary>
+            <div class="faq-answer">
+              <p data-i18n="faqSetupA">Git est inclus sur les trois plateformes. Choisis Dev Studio ou Suite Complète pour ouvrir, créer ou cloner un projet. Tu peux passer cette étape et retrouver l’assistant de clonage dans « Ajouter un projet ». GitHub CLI est facultatif.</p>
+            </div>
+          </details>
+
+          <details>
+            <summary data-i18n="faqGithubQ">Comment retrouver mes dépôts GitHub ?</summary>
+            <div class="faq-answer">
+              <p data-i18n="faqGithubA">Dans « Ajouter un projet → Cloner », choisis GitHub et confirme ton compte GitHub CLI, un identifiant Git ou un jeton personnel. La version 0.8.0 ne propose pas encore la connexion GitHub par navigateur. Recherche ensuite le nom du dépôt ou de son propriétaire, puis choisis le dossier de destination.</p>
+            </div>
+          </details>
+
+          <details>
+            <summary data-i18n="faqGitnookQ">Nooki héberge-t-il mes dépôts GitNook ?</summary>
+            <div class="faq-answer">
+              <p data-i18n="faqGitnookA">Non. GitNook est exclusivement auto-hébergé. Indique l’adresse HTTPS de ton serveur ou de celui de ton équipe. Le serveur contrôle les accès aux dépôts privés. Pour te connecter par navigateur, installe la mise à jour serveur. Un jeton personnel fonctionne aussi sur les anciennes instances.</p>
+            </div>
+          </details>
+
+          <details>
             <summary data-i18n="faq3Q">Est-ce que Nooki modifie mes dépôts Git existants ?</summary>
             <div class="faq-answer">
               <p data-i18n="faq3A">
@@ -685,7 +706,7 @@
           <img src="assets/nooki.png" alt="" width="72" height="72" class="final-cta-mascot">
           <h2 data-i18n="finalTitle">Prêt·e à retrouver le calme dans tes projets ?</h2>
           <p data-i18n="finalDesc">
-            Installe Nooki en 10 secondes sur macOS, Windows ou Linux et réunis enfin Git, tickets Kanban, terminal, serveurs SSH, doc et Grimoire.
+            Git est inclus. Ouvre ton premier projet sur macOS, Windows ou Linux, même sans compte.
           </p>
           <div class="final-cta-actions">
             <a
@@ -727,6 +748,9 @@
         <ul class="footer-links">
           <li>
             <a href="https://github.com/JessicaMalle/nooki" target="_blank" rel="noopener noreferrer">GitHub</a>
+          </li>
+          <li>
+            <a href="https://github.com/JessicaMalle/nooki#your-first-project" target="_blank" rel="noopener noreferrer" data-i18n="footerGuide">Premiers pas</a>
           </li>
           <li>
             <a href="https://github.com/JessicaMalle/nooki/releases" target="_blank" rel="noopener noreferrer" data-i18n="footerReleases">Versions</a>

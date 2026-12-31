@@ -1,5 +1,3 @@
-use std::process::Command;
-
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{enriched_path, redact_secrets};
@@ -172,7 +170,7 @@ pub fn apply_stash(repo_path: &str, index: usize, pop: bool) -> Result<GitOpOutc
     let sub = if pop { "pop" } else { "apply" };
     let stash_ref = format!("stash@{{{index}}}");
 
-    let output = Command::new("git")
+    let output = nooki_core::git_runtime::command()
         .arg("-c")
         .arg("protocol.ext.allow=never")
         .arg("-C")

@@ -114,6 +114,17 @@ import type {
 } from '@/types';
 
 export const api = {
+  setupSources: (provider:string) => invoke<{legacy: {user:string;url:string}|null; gh:GitHubLocalConfig|null; browser?:boolean}>('setup_sources',{provider}),
+  startDevice: (server:string|null) => invoke<{id:string;code:string;url:string;interval:number}>('start_device',{server}),
+  pollDevice: (id:string) => invoke<{interval:number;config?:NookiConfig}>('poll_device',{id}),
+  cancelDevice: (id:string) => invoke<void>('cancel_device',{id}),
+  connectSource: (provider:string,source:string,server:string,token='') => invoke<NookiConfig>('connect_source',{provider,source,server,token}),
+  githubInstallations: () => invoke<number[]|null>('github_installations'),
+  githubPage: (installation:number|null,page:number) => invoke<RemoteRepoItem[]>('github_page',{installation,page}),
+  localRemotes: () => invoke<[string,string][]>('local_remotes'),
+  saveIdentity: (name:string,email:string)=>invoke<NookiConfig>('save_identity',{name,email}),
+  currentIdentity: ()=>invoke<[string,string]>('current_identity'),
+
   forgetCredential: (kind: 'github'|'gitnook'|'ai') => invoke<NookiConfig>('forget_credential',{kind}),
   // ── Unified Nooki Config, Spaces, Modules, Search & Multi-Window ──
   getNookiConfig: () => invoke<NookiConfig>('get_nooki_config'),

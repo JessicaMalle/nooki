@@ -1,0 +1,492 @@
+diff --git a/src/main.rs b/src/main.rs
+index 93a9c54..1e1e514 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,4 +1,5 @@
+ mod config;
++mod device;
+ mod db;
+ mod git;
+ mod git_http;
+@@ -47,6 +48,7 @@ async fn main() {
+     });
+ 
+     let app_state = AppState {
++        devices: device::Devices::default(),
+         config: cfg.clone(),
+         db: db.clone(),
+         limiter: limiter.clone(),
+@@ -59,6 +61,9 @@ async fn main() {
+     };
+ 
+     let api_router = Router::new()
++        .route("/api/device/code", post(device::start))
++        .route("/api/device/token", post(device::poll))
++        .route("/api/device/consent", post(device::consent))
+         .route("/api/health", get(routes::health))
+         .route("/api/auth/me", get(routes::auth_me))
+         .route("/api/auth/setup", post(routes::auth_setup))
+diff --git a/src/routes.rs b/src/routes.rs
+index f3ceb44..d18d36b 100644
+--- a/src/routes.rs
++++ b/src/routes.rs
+@@ -22,6 +22,7 @@ struct WebAssets;
+ 
+ #[derive(Clone)]
+ pub struct AppState {
++    pub devices: crate::device::Devices,
+     pub config: Config,
+     pub db: Db,
+     pub limiter: AuthRateLimiter,
+@@ -70,7 +71,7 @@ fn enrich_repo(state: &AppState, repo: RepoRecord, viewer: Option<&User>) -> Rep
+     }
+ }
+ 
+-fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {
++pub(crate) fn extract_session_cookie(headers: &HeaderMap) -> Option<String> {
+     let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+     for part in raw.split(';') {
+         let trimmed = part.trim();
+@@ -103,6 +104,7 @@ pub async fn health() -> impl IntoResponse {
+     Json(json!({
+         "ok": true,
+         "service": "gitnook",
++        "device_flow": true,
+         "version": env!("CARGO_PKG_VERSION"),
+     }))
+ }
+diff --git a/web/src/App.tsx b/web/src/App.tsx
+index d87cdbf..710fa90 100644
+--- a/web/src/App.tsx
++++ b/web/src/App.tsx
+@@ -15,6 +15,7 @@ import {
+   Sun,
+   Unlock,
+ } from "lucide-react";
++import { DeviceConsent } from "./components/DeviceConsent";
+ import { api } from "./api";
+ import { AccountSettings } from "./components/AccountSettings";
+ import { AmbientBackdrop } from "./components/AmbientBackdrop";
+@@ -215,7 +216,7 @@ export function App() {
+ 
+       {!meta ? (
+         <div className="container">Chargement de GitNook…</div>
+-      ) : meta.needs_setup || (!meta.user && repos.length === 0) ? (
++      ) : meta.needs_setup || (!meta.user && (repos.length === 0 || location.hash === "#device")) ? (
+         <div className="auth-wrap">
+           <form className="auth-card" onSubmit={(e) => void handleAuthSubmit(e)}>
+             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+@@ -292,6 +293,8 @@ export function App() {
+             )}
+           </form>
+         </div>
++      ) : location.hash === "#device" && meta.user ? (
++        <DeviceConsent username={meta.user.username} />
+       ) : route.view === "settings" && meta.user ? (
+         <AccountSettings
+           user={meta.user}
+diff --git a/web/src/api.ts b/web/src/api.ts
+index 53efff9..7499875 100644
+--- a/web/src/api.ts
++++ b/web/src/api.ts
+@@ -42,6 +42,7 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
+ }
+ 
+ export const api = {
++  deviceConsent: (user_code: string, approve: boolean) => req("/api/device/consent", {method:"POST",body:JSON.stringify({user_code,approve})}),
+   authMe: () => req<AuthMeResponse>("/api/auth/me"),
+   setupAdmin: (username: string, password: string) =>
+     req<{ user: UserInfo }>("/api/auth/setup", {
+diff --git a/src/device.rs b/src/device.rs
+new file mode 100644
+index 0000000..63b02f9
+--- /dev/null
++++ b/src/device.rs
+@@ -0,0 +1,317 @@
++//! Short-lived, single-use desktop pairing. Only a logged-in browser can approve.
++use crate::routes::AppState;
++use axum::{
++    extract::State,
++    http::{HeaderMap, StatusCode},
++    response::{IntoResponse, Response},
++    Json,
++};
++use rand::{rngs::OsRng, RngCore};
++use serde::Deserialize;
++use serde_json::json;
++use std::{
++    collections::HashMap,
++    sync::{Arc, Mutex},
++    time::{Duration, Instant},
++};
++
++enum Decision {
++    Pending,
++    Denied,
++    Approved(i64),
++}
++struct Request {
++    code: String,
++    expires: Instant,
++    poll: Instant,
++    decision: Decision,
++}
++#[derive(Clone, Default)]
++pub struct Devices(Arc<Mutex<HashMap<String, Request>>>);
++
++fn reply(status: StatusCode, body: serde_json::Value) -> Response {
++    (status, [("cache-control", "no-store")], Json(body)).into_response()
++}
++fn error(msg: &str) -> Response {
++    reply(StatusCode::BAD_REQUEST, json!({"error":msg}))
++}
++
++pub async fn start(State(state): State<AppState>) -> Response {
++    let now = Instant::now();
++    let mut requests = state.devices.0.lock().unwrap();
++    requests.retain(|_, r| r.expires > now);
++    if requests.len() >= 256 {
++        return reply(
++            StatusCode::TOO_MANY_REQUESTS,
++            json!({"error":"temporarily_unavailable"}),
++        );
++    }
++    let mut key = [0u8; 32];
++    OsRng.fill_bytes(&mut key);
++    let id = hex::encode(key);
++    let code = format!("{:010X}", OsRng.next_u64() & 0xFF_FFFF_FFFF);
++    if requests.values().any(|r| r.code == code) {
++        return error("temporarily_unavailable");
++    }
++    requests.insert(
++        id.clone(),
++        Request {
++            code: code.clone(),
++            expires: now + Duration::from_secs(600),
++            poll: now,
++            decision: Decision::Pending,
++        },
++    );
++    reply(
++        StatusCode::OK,
++        json!({"device_code":id,"user_code":code,"interval":5,"expires_in":600}),
++    )
++}
++
++#[derive(Deserialize)]
++pub struct Consent {
++    user_code: String,
++    approve: bool,
++}
++pub async fn consent(
++    State(state): State<AppState>,
++    headers: HeaderMap,
++    Json(input): Json<Consent>,
++) -> Response {
++    if headers
++        .get("x-requested-with")
++        .and_then(|v| v.to_str().ok())
++        != Some("GitNook")
++    {
++        return error("invalid_request");
++    }
++    let Some(user) = crate::routes::extract_session_cookie(&headers)
++        .and_then(|cookie| state.db.get_user_by_session(&cookie).ok().flatten())
++    else {
++        return reply(
++            StatusCode::UNAUTHORIZED,
++            json!({"error":"Session expirée. Reconnecte-toi."}),
++        );
++    };
++    let ip = crate::security::AuthRateLimiter::client_ip(&headers);
++    if state.limiter.check_allowed(&ip).is_err() {
++        return reply(
++            StatusCode::TOO_MANY_REQUESTS,
++            json!({"error":"Réessaie plus tard."}),
++        );
++    }
++    let mut requests = state.devices.0.lock().unwrap();
++    if let Some(req) = requests.values_mut().find(|r| {
++        r.expires > Instant::now()
++            && matches!(r.decision, Decision::Pending)
++            && r.code == input.user_code.trim().to_ascii_uppercase()
++    }) {
++        req.decision = if input.approve {
++            Decision::Approved(user.id)
++        } else {
++            Decision::Denied
++        };
++        return reply(StatusCode::OK, json!({"ok":true}));
++    }
++    state
++        .limiter
++        .record_failure_with_log(&ip, "device", "invalid code");
++    error("Code incorrect, expiré ou déjà utilisé.")
++}
++
++#[derive(Deserialize)]
++pub struct Poll {
++    device_code: String,
++}
++pub async fn poll(State(state): State<AppState>, Json(input): Json<Poll>) -> Response {
++    let result = state.devices.take(&input.device_code, Instant::now());
++    match result {
++        Err(e) => error(e),
++        Ok(id) => match state.db.create_access_token(id, "Nooki Desktop", Some(90)) {
++            Ok((token, _)) => reply(
++                StatusCode::OK,
++                json!({"access_token":token,"token_type":"bearer"}),
++            ),
++            Err(_) => error("temporarily_unavailable"),
++        },
++    }
++}
++impl Devices {
++    fn take(&self, key: &str, now: Instant) -> Result<i64, &'static str> {
++        let mut requests = self.0.lock().unwrap();
++        let req = requests.get_mut(key).ok_or("expired_token")?;
++        if req.expires <= now {
++            requests.remove(key);
++            return Err("expired_token");
++        }
++        if req.poll > now {
++            return Err("slow_down");
++        }
++        req.poll = now + Duration::from_secs(5);
++        let result = match req.decision {
++            Decision::Pending => return Err("authorization_pending"),
++            Decision::Denied => Err("access_denied"),
++            Decision::Approved(id) => Ok(id),
++        };
++        requests.remove(key);
++        result
++    }
++}
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn only_a_live_approval_can_be_exchanged_once() {
++        let d = Devices::default();
++        let t = Instant::now();
++        for (key, decision) in [
++            ("yes", Decision::Approved(7)),
++            ("no", Decision::Denied),
++            ("wait", Decision::Pending),
++        ] {
++            d.0.lock().unwrap().insert(
++                key.into(),
++                Request {
++                    code: key.into(),
++                    decision,
++                    poll: t,
++                    expires: t + Duration::from_secs(10),
++                },
++            );
++        }
++        assert_eq!(d.take("no", t), Err("access_denied"));
++        assert_eq!(d.take("wait", t), Err("authorization_pending"));
++        assert_eq!(d.take("wait", t), Err("slow_down"));
++        assert_eq!(
++            d.take("wait", t + Duration::from_secs(11)),
++            Err("expired_token")
++        );
++        assert_eq!(d.take("yes", t), Ok(7));
++        assert_eq!(d.take("yes", t), Err("expired_token"));
++    }
++
++    #[tokio::test]
++    async fn consent_uses_only_the_approving_account_and_is_revocable() {
++        use crate::{
++            config::Config,
++            db::Db,
++            security::{AuthRateLimiter, PendingTotpStore},
++        };
++        let base = std::env::temp_dir().join(format!("nooki-device-{}", OsRng.next_u64()));
++        let db = Db::open(&base.join("test.db")).unwrap();
++        let owner = db
++            .create_user("owner", "fixture-password-1", false)
++            .unwrap();
++        let guest = db
++            .create_user("guest", "fixture-password-2", false)
++            .unwrap();
++        let private = db.create_repo(owner.id, "private", "", true).unwrap();
++        let state = AppState {
++            db: db.clone(),
++            config: Config::from_env(),
++            devices: Devices::default(),
++            limiter: AuthRateLimiter::new(),
++            pending_totp: PendingTotpStore::new(),
++        };
++        let challenge = start(State(state.clone())).await;
++        let payload = async |res: Response| {
++            let bytes = axum::body::to_bytes(res.into_body(), 4096).await.unwrap();
++            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
++        };
++        let request = payload(challenge).await;
++        let answer = || {
++            Json(Consent {
++                user_code: request["user_code"].as_str().unwrap().into(),
++                approve: true,
++            })
++        };
++        let mut headers = HeaderMap::new();
++        headers.insert("x-requested-with", "GitNook".parse().unwrap());
++        assert_eq!(
++            consent(State(state.clone()), headers.clone(), answer())
++                .await
++                .status(),
++            StatusCode::UNAUTHORIZED
++        );
++        let session = db
++            .create_session_with_meta(guest.id, "127.0.0.1", "test")
++            .unwrap();
++        headers.insert(
++            "cookie",
++            format!("gitnook_session={session}").parse().unwrap(),
++        );
++        assert_eq!(
++            consent(State(state.clone()), headers, answer())
++                .await
++                .status(),
++            StatusCode::OK
++        );
++        let token = payload(
++            poll(
++                State(state.clone()),
++                Json(Poll {
++                    device_code: request["device_code"].as_str().unwrap().into(),
++                }),
++            )
++            .await,
++        )
++        .await;
++        let secret = token["access_token"].as_str().unwrap();
++        let account = db.authenticate_pat(secret).unwrap().unwrap();
++        assert_eq!(account.id, guest.id);
++        for who in [None, Some(&account)] {
++            assert!(db.list_repos_for_user(who).unwrap().is_empty());
++            assert!(!db.can_read_repo(&private, who));
++            assert!(!db.can_write_repo(&private, who));
++        }
++        assert!(db.can_read_repo(&private, Some(&owner)));
++        // Exercise both discovery and actual Git clone routes with the same account.
++        use crate::git_http::{info_refs, upload_pack, GitHttpState, InfoRefsQuery};
++        use axum::{
++            body::Body,
++            extract::{Path, Query},
++        };
++        use base64::Engine;
++        let git = GitHttpState {
++            db: db.clone(),
++            repos_dir: base.clone(),
++            limiter: AuthRateLimiter::new(),
++        };
++        let mut guest_headers = HeaderMap::new();
++        let credential =
++            base64::engine::general_purpose::STANDARD.encode(format!("guest:{secret}"));
++        guest_headers.insert(
++            "authorization",
++            format!("Basic {credential}").parse().unwrap(),
++        );
++        for (headers, expected) in [
++            (HeaderMap::new(), StatusCode::UNAUTHORIZED),
++            (guest_headers, StatusCode::FORBIDDEN),
++        ] {
++            let path = || Path(("owner".to_string(), "private.git".to_string()));
++            let query = Query(InfoRefsQuery {
++                service: "git-upload-pack".into(),
++            });
++            assert_eq!(
++                info_refs(State(git.clone()), path(), query, headers.clone())
++                    .await
++                    .status(),
++                expected
++            );
++            assert_eq!(
++                upload_pack(State(git.clone()), path(), headers, Body::empty())
++                    .await
++                    .status(),
++                expected
++            );
++        }
++        drop(git);
++        let record = db.list_access_tokens(guest.id).unwrap().pop().unwrap();
++        db.delete_access_token(guest.id, record.id).unwrap();
++        assert!(db.authenticate_pat(secret).unwrap().is_none());
++        drop(state);
++        drop(db);
++        let _ = std::fs::remove_file(base.join("test.db"));
++        let _ = std::fs::remove_dir(base);
++    }
++}
+diff --git a/web/src/components/DeviceConsent.tsx b/web/src/components/DeviceConsent.tsx
+new file mode 100644
+index 0000000..d72e633
+--- /dev/null
++++ b/web/src/components/DeviceConsent.tsx
+@@ -0,0 +1,64 @@
++import { useState } from "react";
++import { api } from "../api";
++
++export function DeviceConsent({ username }: { username: string }) {
++  const [code, setCode] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState("");
++  const [done, setDone] = useState("");
++  async function submit(approve: boolean) {
++    setBusy(true);
++    setError("");
++    try {
++      await api.deviceConsent(code, approve);
++      setDone(approve ? "Accès autorisé. Tu peux revenir dans Nooki." : "Demande refusée.");
++    } catch (e) {
++      setError(e instanceof Error ? e.message : "Réessaie dans quelques instants.");
++    } finally {
++      setBusy(false);
++    }
++  }
++  return (
++    <main className="container" style={{ maxWidth: 540, margin: "4rem auto" }}>
++      <h1>Connecter Nooki</h1>
++      <p>
++        {username} · {location.host}
++      </p>
++      {done ? (
++        <p role="status">{done}</p>
++      ) : (
++        <>
++          <p>
++            Cette autorisation crée un jeton personnel valable 90 jours avec les droits de ton
++            compte, y compris en écriture. Tu peux le révoquer dans les paramètres.
++          </p>
++          <p>
++            Saisis uniquement le code affiché par Nooki sur ton propre poste. Refuse tout code
++            envoyé par un tiers.
++          </p>
++          <label>
++            Code Nooki{" "}
++            <input
++              autoComplete="off"
++              maxLength={10}
++              value={code}
++              onChange={(e) => setCode(e.target.value.trim().toUpperCase())}
++            />
++          </label>
++          {error && <p role="alert">{error}</p>}
++          <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
++            <button disabled={busy || !/^[0-9A-F]{10}$/.test(code)} onClick={() => submit(true)}>
++              Autoriser Nooki
++            </button>
++            <button disabled={busy || !code} onClick={() => submit(false)}>
++              Refuser
++            </button>
++          </div>
++        </>
++      )}
++      <p>
++        <a href="/">Retour à GitNook</a>
++      </p>
++    </main>
++  );
++}

@@ -1,5 +1,4 @@
 use std::fs;
-use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
@@ -230,12 +229,10 @@ pub fn rewrite_history_plan(
         args.push("--root");
     }
 
-    #[cfg(windows)]
-    let seq_editor = "cmd /C copy /Y \"%NOOKI_TODO_FILE%\"";
-    #[cfg(not(windows))]
+    // Git for Windows runs the sequence editor in its own POSIX shell.
     let seq_editor = "sh -c 'cp \"$NOOKI_TODO_FILE\" \"$1\"' _";
 
-    let output = Command::new("git")
+    let output = nooki_core::git_runtime::command()
         .arg("-c")
         .arg("protocol.ext.allow=never")
         .arg("-C")
@@ -286,7 +283,7 @@ pub fn cherry_pick_commit(repo_path: &str, hash: &str) -> Result<GitOpOutcome, S
     ensure_no_operation_in_progress(repo_path)?;
     let clean_hash = validate_commit_hash(hash)?;
 
-    let output = Command::new("git")
+    let output = nooki_core::git_runtime::command()
         .arg("-c")
         .arg("protocol.ext.allow=never")
         .arg("-C")
@@ -334,7 +331,7 @@ pub fn revert_commit(repo_path: &str, hash: &str) -> Result<GitOpOutcome, String
     ensure_no_operation_in_progress(repo_path)?;
     let clean_hash = validate_commit_hash(hash)?;
 
-    let output = Command::new("git")
+    let output = nooki_core::git_runtime::command()
         .arg("-c")
         .arg("protocol.ext.allow=never")
         .arg("-C")

@@ -1,5 +1,3 @@
-use std::process::Command;
-
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{enriched_path, redact_secrets};
@@ -9,7 +7,7 @@ use crate::ops::{
 };
 
 fn run_git_bisect(repo_path: &str, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+    let output = nooki_core::git_runtime::command()
         .arg("-c")
         .arg("protocol.ext.allow=never")
         .arg("-C")
