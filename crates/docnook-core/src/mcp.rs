@@ -1423,7 +1423,28 @@ mod tests {
 
     #[test]
     fn mcp_ticket_tools_full_agent_lifecycle_with_docs_impact() {
-        let _guard = nooki_core::config::config_guard().unwrap();
+        // Run against a private board registry without changing the environment
+        // of any other test or touching the developer's configuration.
+        const CHILD: &str = "NOOKI_MCP_LIFECYCLE_TEST";
+        if std::env::var_os(CHILD).is_none() {
+            let config = TempDir::new().unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "mcp::tests::mcp_ticket_tools_full_agent_lifecycle_with_docs_impact",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .env("NOOKI_CONFIG_DIR", config.path())
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert!(
+                config.path().join("boards.lock").exists(),
+                "MCP child test did not access the isolated board registry"
+            );
+            return;
+        }
         let dir = TempDir::new().unwrap();
         fs::create_dir_all(dir.path().join("src")).unwrap();
         fs::create_dir_all(dir.path().join("docs/02-architecture")).unwrap();
@@ -1544,7 +1565,7 @@ mod tests {
                 "check_all_criteria": true
             }),
         );
-        assert_eq!(done["isError"], false);
+        assert_eq!(done["isError"], false, "complete_ticket failed: {done}");
         let done_json: Value =
             serde_json::from_str(done["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(done_json["ticket"]["status"], "in_review");

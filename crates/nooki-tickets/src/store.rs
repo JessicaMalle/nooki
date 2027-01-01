@@ -19,7 +19,20 @@ use crate::models::{
 
 static BOARD_LOCK: Mutex<()> = Mutex::new(());
 
-fn lock_boards() -> Result<(MutexGuard<'static, ()>, fs::File), String> {
+struct BoardGuard {
+    file: fs::File,
+    _guard: MutexGuard<'static, ()>,
+}
+
+impl Drop for BoardGuard {
+    fn drop(&mut self) {
+        // Unlock before releasing the mutex. On Unix a child process can still
+        // hold a duplicate descriptor between fork and exec.
+        let _ = self.file.unlock();
+    }
+}
+
+fn lock_boards() -> Result<BoardGuard, String> {
     let guard = BOARD_LOCK
         .lock()
         .map_err(|_| "Verrou Kanban tickets corrompu".to_string())?;
@@ -31,7 +44,10 @@ fn lock_boards() -> Result<(MutexGuard<'static, ()>, fs::File), String> {
         .map_err(|e| e.to_string())?;
     lock.try_lock()
         .map_err(|_| "Un autre processus modifie le tableau.".to_string())?;
-    Ok((guard, lock))
+    Ok(BoardGuard {
+        file: lock,
+        _guard: guard,
+    })
 }
 
 type Bindings = std::collections::BTreeMap<PathBuf, [String; 2]>;
@@ -53,7 +69,7 @@ fn check_writable(board: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-fn lock_writable(board: &Path) -> Result<(MutexGuard<'static, ()>, fs::File), String> {
+fn lock_writable(board: &Path) -> Result<BoardGuard, String> {
     let guard = lock_boards()?;
     check_writable(board)?;
     Ok(guard)
@@ -1290,6 +1306,26 @@ mod tests {
     use super::*;
     use crate::models::AcceptanceCriterion;
     use tempfile::TempDir;
+
+    #[test]
+    fn board_guard_unlocks_even_when_a_descriptor_is_duplicated() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("boards.lock");
+        let file = fs::File::create(&path).unwrap();
+        let _duplicate = file.try_clone().unwrap();
+        let contender = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let guard = BoardGuard {
+            file,
+            _guard: BOARD_LOCK.lock().unwrap(),
+        };
+        guard.file.try_lock().unwrap();
+        assert!(matches!(
+            contender.try_lock(),
+            Err(fs::TryLockError::WouldBlock)
+        ));
+        drop(guard);
+        contender.try_lock().unwrap();
+    }
 
     #[test]
     fn ticket_lifecycle_claim_blockers_complete_and_migration() {
