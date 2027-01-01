@@ -61,7 +61,7 @@ jobs:
           npm ci
           cargo build --locked -p nooki-server -p docnook-cli
           node scripts/collaboration-https.mjs
-          node scripts/test-collaboration.mjs --browser --archive
+          node scripts/test-collaboration.mjs --browser --archive --load --measure-web
       - name: Dogfood Nooki & DocNook CLI documentation check
         run: |
           cargo run -p docnook-cli --bin nooki -- check
@@ -72,23 +72,20 @@ jobs:
     env:
       NOOKI_ORIGIN: https://collaboration.example.org
       COMPOSE_FILE: crates/nooki-server/compose.yaml
-      COMPOSE_PROJECT_NAME: nooki-ci
+      COMPOSE_PROJECT_NAME: nooki-ci-${{ github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Verify the container and its persistent volume
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Verify Docker persistence, transfer recovery and five-session load
+        timeout-minutes: 20
         run: |
           docker compose config --quiet
-          docker compose up --build --detach
-          probe() {
-            curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:7490/api/v1/capabilities
-          }
-          before="$(probe)"
-          echo "$before" | jq -e '.protocol == 1 and (.instance | length > 0)'
-          curl --fail --silent http://127.0.0.1:7490/ | grep -q 'client.js'
-          docker compose up --detach --force-recreate
-          test "$(probe)" = "$before"
+          docker compose build
+          node scripts/test-collaboration-compose.mjs
       - if: always()
         run: docker compose down --volumes
 

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { cpus, platform } from 'node:os';
 
-// Called against an isolated loopback process from test-collaboration.mjs.
-export async function exerciseLoad(origin, owner, browser) {
+// Called only against isolated servers with disposable test data.
+export async function exerciseLoad(origin, owner, browser, profile = 'loopback, debug') {
   const request = async (token, body) => {
     const response = await fetch(origin + '/api/v1/actions', {
       method: 'POST',
@@ -31,11 +31,7 @@ export async function exerciseLoad(origin, owner, browser) {
       if (!more) return { result, cursor };
     }
   }
-  console.log(
-    platform(),
-    cpus()[0]?.model,
-    'loopback, debug, 5 sessions, 256 bytes per description'
-  );
+  console.log(platform(), cpus()[0]?.model, profile + ', 5 sessions, 256 bytes per description');
   for (let run = 1; run <= 3; run++) {
     const projects = [];
     for (const name of ['One', 'Two']) {
