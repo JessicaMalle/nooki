@@ -212,17 +212,27 @@ async fn converged(host: &Running, a: &Site, b: &Site) -> Replica {
     let right = b.sync(false).await.unwrap();
     assert!(left.pending.is_empty() && right.pending.is_empty());
     assert_eq!(left.confirmed, right.confirmed);
-    let response = action(
-        host,
-        &a.token,
-        json!({"action":"changes","project":a.project}),
-    );
-    assert_eq!(response["more"], false);
-    let rows: Vec<Record> = serde_json::from_value(response["page"]["records"].clone()).unwrap();
-    assert_eq!(rows.len(), left.confirmed.len());
-    for row in rows {
-        assert_eq!(left.confirmed[&row.id], row);
+    let mut cursor = String::new();
+    let mut expected = left.confirmed.clone();
+    loop {
+        let response = action(
+            host,
+            &a.token,
+            json!({"action":"changes","project":a.project,"cursor":cursor}),
+        );
+        let rows: Vec<Record> =
+            serde_json::from_value(response["page"]["records"].clone()).unwrap();
+        for row in rows {
+            assert_eq!(expected.remove(&row.id).as_ref(), Some(&row));
+        }
+        if response["more"] == false {
+            break;
+        }
+        let next = response["page"]["next"].as_str().unwrap();
+        assert_ne!(cursor, next);
+        cursor = next.into();
     }
+    assert!(expected.is_empty());
     left
 }
 
@@ -301,6 +311,60 @@ async fn replay(b_first: bool) {
         assert_eq!(comment.fields["author"], site.account);
         assert_eq!(comment.fields["parent"], ticket.id);
     }
+    host.shutdown().await.unwrap();
+}
+
+// Explicitly run in CI. Keep timing observations out of the pass/fail criteria.
+#[tokio::test]
+#[ignore = "100 sequential round trips over the simulated WAN"]
+async fn delayed_reader_catches_up_and_observes_100_live_edits() {
+    use std::time::Instant;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (host, a, b) = setup(dir.path()).await;
+    a.offline(true);
+    b.offline(true);
+    for n in 0..100 {
+        let mut item = ticket(&format!("batch-{n}"));
+        item.fields.insert("status".into(), json!("backlog"));
+        item.fields
+            .insert("description".into(), json!("x".repeat(256)));
+        a.local(|r| r.edit(item, vec![]));
+    }
+    assert!(a.sync(false).await.is_err());
+    assert_eq!(a.state().pending.len(), 100);
+    a.offline(false);
+    let start = Instant::now();
+    for remaining in [68, 36, 4, 0] {
+        assert_eq!(a.sync(false).await.unwrap().pending.len(), remaining);
+    }
+    let drain = start.elapsed();
+    assert!(b.sync(false).await.is_err());
+    assert_eq!(b.state().confirmed.len(), 2);
+    b.offline(false);
+    let start = Instant::now();
+    let caught_up = b.sync(false).await.unwrap();
+    let catch_up = start.elapsed();
+    assert_eq!(caught_up.confirmed.len(), 102);
+    assert_eq!(caught_up.confirmed, a.state().confirmed);
+
+    let mut timings = Vec::new();
+    for n in 0..100 {
+        let id = format!("batch-{n}");
+        let title = format!("Edit {n}");
+        a.edit(&id, "title", &title);
+        let source = a.sync(false).await.unwrap();
+        assert!(source.pending.is_empty());
+        let start = Instant::now();
+        let target = b.sync(false).await.unwrap();
+        timings.push(start.elapsed());
+        assert_eq!(target.confirmed[&id].revision, 2);
+        assert_eq!(target.confirmed[&id].fields["title"], title);
+        assert_eq!(target.confirmed[&id], source.confirmed[&id]);
+    }
+    converged(&host, &a, &b).await;
+    timings.sort();
+    println!("100 tickets: queue drain {drain:?}, catch-up {catch_up:?}, 100 edits: immediate B sync p95 {:?}",timings[94]);
     host.shutdown().await.unwrap();
 }
 
