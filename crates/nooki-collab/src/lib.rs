@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 #[cfg(feature = "client")]
 pub mod client;
 pub mod replica;
+#[cfg(feature = "client")]
+pub mod sync;
 pub const PROTOCOL: u32 = 1;
 pub type Fields = Map<String, Value>;
 pub type Result<T> = std::result::Result<T, String>;
