@@ -9,6 +9,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
+import { exercisePersistence } from './collaboration-persistence.mjs';
 
 const bin = path.resolve(
   'target/debug/nooki-server' + (process.platform === 'win32' ? '.exe' : '')
@@ -176,19 +177,19 @@ try {
   assert.equal((await call({ upgrade: true, headers: wrong })).status, 403);
   assert.equal((await call({ upgrade: true })).status, 401);
   assert.equal((await call({ upgrade: true, headers })).status, 101);
-  const created = await call({
-    headers,
-    body: { action: 'create', team: 'TLS', name: 'Restart', rights: { ticket: 4 } },
+  const api = async (body) => {
+    const response = await call({ body, headers });
+    assert.equal(response.status, 200);
+    return JSON.parse(response.data);
+  };
+  await exercisePersistence(api, async () => {
+    const projects = (await api(body)).projects;
+    await stop();
+    assert.equal((await call()).status, 502);
+    await launch();
+    assert.deepEqual(JSON.parse((await call()).data), info);
+    assert.deepEqual((await api(body)).projects, projects);
   });
-  assert.equal(created.status, 200);
-  const { project } = JSON.parse(created.data);
-  await stop();
-  assert.equal((await call()).status, 502);
-  await launch();
-  assert.deepEqual(JSON.parse((await call()).data), info);
-  const list = await call({ body, headers });
-  assert.equal(list.status, 200);
-  assert.equal(JSON.parse(list.data).projects[0].id, project);
   console.log(
     'HTTPS passed: certificate trust and name, secure session, origin checks, WSS, occupied port, restart.'
   );
