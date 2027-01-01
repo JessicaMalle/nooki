@@ -114,3 +114,101 @@ fn two_commits_one_ticket_and_only_one_visible_repository() {
     assert!(!limited.to_string().contains("beta"));
     assert!(!all.to_string().contains("private draft"));
 }
+
+// Serve only the Git discovery files and loose objects of a disposable repo.
+// Git's static HTTP transport needs neither a forge account nor a system service.
+async fn serve_repo(root: &Path) -> (String, tokio::task::JoinHandle<()>) {
+    use axum::{
+        http::{StatusCode, Uri},
+        Router,
+    };
+    let store = root.join(".git");
+    let app = Router::new().fallback(move |uri: Uri| {
+        let path = uri.path().strip_prefix("/demo.git/").unwrap_or("");
+        let object = path
+            .strip_prefix("objects/")
+            .and_then(|s| s.split_once('/'))
+            .is_some_and(|(dir, name)| {
+                dir.len() == 2
+                    && matches!(name.len(), 38 | 62)
+                    && dir
+                        .bytes()
+                        .chain(name.bytes())
+                        .all(|b| b.is_ascii_hexdigit())
+            });
+        let file = (matches!(path, "info/refs" | "HEAD") || object).then(|| store.join(path));
+        async move {
+            file.and_then(|path| fs::read(path).ok())
+                .ok_or(StatusCode::NOT_FOUND)
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/demo.git", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, task)
+}
+
+fn publish(root: &Path, text: &str) -> String {
+    fs::write(root.join("draft.md"), text).unwrap();
+    git(root, &["add", "draft.md"]);
+    git(root, &["commit", "-m", text]);
+    git(root, &["update-server-info"]);
+    git(root, &["rev-parse", "HEAD"])
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fetch_from_two_http_origins_isolates_a_network_failure_and_preserves_local_work() {
+    use nooki_git::{add_remote, clone_repo, git_fetch_all};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for name in ["first", "second"] {
+        git(root, &["init", "--initial-branch=main", name]);
+    }
+    let first = root.join("first");
+    let second = root.join("second");
+    let base = publish(&first, "initial");
+    let initial_mirror = publish(&second, "mirror");
+    let (origin, server) = serve_repo(&first).await;
+    let (mirror, other) = serve_repo(&second).await;
+    let config = Default::default();
+    let github = Default::default();
+    let path = clone_repo(
+        &origin,
+        root.to_str().unwrap(),
+        "work",
+        &config,
+        &github,
+        None,
+    )
+    .unwrap();
+    let work = Path::new(&path);
+    add_remote(&path, "mirror", &mirror).unwrap();
+    git_fetch_all(&path, &config, &github).unwrap();
+    assert_eq!(git(work, &["rev-parse", "mirror/main"]), initial_mirror);
+    fs::write(work.join("draft.md"), "staged").unwrap();
+    git(work, &["add", "draft.md"]);
+    fs::write(work.join("draft.md"), "unpublished").unwrap();
+    let index = fs::read(work.join(".git/index")).unwrap();
+    let latest = publish(&first, "upstream");
+    other.abort();
+    let _ = other.await;
+    let failure = git_fetch_all(&path, &config, &github).unwrap_err();
+    assert!(failure.contains("mirror"), "{failure}");
+    assert_eq!(git(work, &["rev-parse", "origin/main"]), latest);
+    assert_eq!(git(work, &["rev-parse", "mirror/main"]), initial_mirror);
+
+    let restored = publish(&second, "recovered");
+    let (new_url, replacement) = serve_repo(&second).await;
+    git(work, &["remote", "set-url", "mirror", &new_url]);
+    git_fetch_all(&path, &config, &github).unwrap();
+    assert_eq!(git(work, &["rev-parse", "mirror/main"]), restored);
+    assert_eq!(git(work, &["rev-parse", "HEAD"]), base);
+    assert_eq!(fs::read(work.join(".git/index")).unwrap(), index);
+    assert_eq!(git(work, &["show", ":draft.md"]), "staged");
+    assert_eq!(
+        fs::read_to_string(work.join("draft.md")).unwrap(),
+        "unpublished"
+    );
+    server.abort();
+    replacement.abort();
+}
