@@ -2,6 +2,66 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.10.0] - 2027-01-01
+
+### Affichage multi-vues dans un projet & Étage Terminal
+
+- **`⌥+clic` sur n’importe quel onglet** (**Git**, **Docs**, **Tickets**, **Checklists**, **Notes liées**) scinde l’espace projet pour combiner jusqu’à trois vues côte à côte, avec redimensionnement fluide et panneaux adaptatifs (`@container`, sommaire Docs et barre latérale Git repliables).
+- **Étage Terminal (`⌃\``)** ancre le terminal natif en bas du projet pour le garder sous les yeux pendant l’écriture d’une doc, la relecture d’un diff Git ou le suivi du tableau Kanban.
+- **Menu `Vues`** propose six dispositions prêtes en un clic (*Focus*, *Cockpit : Docs | Git + Étage Terminal*, *Builder : Docs + Étage Terminal*, *Agent & Kanban : Tickets + Étage Terminal*, *Cadrage : Docs | Tickets*, *Code & Shell : Git + Étage Terminal*), mémorisées par projet.
+
+### Terminal natif épuré avec choix `zsh` / `bash` par onglet
+
+- Le menu **`▾`** accolé au bouton **`+`** de la barre d’onglets permet d’ouvrir à la volée **`zsh`**, **`bash`**, **`fish`** ou tout autre shell système détecté dans un nouvel onglet.
+- Ajout d’un menu clic droit complet (*Copier*, *Coller sans exécuter*, *Interrompre `Ctrl+C`*, *Rechercher*, *Scinder*, *Effacer l’écran*), d’un bouton **Stop** lorsqu’un processus tourne au premier plan et du glisser-déposer de fichiers échappant proprement les chemins POSIX.
+
+### Mode Passerelle Produit ↔ Tech
+
+- Activé par défaut (et commutable vers un mode **Compact 100 % Dev** dans **Paramètres → Général**), il associe sur le même écran l’intention claire au vrai terme technique (`Push · Publier`, `Modifié (M)`, `Nouveau (??)`, `doc à actualiser (drift)`, aperçu direct avant `Commit IA`).
+- Nouveau profil d’accueil **Product & Tech Studio (Passerelle Hybride)**, promotion en un clic d’une **Checklist Markdown `→ Ticket`**, préparation directe d’un **agent CLI dans l’Étage Terminal** depuis un ticket Kanban, et modèle documentaire **Produit & Tech (PRD / UX / Architecture / Releases)**.
+
+## [0.9.0] - 2027-01-01
+
+### Added
+- **docs**: follow selected Markdown edits and stop on conflicting revisions (4a27c8c)
+- **sync**: signal authorized web changes and recheck subscriptions after access changes (4b76ed9)
+- **archive**: import into a fresh private project and preserve permitted references (1a3b2c4)
+- **web**: share files and manage chat and repository access in the browser (1125c74)
+- **chat**: restrict contacts, link shared files and mute individual rooms (0126671)
+- **sync**: reconcile individual fields and test abrupt exit and disk exhaustion (50c13f4)
+- **board**: support an explicit reversible cutover across Desktop, CLI and MCP (8fde1ed)
+- **board**: synchronize configurable columns, capacity limits and sprint lifecycle (5b19488)
+- **access**: add project profiles, batch assignment and explicit module overrides (939e833)
+- **access**: preview scoped invitations and require consent before team transfer (6ce6b02)
+- **server**: freeze migrations, reject incomplete backups and recover guest identities (17bf8e3)
+- **projects**: start without Git during onboarding and expose task-only projects (6ed4e70)
+- **collaboration**: share notification state and add scoped diagnostics and review history (d56de68)
+- **content**: copy selected tickets, tasks and notes and export verified files (432a66e)
+- **accounts**: pair and revoke devices, reuse identities and transfer teams (d9eb83b)
+- **collaboration**: scope repository reviews and ticket mandates across Desktop, web, CLI and MCP (phase 9) (96067e8)
+- **web**: embed browser workspace, isolated client requests and version approval (phase 8) (6f1d66f)
+- **chat**: optional channels, private groups, mentions and presence (phase 7) (b833de5)
+- **content**: add shared Markdown history, paragraph merging and resumable files (phase 6) (a00ec79)
+- **board**: synchronize project tickets and tasks with offline edits and conflict review (phase 5) (e3fb5a8)
+- **teams**: scope invites and individual module permissions to team projects (phase 4) (ceaf1e0)
+- **server**: add embedded and standalone hosts with durable journal and backups (phase 3) (21ce85d)
+- **sync**: persist offline replicas, replay and compare concurrent edits (phase 2) (335c6b9)
+- **projects**: support local projects without Git and multiple worktrees (phase 1) (abb95b3)
+
+### Fixed
+- **tickets**: release file lock before mutex and isolate the MCP lifecycle test (b7c7917)
+- **deps**: update zbus and its macros to 5.19.3 for RUSTSEC-2026-0752 (7e80f2c)
+- **archive**: exclude portal copies and verify Desktop exports on a fresh instance (d36889d)
+- **sync**: suspend drafts across readmission and clear stale presence on access changes (b0a6559)
+- **protocol**: check server compatibility before submitting credentials and content (ebf39b1)
+- **windows**: combine Tauri and MinGW resources in a single application manifest (305a4aa)
+- **access**: review queued chat after rights changes and release abandoned upload quotas (e467524)
+- **projects**: preserve legacy backups and close watchers for detached roots (4e8f94d)
+- **sync**: resume closed workspaces and require review after server restoration (5ca26a6)
+
+### Performance & Improvements
+- **web**: paginate large projects and load updates by cursor under browser load (c4a68ce)
+
 ## [0.8.1] - 2026-12-31
 
 ### Une icône plus lisible sur Windows

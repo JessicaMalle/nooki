@@ -10,7 +10,9 @@ tags:
 
 ## Sur un nouveau poste
 
-Après le choix d’un profil avec Git, l’assistant **Ton premier projet** permet de créer un dépôt, d’ouvrir un dossier local ou de connecter un compte. Tu peux passer cette étape et retrouver les choix dans **Ajouter un projet**. Les versions distribuées embarquent Git. GitHub CLI est facultatif.
+Après le choix d’un profil (**Product & Tech Studio**, **Suite Complète** ou **Dev Studio**), l’assistant **Ton premier projet** permet de créer un dépôt, d’ouvrir un dossier local, de démarrer sans Git ou de connecter un compte. Tu peux passer cette étape et retrouver les choix dans **Ajouter un projet**. Les versions distribuées embarquent Git. GitHub CLI est facultatif.
+
+Le **Mode Passerelle Produit ↔ Tech** (activé par défaut et commutable dans **Paramètres → Général**) associe les vrais termes techniques (`Commit`, `Push`, `Modifié (M)`, `drift`) à leur explication claire sur le même écran, afin que profils produit et développeurs partagent le même vocabulaire.
 
 L’identité Git est facultative au démarrage. Le nom et le courriel apparaîtront dans tes commits. Nooki utilise les valeurs déjà configurées dans Git en priorité et conserve les valeurs de secours dans ses réglages.
 
@@ -23,6 +25,14 @@ Dans le projet, **Associer un dossier ou dépôt** ajoute un dossier de travail 
 **Rattacher** rétablit une association après un déplacement. **Détacher** retire seulement le lien vers un dossier supplémentaire. Ferme ses terminaux d'abord. Le dossier principal des anciens projets reste en place pour préserver les documents et tickets existants.
 
 Au passage de la configuration v1 à la v2, Nooki écrit un inventaire et une sauvegarde dans son répertoire de configuration. Pour revenir à la version précédente, quitte Nooki, conserve une copie de la configuration courante, puis restaure le contenu de **config.v1.bak.json** dans **config.json**. Les associations et projets créés après la sauvegarde ne seront plus affichés. Conserve leurs fichiers et la configuration v2.
+
+## Combiner les vues d'un projet (Multi-Vues & Étage Terminal)
+
+Tu peux afficher simultanément jusqu'à 3 vues côte à côte dans un même projet (**Docs**, **Git**, **Tickets**, **Checklists**, **Notes liées**) ainsi qu'un **Étage Terminal** en bas :
+
+- **`⌥+clic` sur n'importe quel onglet** de la barre centrale scinde l'affichage pour ajouter cette vue à côté de la vue courante (`⌥+clic` sur une vue déjà ouverte referme son volet).
+- **Menu `Vues`** (en haut à droite) propose 6 dispositions prêtes en un clic (*Cockpit : Docs | Git + Étage Terminal*, *Builder : Docs + Étage Terminal*, *Agent & Kanban : Tickets + Étage Terminal*, *Cadrage : Docs | Tickets*, etc.).
+- **Bouton `Étage` (`⌃\``)** ouvre ou masque le terminal natif (`zsh`, `bash`, `fish` au choix par onglet) en bas du projet. Depuis le détail d'un ticket Kanban, tu peux préparer en un clic la commande d'un agent CLI directement dans l'Étage Terminal.
 
 ## Connecter un compte
 

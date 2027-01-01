@@ -10,24 +10,27 @@ tags:
   - security
 ---
 
-Nooki embarque un **terminal natif interactif** (`portable-pty` + `xterm.js`) directement dans l'onglet **Terminal** (`⌘4`) de chaque projet — pratique pour lancer tes serveurs dev, tests ou outils CLI sans fenêtre externe, tout en préservant la posture de sécurité local-first de Nooki.
+Nooki embarque un **terminal natif interactif** (`portable-pty` + `xterm.js`) dans l'onglet **Terminal** (`⌘5`) ainsi qu'en **Étage Terminal** (`⌃\``) redimensionnable au bas de n'importe quelle vue du projet — pratique pour garder `zsh` ou `bash` ouvert sous la documentation, Git ou le tableau Kanban tout en préservant la posture de sécurité local-first de Nooki.
 
-## Multi-onglets & Vue scindée
+## Multi-onglets, Choix du shell (`zsh` / `bash`) & Vue scindée
 
-- **Multi-onglets par projet** : clique sur `+` (ou `⌘T`) pour ouvrir plusieurs shells dans le même projet (jusqu'à 8 par projet, 24 au total). Double-clique sur un onglet pour le renommer.
+- **Choix du shell à la volée** : clique sur `+` (`⌘T`) pour ouvrir un onglet avec ton shell par défaut, ou ouvre le menu **`▾`** accolé au bouton `+` pour lancer directement **`zsh`**, **`bash`**, **`fish`** ou tout autre shell système détecté dans cet onglet. Double-clique sur un onglet pour le renommer.
+- **Étage Terminal (`⌃\``)** : clique sur **Étage** dans l'en-tête du projet (ou `⌥+clic` sur l'onglet **Terminal**) pour ancrer le terminal sous **Docs**, **Git**, **Tickets** ou **Checklists**, sans quitter ta vue de travail.
 - **Scinder la vue (Split Panes)** :
   - `⌘D` (ou bouton **Scinder à droite**) divise le volet actif côte à côte avec un nouveau shell.
   - `⌘⇧D` (ou bouton **Scinder en bas**) empile un nouveau shell sous le volet actif.
   - Survole un onglet déjà ouvert et clique sur son icône colonnes (ou `⌥+clic` sur l'onglet) pour l'afficher côte à côte dans la vue scindée.
   - Glisse les séparateurs pour redimensionner librement les volets (double-clic pour réinitialiser en `50/50`).
-- **Sessions persistantes & fenêtres détachées** : tes processus restent actifs en arrière-plan lorsque tu bascules vers **Git**, **Docs**, **Tâches**, un autre projet ou lorsque Nooki se réduit dans le tray. En détachant l'onglet **Terminal** dans une fenêtre séparée, les deux fenêtres partagent les mêmes sessions PTY en temps réel.
-- **Retour au dossier racine** : clique sur le bouton **Racine** (dans la barre principale ou l'en-tête d'un volet scindé) pour ramener instantanément ton shell au dossier racine du projet via un `cd` échappé selon ton shell (`zsh`/`bash`/`fish`/PowerShell/`cmd`). Le bouton est automatiquement désactivé si un programme interactif est en cours d'exécution.
+- **Menu clic droit, Stop & glisser-déposer** : le menu contextuel permet de copier, coller sans exécuter, envoyer `Ctrl+C` (**Stop** apparaît aussi dans la barre d'outils dès qu'un processus enfant tourne), rechercher, scinder ou effacer l'écran. Glisser un fichier dans le terminal insère son chemin POSIX échappé sans l'exécuter.
+- **Sessions persistantes & fenêtres détachées** : tes processus restent actifs en arrière-plan lorsque tu bascules vers **Git**, **Docs**, **Tickets**, **Checklists**, un autre projet ou lorsque Nooki se réduit dans le tray. En détachant l'onglet **Terminal** dans une fenêtre séparée, les deux fenêtres partagent les mêmes sessions PTY en temps réel.
+- **Retour au dossier racine** : clique sur le bouton **Racine** (dans la barre principale ou l'en-tête d'un volet scindé) pour insérer la commande `cd` vers le dossier racine du projet échappée selon ton shell (`zsh`/`bash`/`fish`/PowerShell/`cmd`), automatiquement désactivée si un programme interactif est en cours d'exécution.
 
 ## Raccourcis clavier
 
 | Raccourci | Action |
 | --- | --- |
-| `⌘4` | Ouvrir l'onglet **Terminal** du projet actif (`⌘5` pour le Grimoire lié) |
+| `⌘5` | Ouvrir l'onglet **Terminal** du projet actif (`⌘6` pour le Grimoire lié) |
+| `⌃\`` | Afficher ou masquer l'**Étage Terminal** au bas du projet |
 | `⌘T` / `⌘W` | Ouvrir un nouvel onglet / fermer le volet actif |
 | `⌘D` / `⌘⇧D` | Scinder à droite / scinder en bas |
 | `⌘[` / `⌘]` | Basculer entre les volets scindés |
