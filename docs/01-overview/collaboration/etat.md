@@ -24,11 +24,11 @@ Les neuf lots ont une implémentation dans le dépôt. La qualification de la li
 | 2 · COL-007 à 012 · `335c6b9`, `50c13f4` | File SQLite par serveur, compte et projet, fusion des champs indépendants, arbitrage champ par champ et suspension après restauration. Les essais incluent la sortie immédiate du processus et un refus SQLite par limite de pages. | Refaire les interruptions sur un poste Desktop installé et sur un volume réellement saturé. |
 | 3 · COL-013 à 018 · `21ce85d` | Même moteur pour Desktop et le binaire autonome. Le serveur refuse le second écrivain sur le même répertoire. Sauvegarde SQLite et restauration dans un répertoire distinct avec changement de génération. | Le proxy HTTPS local, un port occupé, le redémarrage du moteur et la restauration sont testés. La CI vérifie aussi la recréation du conteneur avec le même volume. Restent la veille et le proxy de déploiement. La restauration reste une commande locale. |
 | 4 · COL-019 à 024 · `6ce6b02`, `939e833` | Aperçu des invitations, acceptation concurrente unique, profils de projet avec exceptions, appareils, récupération locale, transfert accepté par le destinataire et archivage. | Une révocation ne peut effacer une copie sur un appareil déconnecté. Tester le coffre système sur les trois plateformes. |
-| 5 · COL-025 à 030 · `5b19488`, `8fde1ed` | Copie des tickets, commentaires et dépendances. Colonnes configurables avec limite, cycle des sprints, tâches et assignation. Bascule réversible vers le tableau partagé avec blocage des écritures locales dans Desktop, CLI et MCP. | Chaque poste choisit sa bascule. Valider la convergence de deux installations après plusieurs coupures. |
+| 5 · COL-025 à 030 · `5b19488`, `8fde1ed` | Copie des tickets, commentaires et dépendances. Colonnes configurables avec limite, cycle des sprints, tâches et assignation. Bascule réversible vers le tableau partagé avec blocage des écritures locales dans Desktop, CLI et MCP. | Chaque poste choisit sa bascule. La recette à deux postes simulés contrôle la convergence après coupure. La validation sur deux installations reste ouverte. |
 | 6 · COL-031 à 036 · `1a3b2c4`, `4a27c8c` | Historique, fusion, suivi Markdown sur demande, liens entre notes, fichiers reprenables et réimport atomique dans un projet privé. Vérification du refus d’une archive altérée et du maintien des liens vers un sprint fermé. | Le suivi dure le temps de l’ouverture de la vue. L’export exclut Git, discussions, portail, accès et historique. Vérifier les secrets saisis en texte libre. Les transferts nécessitent le serveur. |
-| 7 · COL-037 à 042 · `0126671`, `e467524` | Fils indépendants, annuaire à inscription mutuelle entre invités, salons, messages privés, pièces jointes filtrées et copie du texte. Présence volontaire, mentions, lecture et sourdine par salon. Les brouillons de discussion sont suspendus après changement de politique. | Vérifier les notifications et l’expiration de présence après veille de plusieurs appareils. |
+| 7 · COL-037 à 042 · `0126671`, `e467524` | Fils indépendants, annuaire à inscription mutuelle entre invités, salons, messages privés, pièces jointes filtrées et copie du texte. Présence volontaire, mentions, lecture et sourdine par salon. Les brouillons de discussion sont suspendus après changement de politique. | La reprise de la vue et du compteur de notifications est simulée. Vérifier la présence et les notifications après une vraie veille. |
 | 8 · COL-043 à 049 · `92df070`, `1125c74`, `4b76ed9`, `c4a68ce` | Portail intégré, double envoi, correction, validation par version, envoi et récupération d’un fichier, profils et accès Git. Chrome avec deux sessions isolées, clavier, largeur de 320 pixels et zoom de 125 %. | Le Web exige une connexion. Tester les autres navigateurs et un vrai appareil mobile derrière le proxy. |
-| 9 · COL-050 à 054 · `96067e8` | Accès dépôt par dépôt, clonage choisi, récupération groupée, références sur un ticket, copie Markdown en lecture seule et mandat d'une heure pour CLI et MCP. Les tests couvrent le retrait de droits et le refus d'une deuxième prise. | La correspondance entre un clone et l'URL de forge est confirmée par l'utilisateur. Deux processus CLI concurrents obtiennent un seul mandat confirmé. Restent les essais sur plusieurs forges distantes. |
+| 9 · COL-050 à 054 · `96067e8` | Accès dépôt par dépôt, clonage choisi, récupération groupée, références sur un ticket, copie Markdown en lecture seule et mandat d'une heure pour CLI et MCP. Les tests couvrent le retrait de droits et le refus d'une deuxième prise. | La correspondance entre un clone et l'URL de forge est confirmée par l'utilisateur. Deux processus CLI concurrents obtiennent un seul mandat confirmé. Deux serveurs Git HTTP locaux permettent de simuler une panne partielle. Les API et l’authentification de forges distantes restent à tester. |
 
 ## Choix techniques du pilote
 
@@ -39,7 +39,7 @@ Les neuf lots ont une implémentation dans le dépôt. La qualification de la li
 
 ## Vérifications locales
 
-Sur Windows avec Rust stable GNU et Node 22, les 185 tests Rust et les 117 tests Vitest sont passés. Le test de transfert contrôle le gel, le refus d'une copie incomplète, l'invalidation de la session précédente et la récupération de l'identité de l'invité. La vérification du format Rust, Clippy sur l'espace de travail, ESLint et la compilation de production de l'interface ont réussi. Le contrôle Windows GNU passe sans avertissement de liaison après la correction `305a4aa`. Les ressources de l’exécutable Desktop et des trois binaires de test Desktop contiennent un seul manifeste d’application. Il conserve les contrôles communs de Tauri, le niveau `asInvoker` et le support des chemins longs de MinGW. Aucun installateur n'a été validé.
+Lors de la première campagne sur Windows avec Rust stable GNU et Node 22, les 185 tests Rust et les 117 tests Vitest sont passés. Le test de transfert contrôle le gel, le refus d'une copie incomplète, l'invalidation de la session précédente et la récupération de l'identité de l'invité. La vérification du format Rust, Clippy sur l'espace de travail, ESLint et la compilation de production de l'interface ont réussi. Le contrôle Windows GNU passe sans avertissement de liaison après la correction `305a4aa`. Les ressources de l’exécutable Desktop et des trois binaires de test Desktop contiennent un seul manifeste d’application. Il conserve les contrôles communs de Tauri, le niveau `asInvoker` et le support des chemins longs de MinGW. Aucun installateur n'a été validé.
 
 Pour reproduire les contrôles avec les dépendances du dépôt installées, exécuter depuis la racine du dépôt les commandes suivantes.
 
@@ -48,6 +48,8 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 cargo test --locked -p nooki-server --test reconnect -- --nocapture
+cargo test --locked -p nooki-server --test two_sites -- --include-ignored --nocapture
+cargo test --locked -p nooki-desktop --test collaboration_git
 npm run lint
 npm test
 npm run build
@@ -97,10 +99,28 @@ Le test `reconnect` utilise la file SQLite et le moteur embarqué avec un vrai p
 
 Ces mesures excluent le temps de saisie, le passage par l’interface et le démarrage du service. Le pilote reste réservé aux essais. La cible de délai entre deux postes et la stabilité de l’application installée restent à vérifier.
 
+### Deux postes simulés et réseau distant
+
+Sur le commit `9932794`, la suite Windows est passée avec 193 tests Rust et 118 tests Vitest. Le profil de charge à deux postes, exécuté séparément, a également réussi.
+
+Le test `two_sites` exécute le même cycle de synchronisation que la commande Desktop. Deux comptes du même projet disposent chacun d’une file SQLite, d’une session et d’un relais HTTP sur la boucle locale. Le relais ajoute un délai fixe à chaque trajet, soit 8 ms aller-retour pour A et 70 ms pour B, en plus du temps de traitement. La base locale est rouverte à chaque cycle. Les arrêts du serveur intégré sont réels. Le coffre système, le redémarrage de l’interface et le réseau physique restent hors de ce test.
+
+| Recette | Perturbation | Contrôle |
+| --- | --- | --- |
+| R05 et R11 | AET-142 en révision 8, arrêt du serveur, deux éditions et deux commentaires, reprise A puis B et B puis A | Le relais remplace la première réponse acceptée de B par une erreur HTTP 502. La même clé repart deux fois au total. Les deux postes et le serveur retrouvent la révision 10, deux commentaires distincts et des files vides sur les postes. |
+| R09 | Retrait et réinvitation de B pendant sa déconnexion | Le relais ne reçoit aucune écriture du brouillon avant le renvoi volontaire. |
+| R11 et R12 | Deux créations pour une place, deux statuts incompatibles, nouvelle modification pendant l’arbitrage, suppression contre édition | Les commentaires attendent leur parent. Le ticket témoin continue à se synchroniser. La comparaison suit la dernière révision et un ticket supprimé reste supprimé. |
+| R18 | Saut d’horloge de huit heures dans la vue React, puis deux événements de reconnexion | Avec les réponses natives simulées, un seul appel forcé est émis. Le compteur reste à une notification et la fermeture de la vue rend la main au traitement en arrière-plan. |
+| R22 | Deux origines Git HTTP, interruption de l’une pendant une récupération groupée, puis retour sur un autre port | L’autre référence distante avance. La branche locale, l’index et le fichier de travail restent intacts. |
+
+Le profil R23 est lancé explicitement par la CI Linux. L’option `--include-ignored` ci-dessus l’ajoute aux six scénarios courants. Sur Windows, au premier passage sur le Ryzen 7 5800X en mode développement, A a vidé la file de 100 tickets en 3,71 s. Après reconnexion, B a rattrapé les deux pages en 389 ms. Sur les 100 éditions suivantes, le p95 du cycle de lecture immédiat de B était de 306 ms. La mesure commence à la fin du cycle de A et s’arrête au retour de la synchronisation de B. Elle exclut le délai de scrutation et l’affichage. La cible de deux secondes à l’écran reste à qualifier.
+
 ### Validation distante
 
 Sur le commit `ccbde84`, la [CI GitHub Actions](https://github.com/JessicaMalle/nooki/actions/runs/53172419148) a validé ses six jobs. Sur Ubuntu, le [test Docker Compose](https://github.com/JessicaMalle/nooki/actions/runs/53172419148/job/164657354736) a construit l’image, vérifié le protocole et le portail puis recréé le conteneur avec le même volume. La réponse de `/api/v1/capabilities` est restée identique. Ce contrôle vérifie la persistance de l’identité de l’instance. Les données métier et les fichiers font l’objet de tests distincts.
 
 Le [job Rust Linux](https://github.com/JessicaMalle/nooki/actions/runs/53172419148/job/164657354388) a exécuté Clippy, la suite Rust et les parcours HTTPS, Chrome, CLI, MCP et archive. Les jobs macOS et Windows de cette CI se limitent aux transferts natifs du module SSH. L’audit de dépendances et la préparation de la publication sont des workflows indépendants de ces six jobs.
 
-La veille et la reprise de l’application installée, un réseau distant, les forges réelles et deux postes Desktop restent à tester avant une utilisation avec des données sensibles.
+La CI exécute maintenant les six scénarios de synchronisation sur Linux, Windows et macOS. Le contrôle HTTPS et celui de Docker partagent le même scénario de persistance. Après une première interruption, le ticket rejoué doit rester unique et le transfert reprend à l’offset confirmé. Après une seconde interruption, la page complète et les octets téléchargés sont comparés aux originaux. Le test Docker vérifie que chaque recréation change l’identifiant du conteneur et conserve l’identité de l’instance sur le même volume. Les essais de charge à cinq sessions font trois passages sur le serveur autonome et trois sur Docker. Seul le serveur autonome mesure l’apparition du titre dans le DOM de Chrome.
+
+La veille et la reprise de l’application installée, le coffre système, un réseau distant réel, les forges authentifiées et deux postes Desktop physiques restent à tester avant une utilisation avec des données sensibles.
