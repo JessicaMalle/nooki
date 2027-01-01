@@ -16,5 +16,6 @@ ring = "0.17"
 base64 = "0.22"
 
 [dev-dependencies]
+nooki-collab = { path = "../nooki-collab", features = ["client"] }
 tempfile = "3"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
