@@ -83,6 +83,7 @@ const DEFAULT_CONFIG: NookiConfig = {
   reading_font: 'sans',
   reading_font_size: 15,
   locale: 'fr',
+  ui_bridge_mode: true,
   initials_mode: 'smart',
   close_to_tray: true,
   default_clone_dir: '',

@@ -3,6 +3,7 @@ fn main() {
     println!("cargo:rerun-if-changed=icons/icon.icns");
     println!("cargo:rerun-if-changed=icons/icon.ico");
     println!("cargo:rerun-if-changed=icons/128x128@2x.png");
+    println!("cargo:rerun-if-changed=permissions/roles.json");
     if let Some(specs) = mingw_specs() {
         let windows =
             tauri_build::WindowsAttributes::new().app_manifest(include_str!("windows.manifest"));

@@ -3,6 +3,7 @@ import {
   NOOKI_TERMINAL_DARK_THEME,
   NOOKI_TERMINAL_LIGHT_THEME,
   countPasteLines,
+  escapePosixShellPath,
   getTerminalXtermTheme,
   isMultilinePaste,
   isSafeHttpUrl,
@@ -67,5 +68,14 @@ describe('terminalTheme and safety helpers', () => {
     }
     expect(darkBgs.size).toBe(THEME_PRESETS.length);
     expect(lightBgs.size).toBe(THEME_PRESETS.length);
+  });
+
+  it('escapes dropped POSIX file paths safely without executing newlines', () => {
+    expect(escapePosixShellPath('/Users/j/Projects/app/README.md')).toBe(
+      '/Users/j/Projects/app/README.md'
+    );
+    expect(escapePosixShellPath("/Users/j/My Files/l'écran 1.png\nrm -rf /")).toBe(
+      "'/Users/j/My Files/l'\\''écran 1.pngrm -rf /'"
+    );
   });
 });

@@ -69,6 +69,7 @@ pub fn terminal_create_session(
     window: tauri::WebviewWindow,
     manager: State<'_, Arc<TerminalManager>>,
     space_id: String,
+    shell: Option<String>,
     title: Option<String>,
     cols: Option<u16>,
     rows: Option<u16>,
@@ -89,7 +90,10 @@ pub fn terminal_create_session(
         return Err("Le terminal intégré est réservé aux espaces Projet.".to_string());
     }
 
-    let preferred_shell = if cfg.terminal.shell.trim().is_empty() {
+    let explicit_shell = shell.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let preferred_shell = if explicit_shell.is_some() {
+        explicit_shell
+    } else if cfg.terminal.shell.trim().is_empty() {
         None
     } else {
         Some(cfg.terminal.shell.as_str())

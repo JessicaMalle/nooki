@@ -855,12 +855,14 @@ export const api = {
     invoke<TerminalSessionInfo[]>('terminal_list_sessions', { spaceId: spaceId ?? null }),
   terminalCreateSession: (params: {
     spaceId: string;
+    shell?: string | null;
     title?: string | null;
     cols?: number;
     rows?: number;
   }) =>
     invoke<TerminalSessionInfo>('terminal_create_session', {
       spaceId: params.spaceId,
+      shell: params.shell ?? null,
       title: params.title ?? null,
       cols: params.cols ?? 100,
       rows: params.rows ?? 30,

@@ -13,10 +13,13 @@ import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import { TerminalContextMenu } from '@/components/terminal/TerminalContextMenu';
 import {
+  escapePosixShellPath,
   getTerminalXtermTheme,
   isMultilinePaste,
   isSafeHttpUrl,
+  stripTrailingNewlines,
 } from '@/components/terminal/terminalTheme';
 import type { SplitDirection } from '@/components/terminal/splitLayout';
 import { api } from '@/lib/tauri';
@@ -57,6 +60,7 @@ interface TerminalViewportProps {
   themePreset?: ThemePresetId;
   fontSize: number;
   confirmMultilinePaste: boolean;
+  bridgeMode?: boolean;
   autoFocus?: boolean;
   onFocus?: () => void;
   onRequestNewTab: () => void;
@@ -79,6 +83,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       themePreset = 'nooki',
       fontSize,
       confirmMultilinePaste,
+      bridgeMode = true,
       autoFocus = true,
       onFocus,
       onRequestNewTab,
@@ -98,8 +103,13 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
 
     const [searchOpen, setSearchOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
+    const [dragOver, setDragOver] = useState(false);
+    const [contextMenu, setContextMenu] = useState<{
+      x: number;
+      y: number;
+      hasSelection: boolean;
+    } | null>(null);
 
-    // Keep latest callbacks in refs so the xterm instance does not recreate on prop changes
     const callbacksRef = useRef({
       confirmMultilinePaste,
       autoFocus,
@@ -156,7 +166,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
         pasteText: (text: string) => {
           const term = termRef.current;
           if (!term) return;
-          // term.paste() honors bracketed paste mode (\x1b[200~...\x1b[201~) when active in the shell
           term.paste(text);
           term.focus();
         },
@@ -165,7 +174,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       [handleClear, openSearchBar]
     );
 
-    // Mount xterm.js + attach to backend PTY session with race-free sequence deduplication
     useEffect(() => {
       const host = containerRef.current;
       if (!host) return;
@@ -176,9 +184,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       const bufferedEvents: TerminalOutputEvent[] = [];
 
       // Safety: require explicit Cmd/Ctrl+click and allow strictly http/https links.
-      // Shared by plain-text URLs (WebLinksAddon) and OSC 8 hyperlinks, whose
-      // visible label can differ from the real target (spoofing): the real URL
-      // is always what gets validated and opened.
       const activateLink = (event: MouseEvent, uri: string) => {
         if (!(event.metaKey || event.ctrlKey)) {
           callbacksRef.current.onToast('Maintiens ⌘+clic (ou Ctrl+clic) pour ouvrir un lien');
@@ -188,12 +193,13 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
           callbacksRef.current.onToast('Lien bloqué : seuls http:// et https:// sont autorisés');
           return;
         }
-        void api.terminalOpenExternalUrl(uri).catch((e) => callbacksRef.current.onToast(String(e)));
+        void api
+          .terminalOpenExternalUrl(uri)
+          .catch((e) => callbacksRef.current.onToast(String(e)));
       };
 
       const term = new Terminal({
         allowProposedApi: false,
-        // OSC 8 hyperlinks: never fall back to xterm's default window.open handler.
         linkHandler: {
           allowNonHttpProtocols: false,
           activate: (event, uri) => {
@@ -241,24 +247,28 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
         }
       };
 
-      // Keyboard routing: preserve shell Ctrl+... sequences while supporting macOS/Nooki UX shortcuts
       term.attachCustomKeyEventHandler((ev: KeyboardEvent) => {
         if (ev.type !== 'keydown') return true;
         const mac = isMacPlatform();
         const primaryMod = mac ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && ev.shiftKey;
         const key = ev.key.toLowerCase();
 
-        // Let Nooki's global project/tab switching shortcuts pass through instead of typing into PTY
+        // Let Nooki's global project/tab switching & Étage Terminal toggle pass through
+        if (ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key === '`') {
+          return false;
+        }
         if (
           (ev.metaKey || ev.ctrlKey) &&
           !ev.altKey &&
-          ((ev.metaKey && ['1', '2', '3', '4', '5', 'p', '\\'].includes(key)) ||
-            (!mac && ev.ctrlKey && !ev.shiftKey && ['1', '2', '3', '4', '5', 'p', '\\'].includes(key)))
+          ((ev.metaKey && ['1', '2', '3', '4', '5', '6', 'p', '\\'].includes(key)) ||
+            (!mac &&
+              ev.ctrlKey &&
+              !ev.shiftKey &&
+              ['1', '2', '3', '4', '5', '6', 'p', '\\'].includes(key)))
         ) {
           return false;
         }
 
-        // Copy selection (Cmd+C on macOS, Ctrl+Shift+C on Linux/Windows)
         if (primaryMod && key === 'c' && term.hasSelection()) {
           const sel = term.getSelection();
           if (sel) {
@@ -268,8 +278,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
           return false;
         }
 
-        // Clear terminal (Cmd+K on macOS, Ctrl+Shift+K on Linux/Windows)
-        // Stops propagation so Nooki's global Cmd+K palette does not intercept it while terminal is focused
         if (primaryMod && key === 'k') {
           ev.preventDefault();
           ev.stopPropagation();
@@ -278,7 +286,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
           return false;
         }
 
-        // Find in scrollback (Cmd+F / Ctrl+Shift+F)
         if (primaryMod && key === 'f') {
           ev.preventDefault();
           ev.stopPropagation();
@@ -286,7 +293,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
           return false;
         }
 
-        // Split pane vertically (side-by-side): Cmd+D (macOS) / Ctrl+Shift+D (Win/Linux)
         if (
           ((mac && ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) ||
             (!mac && ev.ctrlKey && ev.shiftKey && !ev.altKey)) &&
@@ -298,7 +304,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
           return false;
         }
 
-        // Split pane horizontally (top/bottom): Cmd+Shift+D (macOS) / Ctrl+Shift+E (Win/Linux)
         if (
           (mac && ev.metaKey && !ev.ctrlKey && ev.shiftKey && !ev.altKey && key === 'd') ||
           (!mac && ev.ctrlKey && ev.shiftKey && !ev.altKey && key === 'e')
@@ -309,7 +314,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
           return false;
         }
 
-        // Cycle split panes: Cmd+[ / Cmd+] (macOS) / Ctrl+Shift+[ / Ctrl+Shift+]
         if (primaryMod && (ev.key === '[' || ev.key === ']')) {
           ev.preventDefault();
           ev.stopPropagation();
@@ -317,7 +321,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
           return false;
         }
 
-        // New terminal tab (Cmd+T / Ctrl+Shift+T)
         if (primaryMod && !ev.shiftKey && key === 't') {
           ev.preventDefault();
           ev.stopPropagation();
@@ -325,7 +328,6 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
           return false;
         }
 
-        // Close active terminal tab/pane (Cmd+W / Ctrl+Shift+W)
         if (primaryMod && !ev.shiftKey && key === 'w') {
           ev.preventDefault();
           ev.stopPropagation();
@@ -338,11 +340,12 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
 
       const dataDisposable = term.onData((data) => {
         if (!disposed) {
-          void transportRef.current.write(sessionId, data).catch((e) => callbacksRef.current.onToast(String(e)));
+          void transportRef.current
+            .write(sessionId, data)
+            .catch((e) => callbacksRef.current.onToast(String(e)));
         }
       });
 
-      // Capture-phase paste guard for anti-pastejacking (handles Cmd+V, Ctrl+Shift+V, and context paste)
       const onCapturePaste = (e: ClipboardEvent) => {
         const text = e.clipboardData?.getData('text/plain');
         if (!text) return;
@@ -428,14 +431,12 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [sessionId]);
 
-    // Live theme sync without tearing down the terminal session
     useEffect(() => {
       if (termRef.current) {
         termRef.current.options.theme = getTerminalXtermTheme(isDark, themePreset);
       }
     }, [isDark, themePreset]);
 
-    // Live font size sync without tearing down the terminal session
     useEffect(() => {
       const term = termRef.current;
       const fit = fitRef.current;
@@ -461,12 +462,89 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       }
     };
 
+    const handleContextPaste = async (stripNewline: boolean) => {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (!text) return;
+        const prepared = stripNewline ? stripTrailingNewlines(text) : text;
+        if (confirmMultilinePaste && isMultilinePaste(prepared)) {
+          onRequestMultilinePaste(prepared);
+          return;
+        }
+        termRef.current?.paste(prepared);
+        termRef.current?.focus();
+      } catch {
+        onToast('Utilise ⌘V pour coller depuis le presse-papiers');
+      }
+    };
+
+    const handleDropFiles = (e: React.DragEvent<HTMLDivElement>) => {
+      setDragOver(false);
+      const dt = e.dataTransfer;
+      if (!dt) return;
+
+      const paths: string[] = [];
+      const uriList = dt.getData('text/uri-list');
+      if (uriList) {
+        for (const line of uriList.split(/\r?\n/)) {
+          const trimmed = line.trim();
+          if (trimmed.startsWith('file://')) {
+            try {
+              const u = new URL(trimmed);
+              paths.push(decodeURIComponent(u.pathname));
+            } catch {
+              // ignore malformed URI
+            }
+          }
+        }
+      }
+      if (paths.length === 0 && dt.files && dt.files.length > 0) {
+        for (const file of Array.from(dt.files)) {
+          const maybePath = (file as File & { path?: string }).path || file.name;
+          if (maybePath) paths.push(maybePath);
+        }
+      }
+
+      if (paths.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        const escaped = paths.map(escapePosixShellPath).filter(Boolean).join(' ');
+        if (escaped && termRef.current) {
+          termRef.current.paste(escaped);
+          termRef.current?.focus();
+          onToast('Chemin inséré dans le terminal');
+        }
+      }
+    };
+
     const bgHex = getTerminalXtermTheme(isDark, themePreset).background;
 
     return (
       <div
-        className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
+        className={`relative flex-1 min-h-0 flex flex-col overflow-hidden ${
+          dragOver ? 'ring-2 ring-inset ring-[var(--accent)]' : ''
+        }`}
         style={{ backgroundColor: bgHex }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          callbacksRef.current.onFocus?.();
+          setContextMenu({
+            x: e.clientX,
+            y: e.clientY,
+            hasSelection: Boolean(termRef.current?.hasSelection()),
+          });
+        }}
+        onDragOver={(e) => {
+          if (
+            e.dataTransfer.types.includes('Files') ||
+            e.dataTransfer.types.includes('text/uri-list')
+          ) {
+            e.preventDefault();
+            setDragOver(true);
+          }
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={handleDropFiles}
       >
         {/* Non-modal floating search bar (⌘F) */}
         {searchOpen && (
@@ -547,6 +625,31 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
             termRef.current?.focus();
           }}
         />
+
+        {contextMenu && (
+          <TerminalContextMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            hasSelection={contextMenu.hasSelection}
+            bridgeMode={bridgeMode}
+            canSplit={Boolean(onRequestSplit)}
+            onCopy={() => {
+              const sel = termRef.current?.getSelection();
+              if (sel) void navigator.clipboard.writeText(sel).catch(() => {});
+            }}
+            onPaste={(stripNewline) => void handleContextPaste(stripNewline)}
+            onSendInterrupt={() => {
+              void transportRef.current
+                .write(sessionId, '\x03')
+                .catch((e) => onToast(String(e)));
+              termRef.current?.focus();
+            }}
+            onOpenSearch={openSearchBar}
+            onClear={handleClear}
+            onSplit={onRequestSplit}
+            onClose={() => setContextMenu(null)}
+          />
+        )}
       </div>
     );
   }

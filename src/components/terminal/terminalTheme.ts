@@ -1310,3 +1310,15 @@ export function isSafeHttpUrl(raw: string): boolean {
     return false;
   }
 }
+
+/**
+ * Escapes a filesystem path for safe insertion into a POSIX shell prompt without execution.
+ */
+export function escapePosixShellPath(rawPath: string): string {
+  const sanitized = rawPath.replace(/[\r\n\x00]/g, '');
+  if (!sanitized) return '';
+  if (/^[A-Za-z0-9_./:@+-]+$/.test(sanitized)) {
+    return sanitized;
+  }
+  return `'${sanitized.replace(/'/g, "'\\''")}'`;
+}

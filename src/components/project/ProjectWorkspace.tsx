@@ -1,19 +1,49 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@/lib/windowEvents';
 import {
   BookOpen,
   CheckSquare,
+  Columns2,
   ExternalLink,
   GitBranch,
   Kanban,
+  LayoutGrid,
   Link2,
   NotebookPen,
   Palette,
+  PanelBottom,
   Pencil,
+  Rows2,
   Search,
   Server,
   Terminal as TerminalIcon,
 } from 'lucide-react';
+import {
+  ProjectSplitCanvas,
+  type ProjectViewOption,
+} from '@/components/project/ProjectSplitCanvas';
+import {
+  MAX_UPPER_PROJECT_PANES,
+  buildPresetProjectLayout,
+  clampBottomTerminalRatio,
+  countProjectLeaves,
+  createInitialProjectLayout,
+  createProjectLeaf,
+  findProjectLeafById,
+  findProjectLeafByView,
+  listProjectLeaves,
+  loadPersistedProjectLayout,
+  removeProjectPane,
+  replaceProjectPaneView,
+  sanitizeProjectLayout,
+  savePersistedProjectLayout,
+  splitProjectPane,
+  updateProjectSplitRatio,
+  type ProjectLayoutPresetId,
+  type ProjectSplitDirection,
+  type ProjectWorkspaceLayoutState,
+} from '@/components/project/projectSplitLayout';
+import type { TerminalExternalDraft } from '@/components/terminal/TerminalWorkspace';
 import { useModules } from '@/context/ModulesContext';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground, getLucideIconById } from '@/lib/projectIcons';
@@ -81,6 +111,43 @@ function formatShortPath(fullPath: string): string {
   return `${parts[0]}/…/${parts.slice(-2).join('/')}`;
 }
 
+const LAYOUT_PRESETS: Array<{
+  id: ProjectLayoutPresetId;
+  title: string;
+  desc: string;
+}> = [
+  {
+    id: 'single',
+    title: 'Focus (1 vue)',
+    desc: 'Plein écran sur la vue courante',
+  },
+  {
+    id: 'doc_git_terminal',
+    title: 'Cockpit : Docs | Git + Étage Terminal',
+    desc: 'Docs à gauche, changements Git à droite, Terminal en bas',
+  },
+  {
+    id: 'doc_terminal',
+    title: 'Builder : Docs + Étage Terminal',
+    desc: 'Écrire la doc/spec tout en faisant tourner le projet',
+  },
+  {
+    id: 'tickets_terminal',
+    title: 'Agent & Kanban : Tickets + Étage Terminal',
+    desc: 'Suivre le Kanban en haut et piloter un agent IA en bas',
+  },
+  {
+    id: 'doc_tickets',
+    title: 'Cadrage : Docs | Tickets',
+    desc: 'Transformer une spécification en tickets actionnables',
+  },
+  {
+    id: 'git_terminal',
+    title: 'Code & Shell : Git + Étage Terminal',
+    desc: 'Inspecter les diffs Git avec le terminal sous les yeux',
+  },
+];
+
 export function ProjectWorkspace({
   space,
   config,
@@ -108,43 +175,40 @@ export function ProjectWorkspace({
   onToast,
 }: ProjectWorkspaceProps) {
   const modules = useModules();
-  const layout = config.project_layouts?.[space.id];
+  const bridgeMode = config.ui_bridge_mode ?? true;
+  const projectRootsLayout = config.project_layouts?.[space.id];
   const [selected, setSelected] = useState(space.id);
-  const target = selected === space.id ? space : layout?.roots.find(root => root.id === selected);
-  const managed = selected === space.id && !!layout?.managed;
-  const [inspection, setInspection] = useState<{id: string; git: boolean; exists: boolean} | null>(null);
+  const target =
+    selected === space.id
+      ? space
+      : projectRootsLayout?.roots.find((root) => root.id === selected);
+  const managed = selected === space.id && !!projectRootsLayout?.managed;
+  const [inspection, setInspection] = useState<{
+    id: string;
+    git: boolean;
+    exists: boolean;
+  } | null>(null);
+
   useEffect(() => {
     if (!target || managed) return;
     let active = true;
-    api.inspectDirectory(target.path).then(result => {
-      if (active) setInspection({id: target.id, git: result.is_git_repo, exists: result.is_dir});
-    }).catch(() => {
-      if (active) setInspection({id: target.id, git: false, exists: false});
-    });
-    return () => { active = false; };
+    api
+      .inspectDirectory(target.path)
+      .then((result) => {
+        if (active) {
+          setInspection({ id: target.id, git: result.is_git_repo, exists: result.is_dir });
+        }
+      })
+      .catch(() => {
+        if (active) setInspection({ id: target.id, git: false, exists: false });
+      });
+    return () => {
+      active = false;
+    };
   }, [target, managed, refreshSignal]);
+
   const available = !!target && (managed || (inspection?.id === selected && inspection.exists));
-  const gitAvailable = available && !managed && inspection?.git;
-  const fallbackTab: ProjectTabMode = modules.git && !managed
-    ? 'git'
-    : modules.docs
-      ? 'docs'
-      : modules.tickets
-        ? 'tickets'
-        : modules.tasks
-          ? 'tasks'
-          : modules.terminal
-            ? 'terminal'
-            : 'git';
-  const [mode, setMode] = useState<ProjectTabMode>(initialMode ?? fallbackTab);
-  const [jumpRelPath, setJumpRelPath] = useState<string | null>(initialDocRelPath ?? null);
-  const [activeTicketsCount, setActiveTicketsCount] = useState(0);
-  const [lockedTicketsCount, setLockedTicketsCount] = useState(0);
-  const [linkMenuOpen, setLinkMenuOpen] = useState(false);
-  const [sshMenuOpen, setSshMenuOpen] = useState(false);
-  const [sshPathDraft, setSshPathDraft] = useState('');
-  const [activeTerminalCount, setActiveTerminalCount] = useState(0);
-  const linkMenuRef = useRef<HTMLDivElement>(null);
+  const gitAvailable = Boolean(available && !managed && inspection?.git);
 
   const grimoires = useMemo(
     () => config.spaces.filter((s) => s.kind === 'grimoire'),
@@ -154,6 +218,69 @@ export function ProjectWorkspace({
     () => grimoires.find((g) => g.id === space.linked_grimoire_id) ?? null,
     [grimoires, space.linked_grimoire_id]
   );
+
+  const allowedViews = useMemo(() => {
+    const set = new Set<ProjectTabMode>();
+    if (modules.git) set.add('git');
+    if (modules.docs) set.add('docs');
+    if (modules.tickets) set.add('tickets');
+    if (modules.tasks) set.add('tasks');
+    if (modules.terminal) set.add('terminal');
+    if (modules.grimoires && linkedGrimoire) set.add('linked_notes');
+    if (set.size === 0) set.add('git');
+    return set;
+  }, [modules, linkedGrimoire]);
+
+  const fallbackTab: ProjectTabMode = useMemo(() => {
+    if (modules.git && !managed) return 'git';
+    if (modules.docs) return 'docs';
+    if (modules.tickets) return 'tickets';
+    if (modules.tasks) return 'tasks';
+    if (modules.terminal && !managed) return 'terminal';
+    return modules.git ? 'git' : 'docs';
+  }, [modules, managed]);
+
+  const availableViewOptions = useMemo<ProjectViewOption[]>(() => {
+    const opts: ProjectViewOption[] = [];
+    if (modules.git) opts.push({ id: 'git', label: 'Git' });
+    if (modules.docs) opts.push({ id: 'docs', label: 'Docs' });
+    if (modules.tickets) opts.push({ id: 'tickets', label: 'Tickets' });
+    if (modules.tasks) {
+      opts.push({ id: 'tasks', label: bridgeMode ? 'Checklists' : 'Tâches' });
+    }
+    if (modules.terminal) opts.push({ id: 'terminal', label: 'Terminal' });
+    if (modules.grimoires && linkedGrimoire) {
+      opts.push({ id: 'linked_notes', label: linkedGrimoire.name });
+    }
+    return opts;
+  }, [modules, linkedGrimoire, bridgeMode]);
+
+  const [layout, setLayout] = useState<ProjectWorkspaceLayoutState>(() => {
+    if (initialMode) {
+      return sanitizeProjectLayout(
+        createInitialProjectLayout(initialMode),
+        allowedViews,
+        fallbackTab
+      );
+    }
+    const persisted = loadPersistedProjectLayout(space.id);
+    if (persisted) {
+      return sanitizeProjectLayout(persisted, allowedViews, fallbackTab);
+    }
+    return createInitialProjectLayout(fallbackTab);
+  });
+
+  const [jumpRelPath, setJumpRelPath] = useState<string | null>(initialDocRelPath ?? null);
+  const [terminalDraft, setTerminalDraft] = useState<TerminalExternalDraft | null>(null);
+  const [activeTicketsCount, setActiveTicketsCount] = useState(0);
+  const [lockedTicketsCount, setLockedTicketsCount] = useState(0);
+  const [linkMenuOpen, setLinkMenuOpen] = useState(false);
+  const [sshMenuOpen, setSshMenuOpen] = useState(false);
+  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [sshPathDraft, setSshPathDraft] = useState('');
+  const [activeTerminalCount, setActiveTerminalCount] = useState(0);
+  const linkMenuRef = useRef<HTMLDivElement>(null);
+
   const sshHosts = useMemo(() => config.ssh?.hosts ?? [], [config.ssh?.hosts]);
   const linkedSsh = config.ssh?.project_links?.[space.id] ?? null;
   const linkedSshHost = useMemo(
@@ -161,22 +288,53 @@ export function ProjectWorkspace({
     [linkedSsh, sshHosts]
   );
 
+  // Restore per-project layout when switching active space
+  useEffect(() => {
+    if (initialMode) {
+      setLayout(
+        sanitizeProjectLayout(createInitialProjectLayout(initialMode), allowedViews, fallbackTab)
+      );
+      return;
+    }
+    const persisted = loadPersistedProjectLayout(space.id);
+    setLayout(
+      persisted
+        ? sanitizeProjectLayout(persisted, allowedViews, fallbackTab)
+        : createInitialProjectLayout(fallbackTab)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [space.id, initialMode]);
+
+  // Sanitize layout whenever enabled modules change
+  useEffect(() => {
+    setLayout((prev) => sanitizeProjectLayout(prev, allowedViews, fallbackTab));
+  }, [allowedViews, fallbackTab]);
+
+  // Persist layout per project (main window only)
+  useEffect(() => {
+    if (!isDetached) {
+      savePersistedProjectLayout(space.id, layout);
+    }
+  }, [space.id, layout, isDetached]);
+
   useEffect(() => {
     setSshPathDraft(linkedSsh?.remote_path ?? '');
   }, [linkedSsh?.remote_path, space.id]);
 
   useEffect(() => {
-    if (!linkMenuOpen && !sshMenuOpen) return;
+    if (!linkMenuOpen && !sshMenuOpen && !layoutMenuOpen) return;
     const onDown = (e: MouseEvent) => {
       if (!linkMenuRef.current?.contains(e.target as Node)) {
         setLinkMenuOpen(false);
         setSshMenuOpen(false);
+        setLayoutMenuOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setLinkMenuOpen(false);
         setSshMenuOpen(false);
+        setLayoutMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onDown);
@@ -185,20 +343,216 @@ export function ProjectWorkspace({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [linkMenuOpen, sshMenuOpen]);
+  }, [linkMenuOpen, sshMenuOpen, layoutMenuOpen]);
+
+  const upperLeaves = useMemo(() => listProjectLeaves(layout.root), [layout.root]);
+  const focusedLeaf = useMemo(
+    () => findProjectLeafById(layout.root, layout.focusedPaneId) ?? upperLeaves[0],
+    [layout.root, layout.focusedPaneId, upperLeaves]
+  );
+  const activeMode = focusedLeaf.view;
+
+  const visibleUpperViews = useMemo(
+    () => new Set(upperLeaves.map((l) => l.view)),
+    [upperLeaves]
+  );
+
+  const navigateOrSplitView = useCallback(
+    (targetView: ProjectTabMode, splitRequested = false) => {
+      if (!allowedViews.has(targetView)) return;
+
+      setLayout((prev) => {
+        const leaves = listProjectLeaves(prev.root);
+        const currentFocus =
+          findProjectLeafById(prev.root, prev.focusedPaneId) ?? leaves[0];
+
+        // Special handling when Option+Clicking Terminal -> toggles the bottom Étage Terminal!
+        if (targetView === 'terminal' && splitRequested) {
+          if (leaves.length === 1 && leaves[0].view === 'terminal') {
+            const restored = createProjectLeaf(prev.lastNonTerminalView);
+            return {
+              ...prev,
+              root: restored,
+              focusedPaneId: restored.paneId,
+              bottomTerminalOpen: true,
+            };
+          }
+          return {
+            ...prev,
+            bottomTerminalOpen: !prev.bottomTerminalOpen,
+          };
+        }
+
+        // If the requested view is already visible in one of the upper panes:
+        const existingLeaf = findProjectLeafByView(prev.root, targetView);
+        if (existingLeaf) {
+          if (splitRequested && leaves.length > 1) {
+            // Option+clicking an already-split secondary view closes that split cleanly
+            const pruned = removeProjectPane(prev.root, existingLeaf.paneId);
+            if (pruned) {
+              const nextLeaves = listProjectLeaves(pruned);
+              return {
+                ...prev,
+                root: pruned,
+                focusedPaneId: nextLeaves[0].paneId,
+              };
+            }
+          }
+          return {
+            ...prev,
+            focusedPaneId: existingLeaf.paneId,
+            lastNonTerminalView:
+              targetView !== 'terminal' ? targetView : prev.lastNonTerminalView,
+          };
+        }
+
+        // Option+Click on a non-visible view -> split side-by-side next to focused pane!
+        if (splitRequested && leaves.length < MAX_UPPER_PROJECT_PANES) {
+          const { root: nextRoot, newPaneId } = splitProjectPane(
+            prev.root,
+            currentFocus.paneId,
+            'horizontal',
+            targetView
+          );
+          if (newPaneId) {
+            return {
+              ...prev,
+              root: nextRoot,
+              focusedPaneId: newPaneId,
+              lastNonTerminalView:
+                targetView !== 'terminal' ? targetView : prev.lastNonTerminalView,
+            };
+          }
+        }
+
+        // Normal Click: replace the focused pane's view
+        const nextRoot = replaceProjectPaneView(prev.root, currentFocus.paneId, targetView);
+        const nextLeaves = listProjectLeaves(nextRoot);
+        const onlySingleTerminal =
+          nextLeaves.length === 1 && nextLeaves[0].view === 'terminal';
+        return {
+          ...prev,
+          root: nextRoot,
+          bottomTerminalOpen: onlySingleTerminal ? false : prev.bottomTerminalOpen,
+          lastNonTerminalView:
+            targetView !== 'terminal' ? targetView : prev.lastNonTerminalView,
+        };
+      });
+    },
+    [allowedViews]
+  );
+
+  const toggleBottomTerminal = useCallback(() => {
+    if (!modules.terminal) return;
+    setLayout((prev) => {
+      const leaves = listProjectLeaves(prev.root);
+      // If user is currently on full-screen single-pane Terminal, dock it into Étage Terminal and restore upper view!
+      if (leaves.length === 1 && leaves[0].view === 'terminal') {
+        const restoredView = allowedViews.has(prev.lastNonTerminalView)
+          ? prev.lastNonTerminalView
+          : fallbackTab === 'terminal'
+            ? 'docs'
+            : fallbackTab;
+        const topLeaf = createProjectLeaf(restoredView);
+        return {
+          ...prev,
+          root: topLeaf,
+          focusedPaneId: topLeaf.paneId,
+          bottomTerminalOpen: true,
+        };
+      }
+      return {
+        ...prev,
+        bottomTerminalOpen: !prev.bottomTerminalOpen,
+      };
+    });
+  }, [modules.terminal, allowedViews, fallbackTab]);
+
+  const openTerminalWithDraft = useCallback(
+    (draft: Omit<TerminalExternalDraft, 'id'>) => {
+      if (!modules.terminal) return;
+      setTerminalDraft({
+        id: `draft-${Date.now().toString(36)}`,
+        ...draft,
+      });
+      setLayout((prev) => {
+        const hasUpperTerminal = Boolean(findProjectLeafByView(prev.root, 'terminal'));
+        if (hasUpperTerminal) return prev;
+        return {
+          ...prev,
+          bottomTerminalOpen: true,
+        };
+      });
+    },
+    [modules.terminal]
+  );
+
+  const pickNextSiblingView = useCallback(
+    (currentView: ProjectTabMode): ProjectTabMode => {
+      const preferredOrder: ProjectTabMode[] = [
+        'docs',
+        'git',
+        'tickets',
+        'tasks',
+        'linked_notes',
+        'terminal',
+      ];
+      for (const candidate of preferredOrder) {
+        if (
+          candidate !== currentView &&
+          allowedViews.has(candidate) &&
+          !visibleUpperViews.has(candidate)
+        ) {
+          return candidate;
+        }
+      }
+      for (const candidate of preferredOrder) {
+        if (candidate !== currentView && allowedViews.has(candidate)) {
+          return candidate;
+        }
+      }
+      return currentView;
+    },
+    [allowedViews, visibleUpperViews]
+  );
+
+  const handleSplitPaneFromToolbar = useCallback(
+    (paneId: string, direction: ProjectSplitDirection) => {
+      setLayout((prev) => {
+        if (countProjectLeaves(prev.root) >= MAX_UPPER_PROJECT_PANES) {
+          return prev;
+        }
+        const anchor = findProjectLeafById(prev.root, paneId);
+        if (!anchor) return prev;
+        const siblingView = pickNextSiblingView(anchor.view);
+        const { root: nextRoot, newPaneId } = splitProjectPane(
+          prev.root,
+          paneId,
+          direction,
+          siblingView
+        );
+        return {
+          ...prev,
+          root: nextRoot,
+          focusedPaneId: newPaneId ?? prev.focusedPaneId,
+        };
+      });
+    },
+    [pickNextSiblingView]
+  );
 
   useEffect(() => {
     if (initialDocRelPath) {
       setJumpRelPath(initialDocRelPath);
-      if (modules.docs) setMode('docs');
+      if (modules.docs) navigateOrSplitView('docs', false);
     }
-  }, [initialDocRelPath, modules.docs]);
+  }, [initialDocRelPath, modules.docs, navigateOrSplitView]);
 
   useEffect(() => {
     if (initialTicketId && modules.tickets) {
-      setMode('tickets');
+      navigateOrSplitView('tickets', false);
     }
-  }, [initialTicketId, modules.tickets]);
+  }, [initialTicketId, modules.tickets, navigateOrSplitView]);
 
   useEffect(() => {
     if (!modules.tickets) {
@@ -224,7 +578,7 @@ export function ProjectWorkspace({
     };
   }, [space.id, modules.tickets, refreshSignal]);
 
-  // Track active background terminal sessions for this project (badge on Terminal tab)
+  // Track active background terminal sessions for this project (badge on Terminal tab & Étage button)
   useEffect(() => {
     if (!modules.terminal) {
       setActiveTerminalCount(0);
@@ -261,57 +615,206 @@ export function ProjectWorkspace({
     };
   }, [selected, modules.terminal]);
 
-  useEffect(() => {
-    if (mode === 'git' && !modules.git) setMode(fallbackTab);
-    else if (mode === 'docs' && !modules.docs) setMode(fallbackTab);
-    else if (mode === 'tickets' && !modules.tickets) setMode(fallbackTab);
-    else if (mode === 'tasks' && !modules.tasks) setMode(fallbackTab);
-    else if (mode === 'terminal' && !modules.terminal) setMode(fallbackTab);
-    else if (mode === 'linked_notes' && (!modules.grimoires || !linkedGrimoire)) {
-      setMode(fallbackTab);
-    }
-  }, [mode, modules, linkedGrimoire, fallbackTab]);
-
-  // Cmd+1..6 contextual project mode switching
+  // Cmd+1..6 contextual project mode switching (Option+Cmd+1..6 splits!) & Ctrl+` Étage Terminal toggle
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === '`') {
+        e.preventDefault();
+        toggleBottomTerminal();
+        return;
+      }
       if (!(e.metaKey || e.ctrlKey)) return;
+      const split = e.altKey;
       if (e.key === '1' && modules.git) {
         e.preventDefault();
-        setMode('git');
+        navigateOrSplitView('git', split);
       } else if (e.key === '2' && modules.docs) {
         e.preventDefault();
-        setMode('docs');
+        navigateOrSplitView('docs', split);
       } else if (e.key === '3' && modules.tickets) {
         e.preventDefault();
-        setMode('tickets');
+        navigateOrSplitView('tickets', split);
       } else if (e.key === '4' && modules.tasks) {
         e.preventDefault();
-        setMode('tasks');
+        navigateOrSplitView('tasks', split);
       } else if (e.key === '5' && modules.terminal) {
         e.preventDefault();
-        setMode('terminal');
+        navigateOrSplitView('terminal', split);
       } else if (e.key === '6' && modules.grimoires && linkedGrimoire) {
         e.preventDefault();
-        setMode('linked_notes');
+        navigateOrSplitView('linked_notes', split);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modules, linkedGrimoire]);
+  }, [modules, linkedGrimoire, navigateOrSplitView, toggleBottomTerminal]);
 
   const handleDetach = async () => {
     try {
-      await api.openDetachedSpaceWindow(space.id, mode);
+      await api.openDetachedSpaceWindow(space.id, activeMode);
     } catch (e) {
       onToast(String(e));
     }
+  };
+
+  const renderPaneModule = (view: ProjectTabMode) => {
+    if (
+      (view === 'git' || view === 'docs' || view === 'terminal') &&
+      (!available || (view === 'git' && !gitAvailable) || (view === 'terminal' && managed))
+    ) {
+      return (
+        <div className="m-auto text-center text-sm text-[var(--text-secondary)] p-6">
+          {!managed && target && inspection?.id !== selected
+            ? 'Vérification du dossier…'
+            : !available
+              ? 'Dossier indisponible. Choisis une autre cible ou rattache le dossier déplacé.'
+              : view === 'terminal'
+                ? 'Associe un dossier de travail pour ouvrir le terminal.'
+                : 'Ce projet peut fonctionner sans Git. Sélectionne un dépôt pour accéder à cette vue.'}
+        </div>
+      );
+    }
+
+    if (view === 'git' && modules.git && target && gitAvailable) {
+      return (
+        <GitWorkspace
+          key={selected}
+          space={target}
+          config={config}
+          opState={opState}
+          refreshSignal={refreshSignal}
+          onPatchOp={(_, patch) => onPatchOp(space.id, patch)}
+          onOpenDocsDriftSync={(relPaths) => {
+            setJumpRelPath(relPaths[0] ?? null);
+            if (modules.docs) navigateOrSplitView('docs', false);
+            onToast(
+              `${relPaths.length} page(s) à actualiser — clique sur « Assistant IA » dans Docs`
+            );
+          }}
+          onConfigChanged={onConfigChanged}
+          onToast={onToast}
+        />
+      );
+    }
+
+    if (view === 'docs' && modules.docs && available) {
+      return (
+        <WorkspaceLayout
+          key={selected}
+          repos={repos}
+          activeRepoId={selected}
+          initialRelPath={jumpRelPath}
+          embeddedInNooki
+          onSwitchRepo={onSwitchRepo}
+          onAddLocalRepo={onAddLocalRepo}
+          onOpenScanModal={onOpenScanModal}
+          onRemoveRepo={onRemoveRepo}
+          onOpenSearch={onOpenSearch}
+          onOpenSettings={onOpenSettings}
+          onReposChanged={onReposChanged}
+          onActiveRepoSummaryUpdated={onActiveRepoSummaryUpdated}
+        />
+      );
+    }
+
+    if (view === 'tickets' && modules.tickets) {
+      return (
+        <TicketsWorkspace
+          space={space}
+          locale={config.locale}
+          bridgeMode={bridgeMode}
+          refreshSignal={refreshSignal}
+          initialTicketId={initialTicketId}
+          onConsumeInitialTicket={onConsumeInitialTicket}
+          onOpenTerminal={
+            modules.terminal
+              ? () => {
+                  if (!layout.bottomTerminalOpen && !visibleUpperViews.has('terminal')) {
+                    toggleBottomTerminal();
+                  }
+                }
+              : undefined
+          }
+          onPrepareInTerminal={
+            modules.terminal
+              ? (draft) => {
+                  openTerminalWithDraft(draft);
+                }
+              : undefined
+          }
+          onOpenGit={modules.git ? () => navigateOrSplitView('git', false) : undefined}
+          onConfigChanged={onConfigChanged}
+          onToast={onToast}
+        />
+      );
+    }
+
+    if (view === 'tasks' && modules.tasks) {
+      return (
+        <TasksWorkspace
+          space={space}
+          allSpaces={config.spaces}
+          bridgeMode={bridgeMode}
+          refreshSignal={refreshSignal}
+          onJumpToFile={(_sid, rel) => {
+            setSelected(space.id);
+            setJumpRelPath(rel);
+            if (modules.docs) navigateOrSplitView('docs', false);
+          }}
+          onToast={onToast}
+        />
+      );
+    }
+
+    if (view === 'terminal' && modules.terminal && available && target && !managed) {
+      return (
+        <TerminalWorkspace
+          key={selected}
+          space={target}
+          config={config}
+          externalDraft={terminalDraft}
+          onConsumeExternalDraft={() => setTerminalDraft(null)}
+          onConfigChanged={onConfigChanged}
+          onToast={onToast}
+        />
+      );
+    }
+
+    if (view === 'linked_notes' && modules.grimoires && linkedGrimoire) {
+      return (
+        <GrimoireWorkspace
+          space={linkedGrimoire}
+          allSpaces={config.spaces}
+          refreshSignal={refreshSignal}
+          onConfigChanged={onConfigChanged}
+          onToast={onToast}
+        />
+      );
+    }
+
+    return null;
   };
 
   const LucideIcon = getLucideIconById(space.lucide_icon);
   const bg = space.color || '#7c3aed';
   const fg = getContrastForeground(bg);
   const shortPath = managed ? 'Local' : formatShortPath(target?.path ?? '');
+  const isMultiViewActive = upperLeaves.length > 1 || layout.bottomTerminalOpen;
+
+  const getTabButtonClass = (tabView: ProjectTabMode) => {
+    const isPrimary = activeMode === tabView;
+    const isAlsoVisible =
+      !isPrimary &&
+      (visibleUpperViews.has(tabView) ||
+        (tabView === 'terminal' && layout.bottomTerminalOpen));
+    if (isPrimary) {
+      return 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs';
+    }
+    if (isAlsoVisible) {
+      return 'bg-[var(--accent-soft)]/70 text-[var(--accent)]';
+    }
+    return 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]';
+  };
 
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
@@ -366,23 +869,19 @@ export function ProjectWorkspace({
           </div>
         </div>
 
-        {/* Center: True centered segmented mode switcher */}
+        {/* Center: True centered segmented mode switcher (Click = focus/switch, Option+Click = split!) */}
         <nav
           aria-label="Vues du projet"
-          className="inline-flex items-center p-1 rounded-xl border text-xs justify-self-center"
+          className="inline-flex items-center p-1 rounded-xl border text-xs justify-self-center gap-0.5"
           style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
         >
           {modules.git && (
             <button
               type="button"
-              aria-pressed={mode === 'git'}
-              onClick={() => setMode('git')}
-              title="Git (⌘1)"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                mode === 'git'
-                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              aria-pressed={activeMode === 'git' || visibleUpperViews.has('git')}
+              onClick={(e) => navigateOrSplitView('git', e.altKey)}
+              title="Git (⌘1 · ⌥+clic pour scinder côte à côte)"
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('git')}`}
             >
               <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Git</span>
@@ -391,14 +890,10 @@ export function ProjectWorkspace({
           {modules.docs && (
             <button
               type="button"
-              aria-pressed={mode === 'docs'}
-              onClick={() => setMode('docs')}
-              title="Documentation (⌘2)"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                mode === 'docs'
-                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              aria-pressed={activeMode === 'docs' || visibleUpperViews.has('docs')}
+              onClick={(e) => navigateOrSplitView('docs', e.altKey)}
+              title="Documentation (⌘2 · ⌥+clic pour scinder côte à côte)"
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('docs')}`}
             >
               <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Docs</span>
@@ -407,18 +902,14 @@ export function ProjectWorkspace({
           {modules.tickets && (
             <button
               type="button"
-              aria-pressed={mode === 'tickets'}
-              onClick={() => setMode('tickets')}
+              aria-pressed={activeMode === 'tickets' || visibleUpperViews.has('tickets')}
+              onClick={(e) => navigateOrSplitView('tickets', e.altKey)}
               title={
                 lockedTicketsCount > 0
-                  ? `Tickets Kanban (⌘3) — ${lockedTicketsCount} ticket(s) pris en charge par un agent`
-                  : 'Tickets Kanban (⌘3)'
+                  ? `Tickets Kanban (⌘3) — ${lockedTicketsCount} ticket(s) pris en charge par un agent · ⌥+clic pour scinder`
+                  : 'Tickets Kanban (⌘3 · ⌥+clic pour scinder côte à côte)'
               }
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                mode === 'tickets'
-                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('tickets')}`}
             >
               <Kanban className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Tickets</span>
@@ -437,34 +928,30 @@ export function ProjectWorkspace({
           {modules.tasks && (
             <button
               type="button"
-              aria-pressed={mode === 'tasks'}
-              onClick={() => setMode('tasks')}
-              title="Tâches projet (⌘4)"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                mode === 'tasks'
-                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              aria-pressed={activeMode === 'tasks' || visibleUpperViews.has('tasks')}
+              onClick={(e) => navigateOrSplitView('tasks', e.altKey)}
+              title="Checklists Markdown - [ ] du projet (⌘4 · ⌥+clic pour scinder)"
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('tasks')}`}
             >
               <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Tâches</span>
+              <span>{bridgeMode ? 'Checklists' : 'Tâches'}</span>
             </button>
           )}
           {modules.terminal && (
             <button
               type="button"
-              aria-pressed={mode === 'terminal'}
-              onClick={() => setMode('terminal')}
+              aria-pressed={
+                activeMode === 'terminal' ||
+                visibleUpperViews.has('terminal') ||
+                layout.bottomTerminalOpen
+              }
+              onClick={(e) => navigateOrSplitView('terminal', e.altKey)}
               title={
                 activeTerminalCount > 0
-                  ? `Terminal (⌘5) — ${activeTerminalCount} session(s) active(s)`
-                  : 'Terminal (⌘5)'
+                  ? `Terminal (⌘5 · ⌥+clic pour l'Étage Terminal) — ${activeTerminalCount} session(s) active(s)`
+                  : 'Terminal (⌘5 · ⌥+clic pour ouvrir en Étage Terminal)'
               }
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                mode === 'terminal'
-                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('terminal')}`}
             >
               <TerminalIcon className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Terminal</span>
@@ -479,14 +966,12 @@ export function ProjectWorkspace({
           {modules.grimoires && linkedGrimoire && (
             <button
               type="button"
-              aria-pressed={mode === 'linked_notes'}
-              onClick={() => setMode('linked_notes')}
-              title={`Grimoire privé lié : ${linkedGrimoire.name} (${modules.terminal ? '⌘5' : '⌘4'})`}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                mode === 'linked_notes'
-                  ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+              aria-pressed={
+                activeMode === 'linked_notes' || visibleUpperViews.has('linked_notes')
+              }
+              onClick={(e) => navigateOrSplitView('linked_notes', e.altKey)}
+              title={`Grimoire privé lié : ${linkedGrimoire.name} (⌘6 · ⌥+clic pour scinder)`}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('linked_notes')}`}
             >
               <NotebookPen className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="max-w-[110px] truncate">{linkedGrimoire.name}</span>
@@ -494,21 +979,141 @@ export function ProjectWorkspace({
           )}
         </nav>
 
-        {/* Right: Clean ghost utility toolbar */}
+        {/* Right: Multi-view Layouts, Étage Terminal toggle & utility toolbar */}
         <div
           ref={linkMenuRef}
           className="flex items-center justify-end gap-1 shrink-0 relative justify-self-end"
         >
+          {/* 1-click Étage Terminal toggle */}
+          {modules.terminal && (
+            <button
+              type="button"
+              aria-pressed={layout.bottomTerminalOpen}
+              onClick={toggleBottomTerminal}
+              title="Afficher / masquer l'Étage Terminal en bas du projet (⌃`)"
+              aria-label="Afficher ou masquer l'Étage Terminal"
+              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                layout.bottomTerminalOpen
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+              }`}
+            >
+              <PanelBottom className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden 2xl:inline">Étage</span>
+            </button>
+          )}
+
+          {/* 1-click Multi-View Layout Presets Menu */}
+          <button
+            type="button"
+            aria-expanded={layoutMenuOpen}
+            onClick={() => {
+              setLinkMenuOpen(false);
+              setSshMenuOpen(false);
+              setLayoutMenuOpen((v) => !v);
+            }}
+            title="Dispositions multi-vues (mélanger Docs, Git, Tickets et Étage Terminal)"
+            aria-label="Dispositions multi-vues"
+            className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs transition-colors cursor-pointer ${
+              isMultiViewActive || layoutMenuOpen
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="hidden xl:inline">Vues</span>
+          </button>
+
+          {layoutMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Dispositions multi-vues du projet"
+              className="absolute right-0 top-10 z-40 w-80 rounded-2xl border p-2 shadow-2xl text-xs flex flex-col gap-1"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-strong)',
+              }}
+            >
+              <div className="px-2 py-1 flex items-center justify-between">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Composer l&apos;affichage du projet
+                </span>
+                <span className="text-[10px] font-mono text-[var(--accent)]">⌥+clic onglet</span>
+              </div>
+
+              {LAYOUT_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setLayout(
+                      buildPresetProjectLayout(
+                        preset.id,
+                        allowedViews,
+                        fallbackTab,
+                        activeMode
+                      )
+                    );
+                    setLayoutMenuOpen(false);
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer flex flex-col gap-0.5"
+                >
+                  <span className="font-semibold text-[var(--text-primary)]">{preset.title}</span>
+                  <span className="text-[11px] text-[var(--text-muted)]">{preset.desc}</span>
+                </button>
+              ))}
+
+              {upperLeaves.length < MAX_UPPER_PROJECT_PANES && availableViewOptions.length > 1 && (
+                <>
+                  <div
+                    className="my-1 h-px"
+                    style={{ backgroundColor: 'var(--border-subtle)' }}
+                    aria-hidden="true"
+                  />
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        handleSplitPaneFromToolbar(focusedLeaf.paneId, 'horizontal');
+                        setLayoutMenuOpen(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border hover:bg-[var(--bg-elevated)] inline-flex items-center justify-center gap-1.5 font-medium cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <Columns2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Scinder à droite</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        handleSplitPaneFromToolbar(focusedLeaf.paneId, 'vertical');
+                        setLayoutMenuOpen(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border hover:bg-[var(--bg-elevated)] inline-flex items-center justify-center gap-1.5 font-medium cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <Rows2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Empiler en bas</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {!isDetached && (
             <button
               type="button"
               onClick={onOpenSearch}
               title="Recherche universelle (⌘K)"
-              className="hidden md:inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer mr-1"
+              className="hidden md:inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer mr-0.5"
               style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
             >
               <Search className="w-3 h-3" aria-hidden="true" />
-              <span>Rechercher…</span>
+              <span className="hidden lg:inline">Rechercher…</span>
               <kbd className="font-mono text-[10px] opacity-75">⌘K</kbd>
             </button>
           )}
@@ -521,12 +1126,14 @@ export function ProjectWorkspace({
                   onOpenLinkedSsh(linkedSshHost.id, linkedSsh?.remote_path ?? null);
                 } else {
                   setLinkMenuOpen(false);
+                  setLayoutMenuOpen(false);
                   setSshMenuOpen((v) => !v);
                 }
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setLinkMenuOpen(false);
+                setLayoutMenuOpen(false);
                 setSshMenuOpen((v) => !v);
               }}
               title={
@@ -541,7 +1148,7 @@ export function ProjectWorkspace({
               }`}
             >
               <Server className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden xl:inline max-w-[100px] truncate">
+              <span className="hidden 2xl:inline max-w-[100px] truncate">
                 {linkedSshHost ? linkedSshHost.name : 'SSH'}
               </span>
             </button>
@@ -601,7 +1208,11 @@ export function ProjectWorkspace({
           {modules.grimoires && grimoires.length > 0 && (
             <button
               type="button"
-              onClick={() => setLinkMenuOpen((v) => !v)}
+              onClick={() => {
+                setSshMenuOpen(false);
+                setLayoutMenuOpen(false);
+                setLinkMenuOpen((v) => !v);
+              }}
               title="Associer un Grimoire privé à ce projet"
               className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs transition-colors cursor-pointer ${
                 linkedGrimoire
@@ -610,7 +1221,7 @@ export function ProjectWorkspace({
               }`}
             >
               <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden lg:inline">{linkedGrimoire ? 'Lié' : 'Lier'}</span>
+              <span className="hidden 2xl:inline">{linkedGrimoire ? 'Lié' : 'Lier'}</span>
             </button>
           )}
 
@@ -681,12 +1292,21 @@ export function ProjectWorkspace({
         </div>
       </header>
 
-      <ProjectRoots project={space} roots={layout?.roots ?? []} managed={!!layout?.managed}
-        selected={selected} readOnly={!!isDetached} onSelect={(id) => {
+      <ProjectRoots
+        project={space}
+        roots={projectRootsLayout?.roots ?? []}
+        managed={!!projectRootsLayout?.managed}
+        selected={selected}
+        readOnly={!!isDetached}
+        onSelect={(id) => {
           setJumpRelPath(null);
           setSelected(id);
-        }} onChanged={onConfigChanged} onToast={onToast} />
-      {/* Active Mode Body */}
+        }}
+        onChanged={onConfigChanged}
+        onToast={onToast}
+      />
+
+      {/* Active Multi-View Body + Optional Resizable Bottom Étage Terminal */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <Suspense
           fallback={
@@ -695,93 +1315,97 @@ export function ProjectWorkspace({
             </div>
           }
         >
-          {['git', 'docs', 'terminal'].includes(mode) && (
-            !available || (mode === 'git' && !gitAvailable) || (mode === 'terminal' && managed)
-          ) && (
-            <div className="m-auto text-center text-sm text-[var(--text-secondary)] p-6">
-              {!managed && target && inspection?.id !== selected ? 'Vérification du dossier…'
-                : !available ? 'Dossier indisponible. Choisis une autre cible ou rattache le dossier déplacé.'
-                : mode === 'terminal' ? 'Associe un dossier de travail pour ouvrir le terminal.'
-                : 'Ce projet peut fonctionner sans Git. Sélectionne un dépôt pour accéder à cette vue.'}
-            </div>
-          )}
-          {mode === 'git' && modules.git && target && gitAvailable && (
-            <GitWorkspace
-              key={selected}
-              space={target}
-              config={config}
-              opState={opState}
-              refreshSignal={refreshSignal}
-              onPatchOp={(_, patch) => onPatchOp(space.id, patch)}
-              onOpenDocsDriftSync={(relPaths) => {
-                setJumpRelPath(relPaths[0] ?? null);
-                setMode('docs');
-                onToast(`${relPaths.length} page(s) en drift — ouvre l'onglet Nooki IA pour synchroniser`);
-              }}
-              onConfigChanged={onConfigChanged}
-              onToast={onToast}
-            />
-          )}
-
-          {mode === 'docs' && modules.docs && available && (
-            <WorkspaceLayout
-              key={selected}
-              repos={repos}
-              activeRepoId={selected}
-              initialRelPath={jumpRelPath}
-              embeddedInNooki
-              onSwitchRepo={onSwitchRepo}
-              onAddLocalRepo={onAddLocalRepo}
-              onOpenScanModal={onOpenScanModal}
-              onRemoveRepo={onRemoveRepo}
-              onOpenSearch={onOpenSearch}
-              onOpenSettings={onOpenSettings}
-              onReposChanged={onReposChanged}
-              onActiveRepoSummaryUpdated={onActiveRepoSummaryUpdated}
-            />
-          )}
-
-          {mode === 'tickets' && modules.tickets && (
-            <TicketsWorkspace
-              space={space}
-              locale={config.locale}
-              refreshSignal={refreshSignal}
-              initialTicketId={initialTicketId}
-              onConsumeInitialTicket={onConsumeInitialTicket}
-              onOpenTerminal={modules.terminal ? () => setMode('terminal') : undefined}
-              onOpenGit={modules.git ? () => setMode('git') : undefined}
-              onConfigChanged={onConfigChanged}
-              onToast={onToast}
-            />
-          )}
-
-          {mode === 'tasks' && modules.tasks && (
-            <TasksWorkspace
-              space={space}
-              allSpaces={config.spaces}
-              refreshSignal={refreshSignal}
-              onJumpToFile={(_sid, rel) => {
-                setSelected(space.id);
-                setJumpRelPath(rel);
-                if (modules.docs) setMode('docs');
-              }}
-              onToast={onToast}
-            />
-          )}
-
-          {mode === 'terminal' && modules.terminal && available && target && !managed && (
-            <TerminalWorkspace key={selected} space={target} config={config} onToast={onToast} />
-          )}
-
-          {mode === 'linked_notes' && modules.grimoires && linkedGrimoire && (
-            <GrimoireWorkspace
-              space={linkedGrimoire}
-              allSpaces={config.spaces}
-              refreshSignal={refreshSignal}
-              onConfigChanged={onConfigChanged}
-              onToast={onToast}
-            />
-          )}
+          <ProjectSplitCanvas
+            root={layout.root}
+            focusedPaneId={focusedLeaf.paneId}
+            availableViews={availableViewOptions}
+            bottomTerminalOpen={layout.bottomTerminalOpen && modules.terminal}
+            bottomTerminalRatio={layout.bottomTerminalRatio}
+            renderView={(view) => renderPaneModule(view)}
+            renderBottomTerminal={() =>
+              available && target && !managed ? (
+                <TerminalWorkspace
+                  key={selected}
+                  space={target}
+                  config={config}
+                  isBottomDock
+                  externalDraft={terminalDraft}
+                  onConsumeExternalDraft={() => setTerminalDraft(null)}
+                  onCloseDock={() =>
+                    setLayout((prev) => ({ ...prev, bottomTerminalOpen: false }))
+                  }
+                  onConfigChanged={onConfigChanged}
+                  onToast={onToast}
+                />
+              ) : (
+                <div className="flex-1 flex items-center justify-between px-4 py-3 text-xs text-[var(--text-secondary)]">
+                  <span>Associe un dossier de travail pour ouvrir le terminal.</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLayout((prev) => ({ ...prev, bottomTerminalOpen: false }))
+                    }
+                    className="px-2.5 py-1 rounded-lg border hover:bg-[var(--bg-elevated)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    Fermer l&apos;étage
+                  </button>
+                </div>
+              )
+            }
+            onFocusPane={(paneId) =>
+              setLayout((prev) => ({ ...prev, focusedPaneId: paneId }))
+            }
+            onChangePaneView={(paneId, nextView) =>
+              setLayout((prev) => ({
+                ...prev,
+                root: replaceProjectPaneView(prev.root, paneId, nextView),
+                focusedPaneId: paneId,
+                lastNonTerminalView:
+                  nextView !== 'terminal' ? nextView : prev.lastNonTerminalView,
+              }))
+            }
+            onSplitPane={handleSplitPaneFromToolbar}
+            onMaximizePane={(paneId) =>
+              setLayout((prev) => {
+                const targetLeaf = findProjectLeafById(prev.root, paneId);
+                if (!targetLeaf) return prev;
+                const single = createProjectLeaf(targetLeaf.view);
+                return {
+                  ...prev,
+                  root: single,
+                  focusedPaneId: single.paneId,
+                };
+              })
+            }
+            onClosePane={(paneId) =>
+              setLayout((prev) => {
+                const pruned = removeProjectPane(prev.root, paneId);
+                if (!pruned) return prev;
+                const leaves = listProjectLeaves(pruned);
+                const nextFocus = leaves.some((l) => l.paneId === prev.focusedPaneId)
+                  ? prev.focusedPaneId
+                  : leaves[0].paneId;
+                return {
+                  ...prev,
+                  root: pruned,
+                  focusedPaneId: nextFocus,
+                };
+              })
+            }
+            onResizeSplit={(splitId, ratio) =>
+              setLayout((prev) => ({
+                ...prev,
+                root: updateProjectSplitRatio(prev.root, splitId, ratio),
+              }))
+            }
+            onResizeBottomTerminal={(ratio) =>
+              setLayout((prev) => ({
+                ...prev,
+                bottomTerminalRatio: clampBottomTerminalRatio(ratio),
+              }))
+            }
+          />
         </Suspense>
       </div>
     </div>

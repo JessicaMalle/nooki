@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
-import { Check, Pencil, RefreshCw, Sparkles } from 'lucide-react';
+import { Check, PanelLeftClose, PanelLeftOpen, Pencil, RefreshCw, Sparkles } from 'lucide-react';
 import { MarkdownReader } from '@/components/editor/MarkdownReader';
 import { PageHeader } from '@/components/editor/PageHeader';
 import { CommitSyncModal } from '@/components/git/CommitSyncModal';
@@ -109,6 +109,7 @@ export function WorkspaceLayout({
   const [pageVersion, setPageVersion] = useState(0);
   // Read-first by default; user clicks "Modifier" when they want to edit
   const [isEditing, setIsEditing] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -199,9 +200,11 @@ export function WorkspaceLayout({
     return () => {
       workspaceRequestRef.current += 1;
       pageRequestRef.current += 1;
-      void api.stopWatching();
+      if (!embeddedInNooki) {
+        void api.stopWatching();
+      }
     };
-  }, [activeRepoId, initialRelPath, loadWorkspace, refreshDocHealth]);
+  }, [activeRepoId, initialRelPath, embeddedInNooki, loadWorkspace, refreshDocHealth]);
 
   const refreshWorkspaceTree = useCallback(
     async (preservePage = true) => {
@@ -593,9 +596,9 @@ export function WorkspaceLayout({
   );
 
   return (
-    <div className="h-full flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Column 1: Single Calm Sidebar */}
-      {activeRepoSummary && (
+    <div className="h-full w-full flex-1 min-w-0 flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Column 1: Single Calm Sidebar (collapsible for multi-view split panes) */}
+      {activeRepoSummary && sidebarOpen && (
         <Sidebar
           key={activeRepoId}
           repos={repos}
@@ -621,10 +624,25 @@ export function WorkspaceLayout({
       <div className="flex-1 flex flex-col min-w-0">
         {/* Whisper-quiet top bar */}
         <header
-          className={`${embeddedInNooki ? 'h-11 bg-[var(--bg-surface)]' : 'titlebar-drag h-12 bg-[var(--bg-canvas)]'} shrink-0 flex items-center justify-between px-5 border-b`}
+          className={`${embeddedInNooki ? 'h-11 bg-[var(--bg-surface)]' : 'titlebar-drag h-12 bg-[var(--bg-canvas)]'} shrink-0 flex items-center justify-between px-4 border-b`}
           style={{ borderColor: 'var(--border-subtle)' }}
         >
-          <div className="titlebar-no-drag flex items-center gap-3 min-w-0">
+          <div className="titlebar-no-drag flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((v) => !v)}
+              title={sidebarOpen ? 'Replier le sommaire des pages' : 'Afficher le sommaire des pages'}
+              aria-label={sidebarOpen ? 'Replier le sommaire' : 'Afficher le sommaire'}
+              aria-pressed={sidebarOpen}
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shrink-0"
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <PanelLeftOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+
             {hasCodeDrift && (
               <button
                 type="button"
@@ -747,7 +765,7 @@ export function WorkspaceLayout({
         )}
 
         {/* Main Scrollable Content */}
-        <main className="flex-1 overflow-y-auto scroller px-8 md:px-16 py-10">
+        <main className="nooki-docs-main flex-1 overflow-y-auto scroller">
           {!workspace || !page || !activeRelPath || page.rel_path !== activeRelPath ? (
             <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
               <NookiIcon

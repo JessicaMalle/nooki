@@ -46,15 +46,17 @@ interface TicketDetailDrawerProps {
   config: BoardConfig;
   allTickets: Ticket[];
   locale: Locale;
+  bridgeMode?: boolean;
   onClose: () => void;
   onUpdate: (ticketId: string, patch: UpdateTicketInput) => Promise<void>;
   onMove: (ticketId: string, status: string) => Promise<void>;
-  onDelete: (ticketId: string) => Promise<void>;
+  onDelete: (ticketId: string, ) => Promise<void>;
   onReleaseLock: (ticketId: string) => Promise<void>;
   onAddComment: (ticketId: string, body: string) => Promise<void>;
   onSelectTicket: (ticketId: string) => void;
   onCopyPrompt: (ticket: Ticket, agent?: string) => Promise<void>;
   onOpenTerminal?: () => void;
+  onPrepareInTerminal?: (draft: { title: string; text: string; execute?: boolean }) => void;
   onOpenGit?: () => void;
   onToast: (msg: string) => void;
 }
@@ -73,6 +75,7 @@ export function TicketDetailDrawer({
   config,
   allTickets,
   locale,
+  bridgeMode = true,
   onClose,
   onUpdate,
   onMove,
@@ -82,6 +85,7 @@ export function TicketDetailDrawer({
   onSelectTicket,
   onCopyPrompt,
   onOpenTerminal,
+  onPrepareInTerminal,
   onOpenGit,
   onToast,
 }: TicketDetailDrawerProps) {
@@ -244,7 +248,7 @@ export function TicketDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px]"
+      className="absolute inset-0 z-30 flex justify-end bg-black/35 backdrop-blur-[1px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -335,11 +339,50 @@ export function TicketDetailDrawer({
             {agentMenuOpen && (
               <div
                 role="menu"
-                className="absolute right-10 top-10 z-50 w-56 rounded-xl border p-1.5 shadow-xl text-xs"
+                className="absolute right-10 top-10 z-50 w-68 rounded-xl border p-1.5 shadow-xl text-xs"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
               >
+                {onPrepareInTerminal && (
+                  <>
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                      {bridgeMode ? 'Lancer dans l’Étage Terminal' : 'Étage Terminal (CLI)'}
+                    </div>
+                    {(
+                      [
+                        ['claude', 'Claude Code', `claude "Implémente le ticket ${ticket.id} (${ticket.title.replace(/"/g, "'")}) via MCP nooki"`],
+                        ['agy', 'Antigravity', `agy "Implémente le ticket ${ticket.id} (${ticket.title.replace(/"/g, "'")}) via MCP nooki"`],
+                        ['codex', 'Codex CLI', `codex "Implémente le ticket ${ticket.id} (${ticket.title.replace(/"/g, "'")}) via MCP nooki"`],
+                      ] as const
+                    ).map(([agentId, label, cliCmd]) => (
+                      <button
+                        key={`term-${agentId}`}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAgentMenuOpen(false);
+                          void onCopyPrompt(ticket, agentId);
+                          onPrepareInTerminal({
+                            title: `${label} · ${ticket.id}`,
+                            text: cliCmd,
+                            execute: false,
+                          });
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                          <TerminalIcon className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <span>{label}</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                          Étage ⌄
+                        </span>
+                      </button>
+                    ))}
+                    <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+                  </>
+                )}
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Copier prompt MCP pour…
+                  Copier prompt complet pour…
                 </div>
                 {AGENT_TARGETS.map((a) => (
                   <button
@@ -364,13 +407,12 @@ export function TicketDetailDrawer({
                       role="menuitem"
                       onClick={() => {
                         setAgentMenuOpen(false);
-                        onClose();
                         onOpenTerminal();
                       }}
                       className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 cursor-pointer text-[var(--accent)]"
                     >
                       <TerminalIcon className="w-3.5 h-3.5" />
-                      <span>Ouvrir le Terminal</span>
+                      <span>Afficher l&apos;Étage Terminal</span>
                     </button>
                   </>
                 )}

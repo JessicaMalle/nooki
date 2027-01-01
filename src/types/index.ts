@@ -572,6 +572,7 @@ export interface NookiConfig {
   reading_font?: ReadingFontFamily;
   reading_font_size?: number;
   locale: Locale;
+  ui_bridge_mode?: boolean;
   initials_mode: InitialsMode;
   close_to_tray: boolean;
   default_clone_dir: string;

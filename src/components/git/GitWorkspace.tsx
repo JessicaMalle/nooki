@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ChevronDown,
   CloudDownload,
+  Eye,
   FileDiff,
   FileMinus2,
   FilePlus2,
@@ -22,6 +23,8 @@ import {
   History,
   ListOrdered,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenLine,
   Play,
   RefreshCw,
@@ -69,6 +72,24 @@ interface GitWorkspaceProps {
   onToast: (msg: string) => void;
 }
 
+function formatGitFileStatus(code: string, bridgeMode: boolean): string {
+  if (!bridgeMode) return code;
+  switch (code) {
+    case '??':
+      return 'Nouveau (??)';
+    case 'A':
+      return 'Ajouté (A)';
+    case 'M':
+      return 'Modifié (M)';
+    case 'D':
+      return 'Supprimé (D)';
+    case 'R':
+      return 'Renommé (R)';
+    default:
+      return code;
+  }
+}
+
 export function GitWorkspace({
   space,
   config,
@@ -80,6 +101,8 @@ export function GitWorkspace({
   onToast,
 }: GitWorkspaceProps) {
   const modules = useModules();
+  const bridgeMode = config.ui_bridge_mode ?? true;
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [status, setStatus] = useState<RepoStatus | null>(null);
   const [history, setHistory] = useState<CommitInfo[]>([]);
   const [branches, setBranches] = useState<BranchInfo[]>([]);
@@ -232,10 +255,10 @@ export function GitWorkspace({
     [onToast, refreshAll]
   );
 
-  const handleAiCommit = async () => {
+  const handleAiCommit = async (forcePreview = false) => {
     onPatchOp(space.id, { committing: true, badge: undefined });
     try {
-      if (config.ai.preview_before_commit) {
+      if (forcePreview || config.ai.preview_before_commit) {
         const plan = await api.planAiCommits(space.id);
         setPreviewPlan(plan);
       } else {
@@ -473,8 +496,12 @@ export function GitWorkspace({
               <div className="text-sm font-semibold">
                 {filesCount === 0
                   ? aheadCount > 0
-                    ? `${aheadCount} commit${aheadCount > 1 ? 's' : ''} prêt${aheadCount > 1 ? 's' : ''} à pousser`
-                    : 'Arbre de travail propre et synchronisé'
+                    ? bridgeMode
+                      ? `${aheadCount} commit${aheadCount > 1 ? 's' : ''} prêt${aheadCount > 1 ? 's' : ''} à publier (Push)`
+                      : `${aheadCount} commit${aheadCount > 1 ? 's' : ''} prêt${aheadCount > 1 ? 's' : ''} à pousser`
+                    : bridgeMode
+                      ? 'À jour · Arbre de travail propre'
+                      : 'Arbre de travail propre et synchronisé'
                   : `${filesCount} fichier(s) modifié(s)`}
               </div>
               <div className="text-xs text-[var(--text-muted)] mt-0.5">
@@ -640,12 +667,13 @@ export function GitWorkspace({
   );
 
   return (
-    <div className="flex-1 flex min-h-0 overflow-hidden">
-      {/* Left Git Operations Sidebar */}
-      <aside
-        className="w-[320px] shrink-0 h-full border-r flex flex-col overflow-hidden"
-        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-      >
+    <div className="relative flex-1 flex min-w-0 min-h-0 overflow-hidden">
+      {/* Left Git Operations Sidebar (adapts via @container project-pane & collapsible) */}
+      {sidebarOpen && (
+        <aside
+          className="nooki-git-sidebar shrink-0 h-full border-r flex flex-col overflow-hidden"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
         {/* Slim h-11 (44px) Branch & Sync Toolbar — aligned horizontally with DiffViewer */}
         <div
           className="h-11 px-3 border-b flex items-center justify-between gap-2 shrink-0"
@@ -717,7 +745,11 @@ export function GitWorkspace({
               type="button"
               onClick={() => void handlePull()}
               disabled={opState.pulling}
-              title="Pull"
+              title={
+                bridgeMode
+                  ? 'Pull — Récupérer et intégrer les dernières mises à jour distantes'
+                  : 'Pull'
+              }
               aria-label="Pull"
               className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-45"
             >
@@ -740,6 +772,15 @@ export function GitWorkspace({
                 aria-hidden="true"
               />
             </button>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              title="Masquer le panneau latéral Git pour agrandir le diff"
+              aria-label="Masquer le panneau latéral Git"
+              className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <PanelLeftClose className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
           </div>
         </div>
 
@@ -750,27 +791,41 @@ export function GitWorkspace({
         >
           {filesCount > 0 ? (
             <>
-              <div className="grid grid-cols-[1fr_auto] gap-1.5">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   disabled={opState.committing}
-                  onClick={() => void handleAiCommit()}
-                  className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-50 transition-opacity cursor-pointer"
+                  onClick={() => void handleAiCommit(false)}
+                  title="Générer automatiquement des commits structurés par l'IA"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-xl text-xs font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-50 transition-opacity cursor-pointer min-w-0"
                   style={{ background: 'var(--brand-gradient)' }}
                 >
                   {opState.committing ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                   ) : (
-                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   )}
-                  Commit IA ({filesCount})
+                  <span className="truncate">Commit IA ({filesCount})</span>
                 </button>
+                {!config.ai.preview_before_commit && (
+                  <button
+                    type="button"
+                    disabled={opState.committing}
+                    onClick={() => void handleAiCommit(true)}
+                    title="Prévisualiser le découpage des commits IA avant d'enregistrer"
+                    aria-label="Prévisualiser le plan Commit IA"
+                    className="h-9 px-2 rounded-xl border inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shrink-0"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setManualOpen((v) => !v)}
-                  title="Rédiger un commit manuel"
+                  title="Choisir les fichiers et rédiger un message de commit manuellement"
                   aria-pressed={manualOpen}
-                  className={`h-9 px-2.5 rounded-xl border inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`h-9 px-2.5 rounded-xl border inline-flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
                     manualOpen
                       ? 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
@@ -778,8 +833,15 @@ export function GitWorkspace({
                   style={{ borderColor: manualOpen ? 'var(--accent)' : 'var(--border-subtle)' }}
                 >
                   <PenLine className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Manuel</span>
                 </button>
               </div>
+              {bridgeMode && !manualOpen && (
+                <p className="text-[10.5px] text-[var(--text-muted)] leading-snug px-0.5">
+                  Un <strong>commit</strong> sauvegarde un point d&apos;étape local. Utilise{' '}
+                  <strong>Manuel</strong> ou l&apos;aperçu pour garder la main.
+                </p>
+              )}
 
               {manualOpen && (
                 <div
@@ -839,7 +901,9 @@ export function GitWorkspace({
                   ) : (
                     <ArrowUpFromLine className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
-                  Push {aheadCount} commit{aheadCount > 1 ? 's' : ''}
+                  {bridgeMode
+                    ? `Push · Publier (${aheadCount})`
+                    : `Push ${aheadCount} commit${aheadCount > 1 ? 's' : ''}`}
                 </button>
               )}
 
@@ -895,7 +959,11 @@ export function GitWorkspace({
             >
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--status-warning)]">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>{driftedPages.length} page(s) doc en drift</span>
+                <span>
+                  {bridgeMode
+                    ? `${driftedPages.length} page(s) doc à actualiser (drift)`
+                    : `${driftedPages.length} page(s) doc en drift`}
+                </span>
               </div>
               <div className="text-[11px] text-[var(--text-secondary)] truncate">
                 {driftedPages
@@ -1132,6 +1200,20 @@ export function GitWorkspace({
           )}
         </div>
       </aside>
+      )}
+
+      {!sidebarOpen && (
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(true)}
+          title="Réafficher le panneau latéral Git"
+          aria-label="Réafficher le panneau latéral Git"
+          className="absolute left-2.5 top-2 z-20 w-7 h-7 rounded-lg border flex items-center justify-center bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--accent)] shadow-sm cursor-pointer"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <PanelLeftOpen className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
 
       {/* Right Diff Viewer or Rich Repository Overview */}
       <DiffViewer
@@ -1143,7 +1225,7 @@ export function GitWorkspace({
         subtitle={
           tab === 'changes'
             ? selectedFile
-              ? `${selectedFile.status}${selectedFile.additions || selectedFile.deletions ? ` · +${selectedFile.additions} -${selectedFile.deletions}` : ''}`
+              ? `${formatGitFileStatus(selectedFile.status, bridgeMode)}${selectedFile.additions || selectedFile.deletions ? ` · +${selectedFile.additions} -${selectedFile.deletions}` : ''}`
               : undefined
             : selectedCommit?.short_hash
         }

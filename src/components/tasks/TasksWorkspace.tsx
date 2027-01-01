@@ -8,6 +8,7 @@ interface TasksWorkspaceProps {
   /** If provided, scopes tasks to this single Space; otherwise shows Global Cross-Space Tasks. */
   space?: SpaceEntry | null;
   allSpaces: SpaceEntry[];
+  bridgeMode?: boolean;
   refreshSignal: number;
   onJumpToFile?: (spaceId: string, relPath: string) => void;
   onToast: (msg: string) => void;
@@ -16,6 +17,7 @@ interface TasksWorkspaceProps {
 export function TasksWorkspace({
   space,
   allSpaces,
+  bridgeMode = true,
   refreshSignal,
   onJumpToFile,
   onToast,
@@ -184,10 +186,21 @@ export function TasksWorkspace({
             <div>
               <h1 className="text-lg font-semibold tracking-tight flex items-center gap-2">
                 <CheckSquare className="w-4 h-4 text-[var(--accent)]" />
-                Tâches — {space!.name}
+                {bridgeMode ? `Checklists Markdown — ${space!.name}` : `Tâches — ${space!.name}`}
               </h1>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Synchronisées directement avec les cases <code>- [ ]</code> de tes fichiers Markdown.
+                {bridgeMode ? (
+                  <>
+                    Synchronisées avec les cases <code>- [ ]</code> de tes docs Markdown. Pour un
+                    suivi complet ou l&apos;aide d&apos;un agent IA, transforme une ligne en{' '}
+                    <strong>Ticket Kanban</strong>.
+                  </>
+                ) : (
+                  <>
+                    Synchronisées directement avec les cases <code>- [ ]</code> de tes fichiers
+                    Markdown.
+                  </>
+                )}
               </p>
             </div>
             <div className="text-xs font-mono text-[var(--text-muted)]">
@@ -392,11 +405,15 @@ export function TasksWorkspace({
                     <button
                       type="button"
                       onClick={() => void handlePromoteToTicket(t)}
-                      title="Promouvoir en ticket Kanban"
+                      title="Promouvoir cette case en Ticket Kanban structuré"
                       aria-label="Promouvoir en ticket Kanban"
-                      className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--accent)] transition-opacity cursor-pointer"
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-elevated)] text-[var(--accent)] transition-opacity cursor-pointer ${
+                        bridgeMode ? 'opacity-90 hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
+                      }`}
+                      style={{ borderColor: 'var(--border-subtle)' }}
                     >
-                      <Kanban className="w-3.5 h-3.5" />
+                      <Kanban className="w-3 h-3" />
+                      {bridgeMode && <span>→ Ticket</span>}
                     </button>
                   )}
                   <button

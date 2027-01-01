@@ -1739,6 +1739,64 @@ dialog.dn-dialog::backdrop {
 }
 
 .nooki-terminal-splitter:hover > span,
-.nooki-terminal-splitter.is-dragging > span {
+.nooki-terminal-splitter.is-dragging > span,
+.nooki-project-splitter:hover > span,
+.nooki-project-splitter.is-dragging > span {
   background-color: var(--accent) !important;
+}
+
+/* Multi-View Project Split Panes — Size-Aware Styling (@container) */
+.nooki-project-pane {
+  container-type: inline-size;
+  container-name: project-pane;
+}
+
+/* Keyboard Accessibility Utilities (WCAG 2.2 AA Focus & Screen-Reader Live Announcer) */
+.nooki-a11y-focus:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.nooki-sr-only {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.nooki-docs-main {
+  padding: 2.5rem 3.5rem;
+}
+
+.nooki-git-sidebar {
+  width: 320px;
+}
+
+@container project-pane (max-width: 780px) {
+  .nooki-docs-main {
+    padding: 1.5rem 1.35rem;
+  }
+
+  .nooki-git-sidebar {
+    width: 248px;
+  }
+
+  .nooki-pane-hide-narrow {
+    display: none !important;
+  }
+}
+
+@container project-pane (max-width: 560px) {
+  .nooki-docs-main {
+    padding: 1.1rem 1rem;
+  }
+
+  .nooki-git-sidebar {
+    width: 210px;
+  }
 }

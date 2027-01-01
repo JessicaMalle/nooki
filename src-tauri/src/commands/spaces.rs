@@ -108,6 +108,12 @@ pub fn apply_module_profile(
     let _guard = config_guard()?;
     let mut cfg = load_nooki_config()?;
     cfg.modules = ModulesConfig::from_profile(&profile);
+    if profile == "product_builder" {
+        cfg.ui_bridge_mode = true;
+        cfg.ai.preview_before_commit = true;
+    } else if profile == "dev_duo" {
+        cfg.ui_bridge_mode = false;
+    }
     save_nooki_config(&cfg)?;
     if !cfg.modules.terminal {
         terminal.close_all();

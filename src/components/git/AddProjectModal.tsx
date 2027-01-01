@@ -107,8 +107,8 @@ export function AddProjectModal({
         {tab === 'local' && (
           <div className="flex flex-col gap-3">
             <p className="text-xs text-[var(--text-secondary)]">
-              Ouvre un dossier avec ou sans Git ou scanne tout un dossier parent (ex.{' '}
-              <code>~/Projects/apps</code>) en un clic.
+              Ouvre un dossier avec ou sans Git (dépôt existant, prototype ou documentation) ou
+              scanne tout un dossier parent (ex. <code>~/Projects/apps</code>) en un clic.
             </p>
             <div className="flex flex-wrap gap-2">
               <button

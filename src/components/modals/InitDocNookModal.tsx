@@ -5,12 +5,20 @@ import { useI18n } from '@/i18n';
 import { api } from '@/lib/tauri';
 import type { RepoSummary } from '@/types';
 
-const CANONICAL_SECTIONS = [
+const ENGINEERING_SECTIONS = [
   { id: '01-overview', label: '01-overview', title: 'Overview', icon: '✨' },
   { id: '02-architecture', label: '02-architecture', title: 'Architecture', icon: '🏗️' },
   { id: '03-guides', label: '03-guides', title: 'Guides', icon: '🧭' },
   { id: '04-decisions', label: '04-decisions', title: 'Decisions (ADR)', icon: '⚖️' },
   { id: '05-reference', label: '05-reference', title: 'Reference', icon: '📖' },
+];
+
+const PRODUCT_TECH_SECTIONS = [
+  { id: '01-produit-prd', label: '01-produit-prd', title: 'Vision Produit & Specs (PRD)', icon: '🎯' },
+  { id: '02-parcours-ux', label: '02-parcours-ux', title: 'Parcours Utilisateur & Design', icon: '🎨' },
+  { id: '03-architecture', label: '03-architecture', title: 'Architecture & Stack Tech', icon: '🏗️' },
+  { id: '04-guides', label: '04-guides', title: 'Guides & Opérations', icon: '🧭' },
+  { id: '05-releases', label: '05-releases', title: 'Décisions & Release Notes', icon: '🚀' },
 ];
 
 interface InitDocNookModalProps {
@@ -22,11 +30,14 @@ interface InitDocNookModalProps {
 
 export function InitDocNookModal({ open, repo, onClose, onInitialized }: InitDocNookModalProps) {
   const { t } = useI18n();
+  const [templateKind, setTemplateKind] = useState<'product_tech' | 'engineering'>('product_tech');
+  const activeSections =
+    templateKind === 'product_tech' ? PRODUCT_TECH_SECTIONS : ENGINEERING_SECTIONS;
   const [name, setName] = useState(repo.name);
   const [icon, setIcon] = useState(repo.icon || '📚');
   const [description, setDescription] = useState(repo.description || '');
   const [selected, setSelected] = useState<Set<string>>(
-    () => new Set(CANONICAL_SECTIONS.map((s) => s.id))
+    () => new Set(PRODUCT_TECH_SECTIONS.map((s) => s.id))
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +58,8 @@ export function InitDocNookModal({ open, repo, onClose, onInitialized }: InitDoc
       setName(repo.name);
       setIcon(repo.icon || '📚');
       setDescription(repo.description || '');
-      setSelected(new Set(CANONICAL_SECTIONS.map((s) => s.id)));
+      setTemplateKind('product_tech');
+      setSelected(new Set(PRODUCT_TECH_SECTIONS.map((s) => s.id)));
       setError(null);
     }
   }, [open, repo.id, repo.name, repo.icon, repo.description]);
@@ -135,11 +147,46 @@ export function InitDocNookModal({ open, repo, onClose, onInitialized }: InitDoc
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-[var(--text-secondary)] mb-2">
-            {t.initModal.sectionsLabel}
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <label className="block text-xs font-medium text-[var(--text-secondary)]">
+              {t.initModal.sectionsLabel}
+            </label>
+            <div
+              className="inline-flex p-0.5 rounded-lg border text-[11px]"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setTemplateKind('product_tech');
+                  setSelected(new Set(PRODUCT_TECH_SECTIONS.map((s) => s.id)));
+                }}
+                className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
+                  templateKind === 'product_tech'
+                    ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Produit & Tech
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTemplateKind('engineering');
+                  setSelected(new Set(ENGINEERING_SECTIONS.map((s) => s.id)));
+                }}
+                className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
+                  templateKind === 'engineering'
+                    ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Ingénierie standard
+              </button>
+            </div>
+          </div>
           <div className="space-y-1.5">
-            {CANONICAL_SECTIONS.map((sec) => {
+            {activeSections.map((sec) => {
               const checked = selected.has(sec.id);
               return (
                 <label

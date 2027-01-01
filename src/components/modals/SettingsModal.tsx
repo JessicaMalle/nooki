@@ -207,8 +207,28 @@ export function SettingsModal({
     }
   };
 
-  const applyProfileToDraft = (profile: 'full' | 'dev_duo' | 'sanctuary') => {
-    if (profile === 'full') {
+  const applyProfileToDraft = (profile: 'product_builder' | 'full' | 'dev_duo' | 'sanctuary') => {
+    if (profile === 'product_builder') {
+      setDraft((d) => ({
+        ...d,
+        ui_bridge_mode: true,
+        ai: { ...d.ai, preview_before_commit: true },
+        modules: {
+          ...d.modules,
+          git: true,
+          docs: true,
+          ai_harness: true,
+          grimoires: true,
+          sanctuary: true,
+          tickets: true,
+          tasks: true,
+          forge: false,
+          terminal: true,
+          ssh: false,
+          active_profile: 'product_builder',
+        },
+      }));
+    } else if (profile === 'full') {
       setDraft((d) => ({
         ...d,
         modules: {
@@ -229,6 +249,7 @@ export function SettingsModal({
     } else if (profile === 'dev_duo') {
       setDraft((d) => ({
         ...d,
+        ui_bridge_mode: false,
         modules: {
           ...d.modules,
           git: true,
@@ -508,6 +529,29 @@ export function SettingsModal({
                   </button>
                 </div>
               </div>
+
+              <label
+                className="flex items-start gap-2.5 p-3 rounded-xl border bg-[var(--bg-canvas)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <input
+                  type="checkbox"
+                  checked={draft.ui_bridge_mode ?? true}
+                  onChange={(e) => setDraft({ ...draft, ui_bridge_mode: e.target.checked })}
+                  className="mt-0.5"
+                />
+                <span>
+                  <strong className="block text-[var(--text-primary)]">
+                    Mode Passerelle Produit ↔ Tech (vocabulaire hybride)
+                  </strong>
+                  <span className="text-[var(--text-muted)]">
+                    Associe les vrais termes techniques (<code>Commit</code>, <code>Push</code>,{' '}
+                    <code>npm run dev</code>, <code>Ctrl+C</code>) à leur sens concret pour que les
+                    profils produit et tech partagent exactement la même interface. Décoche pour un
+                    mode compact 100 % dev.
+                  </span>
+                </span>
+              </label>
 
               <label
                 className="flex items-start gap-2.5 p-3 rounded-xl border bg-[var(--bg-canvas)] cursor-pointer"
@@ -822,8 +866,9 @@ export function SettingsModal({
               <div className="flex flex-wrap gap-2">
                 {(
                   [
+                    ['product_builder', 'Product & Tech (Hybride)'],
                     ['full', 'Suite Complète'],
-                    ['dev_duo', 'Dev Studio (Git + Docs)'],
+                    ['dev_duo', 'Dev Studio (Compact)'],
                     ['sanctuary', 'Sanctuaire & Grimoires'],
                   ] as const
                 ).map(([id, label]) => (

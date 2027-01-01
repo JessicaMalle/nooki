@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@/lib/windowEvents';
 import {
   AlertTriangle,
+  Check,
+  ChevronDown,
   Columns2,
   Eraser,
   FolderRoot,
@@ -12,6 +14,7 @@ import {
   Rows2,
   Search,
   ShieldCheck,
+  Square,
   Terminal as TerminalIcon,
   X,
 } from 'lucide-react';
@@ -41,6 +44,7 @@ import {
 } from '@/components/terminal/splitLayout';
 import {
   countPasteLines,
+  escapePosixShellPath,
   resolveTerminalIsDark,
   stripTrailingNewlines,
 } from '@/components/terminal/terminalTheme';
@@ -53,6 +57,7 @@ import type {
   TerminalConfig,
   TerminalSessionInfo,
   TerminalSessionsChangedEvent,
+  TerminalShellOption,
 } from '@/types';
 
 const DEFAULT_TERMINAL_CONFIG: TerminalConfig = {
@@ -62,9 +67,21 @@ const DEFAULT_TERMINAL_CONFIG: TerminalConfig = {
   confirm_multiline_paste: true,
 };
 
+export interface TerminalExternalDraft {
+  id: string;
+  title: string;
+  text: string;
+  execute?: boolean;
+}
+
 interface TerminalWorkspaceProps {
   space: SpaceEntry;
   config: NookiConfig;
+  isBottomDock?: boolean;
+  externalDraft?: TerminalExternalDraft | null;
+  onConsumeExternalDraft?: () => void;
+  onCloseDock?: () => void;
+  onConfigChanged?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -126,7 +143,6 @@ function SplitBranchView({ node, renderNode, onResizeSplit }: SplitBranchViewPro
         {renderNode(node.first)}
       </div>
 
-      {/* Draggable resize splitter (double-click resets to 50/50) */}
       <div
         role="separator"
         aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
@@ -165,14 +181,28 @@ function SplitBranchView({ node, renderNode, onResizeSplit }: SplitBranchViewPro
   );
 }
 
-export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceProps) {
+export function TerminalWorkspace({
+  space,
+  config,
+  isBottomDock = false,
+  externalDraft = null,
+  onConsumeExternalDraft,
+  onCloseDock,
+  onToast,
+}: TerminalWorkspaceProps) {
   const terminalCfg = config.terminal ?? DEFAULT_TERMINAL_CONFIG;
+  const bridgeMode = config.ui_bridge_mode ?? true;
   const { effectiveTheme, effectivePreset, systemDark } = useAppearance();
   const viewportRefs = useRef<Map<string, TerminalViewportHandle>>(new Map());
   const autoSpawnedSpaceRef = useRef<string | null>(null);
   const tabButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const shellPickerRef = useRef<HTMLDivElement>(null);
+  const consumedDraftIdRef = useRef<string | null>(null);
 
   const [sessions, setSessions] = useState<TerminalSessionInfo[]>([]);
+  const [availableShells, setAvailableShells] = useState<TerminalShellOption[]>([]);
+  const [shellMenuOpen, setShellMenuOpen] = useState(false);
+
   const [layoutRoot, setLayoutRoot] = useState<SplitNode | null>(() => {
     return getCachedSpaceSplitLayout(space.id)?.root ?? null;
   });
@@ -182,22 +212,50 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
 
-  // Inline tab rename state
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
 
-  // Safety modals: anti-pastejacking & active child confirmation on close
   const [pendingPaste, setPendingPaste] = useState<PendingPasteState | null>(null);
   const [pendingCloseSession, setPendingCloseSession] = useState<TerminalSessionInfo | null>(null);
 
-  // Restore cached layout when switching between projects
   useEffect(() => {
     const cached = getCachedSpaceSplitLayout(space.id);
     setLayoutRoot(cached?.root ?? null);
     setFocusedPaneId(cached?.focusedPaneId ?? null);
   }, [space.id]);
 
-  // Persist current split layout in memory so returning from Git/Docs/Tasks preserves splits
+  // Discover installed shells (`zsh`, `bash`, `fish`, etc.) for 1-click per-tab selection
+  useEffect(() => {
+    let active = true;
+    void api
+      .terminalListShells()
+      .then((list) => {
+        if (active) setAvailableShells(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!shellMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!shellPickerRef.current?.contains(e.target as Node)) {
+        setShellMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShellMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [shellMenuOpen]);
+
   useEffect(() => {
     if (layoutRoot && focusedPaneId) {
       setCachedSpaceSplitLayout(space.id, { root: layoutRoot, focusedPaneId });
@@ -259,13 +317,11 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
     [space.id, onToast, reconcileLayout]
   );
 
-  // Initial load & project switch
   useEffect(() => {
     setLoading(true);
     void loadSessions(true);
   }, [loadSessions]);
 
-  // Cross-window synchronization (shared sessions between main and detached windows)
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | null = null;
@@ -289,7 +345,6 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
     };
   }, [space.id, loadSessions]);
 
-  // Periodically refresh running-child status indicators while terminal tab is open
   useEffect(() => {
     const id = window.setInterval(() => {
       void api
@@ -323,7 +378,6 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
     [focusedLeaf, sessionMap]
   );
 
-  // Keep selected tab scrolled into view inside the single-row tablist
   useEffect(() => {
     if (!activeSession) return;
     const el = tabButtonRefs.current.get(activeSession.id);
@@ -347,13 +401,11 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
         setFocusedPaneId(leaf.paneId);
         return;
       }
-      // If this tab is already displayed in a split pane, simply focus that pane
       const existingPane = findPaneBySession(layoutRoot, sessionId);
       if (existingPane) {
         focusPane(existingPane.paneId);
         return;
       }
-      // Otherwise display it in the currently focused pane
       const targetPaneId = focusedLeaf?.paneId ?? visibleLeaves[0]?.paneId;
       if (!targetPaneId) return;
       setLayoutRoot((prev) => (prev ? replacePaneSession(prev, targetPaneId, sessionId) : prev));
@@ -390,36 +442,118 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
     [layoutRoot, focusedLeaf, visibleLeaves, focusPane, onToast]
   );
 
-  const handleCreateTab = useCallback(async () => {
-    if (creating) return;
-    setCreating(true);
-    try {
-      const created = await api.terminalCreateSession({ spaceId: space.id });
-      setSessions((prev) => (prev.some((s) => s.id === created.id) ? prev : [...prev, created]));
-      setLayoutRoot((prev) => {
-        if (!prev) {
-          const leaf = createLeaf(created.id);
-          setFocusedPaneId(leaf.paneId);
-          return leaf;
+  const handleCreateTab = useCallback(
+    async (options?: { shellPath?: string; title?: string }): Promise<TerminalSessionInfo | null> => {
+      if (creating) return null;
+      setCreating(true);
+      try {
+        const created = await api.terminalCreateSession({
+          spaceId: space.id,
+          shell: options?.shellPath ?? null,
+          title: options?.title ?? null,
+        });
+        setSessions((prev) => (prev.some((s) => s.id === created.id) ? prev : [...prev, created]));
+        setLayoutRoot((prev) => {
+          if (!prev) {
+            const leaf = createLeaf(created.id);
+            setFocusedPaneId(leaf.paneId);
+            return leaf;
+          }
+          const target = focusedLeaf?.paneId ?? listLeaves(prev)[0]?.paneId;
+          if (!target) {
+            const leaf = createLeaf(created.id);
+            setFocusedPaneId(leaf.paneId);
+            return leaf;
+          }
+          setFocusedPaneId(target);
+          return replacePaneSession(prev, target, created.id);
+        });
+        return created;
+      } catch (err) {
+        onToast(String(err));
+        return null;
+      } finally {
+        setCreating(false);
+      }
+    },
+    [creating, space.id, focusedLeaf, onToast]
+  );
+
+  // Consume external draft (e.g. from Kanban Ticket -> "Lancer dans l'Étage Terminal")
+  useEffect(() => {
+    if (!externalDraft || loading) return;
+    if (consumedDraftIdRef.current === externalDraft.id) return;
+    consumedDraftIdRef.current = externalDraft.id;
+
+    const cleanCmd = stripTrailingNewlines(externalDraft.text);
+    const deliver = async () => {
+      let target =
+        activeSession && activeSession.alive && !activeSession.has_running_child
+          ? activeSession
+          : sessions.find((s) => s.alive && !s.has_running_child) ?? null;
+
+      if (target) {
+        handleSelectTab(target.id);
+      } else {
+        target = await handleCreateTab({ title: externalDraft.title });
+      }
+      if (!target) return;
+
+      window.setTimeout(() => {
+        const payload = externalDraft.execute ? `${cleanCmd}\n` : cleanCmd;
+        const pane = listLeaves(layoutRoot).find((l) => l.sessionId === target!.id);
+        if (!externalDraft.execute && pane && viewportRefs.current.has(pane.paneId)) {
+          viewportRefs.current.get(pane.paneId)?.pasteText(cleanCmd);
+        } else {
+          void api.terminalWrite(target!.id, payload).catch((e) => onToast(String(e)));
         }
-        const target = focusedLeaf?.paneId ?? listLeaves(prev)[0]?.paneId;
-        if (!target) {
-          const leaf = createLeaf(created.id);
-          setFocusedPaneId(leaf.paneId);
-          return leaf;
-        }
-        setFocusedPaneId(target);
-        return replacePaneSession(prev, target, created.id);
-      });
-    } catch (err) {
-      onToast(String(err));
-    } finally {
-      setCreating(false);
-    }
-  }, [creating, space.id, focusedLeaf, onToast]);
+      }, 120);
+    };
+
+    void deliver();
+    onConsumeExternalDraft?.();
+  }, [
+    externalDraft,
+    loading,
+    activeSession,
+    sessions,
+    layoutRoot,
+    handleSelectTab,
+    handleCreateTab,
+    onConsumeExternalDraft,
+    onToast,
+  ]);
+
+  const handleSendInterrupt = useCallback(
+    (sessionId: string) => {
+      void api
+        .terminalWrite(sessionId, '\x03')
+        .then(() => onToast('Signal Ctrl+C envoyé'))
+        .catch((err) => onToast(String(err)));
+    },
+    [onToast]
+  );
+
+  const handleInsertCdRoot = useCallback(
+    (paneId: string, sess: TerminalSessionInfo) => {
+      if (!sess.alive) return;
+      if (sess.has_running_child) {
+        onToast('Arrête la commande en cours ou ouvre un nouvel onglet (+)');
+        return;
+      }
+      const cmd = `cd ${escapePosixShellPath(space.path)}`;
+      const handle = viewportRefs.current.get(paneId);
+      if (handle) {
+        handle.pasteText(cmd);
+      } else {
+        void api.terminalWrite(sess.id, cmd).catch((e) => onToast(String(e)));
+      }
+    },
+    [space.path, onToast]
+  );
 
   const handleSplitNewSession = useCallback(
-    async (direction: SplitDirection, targetPaneId?: string) => {
+    async (direction: SplitDirection, targetPaneId?: string, shellPath?: string) => {
       if (creating) return;
       if (layoutRoot && countLeaves(layoutRoot) >= MAX_VISIBLE_PANES) {
         onToast(`Maximum ${MAX_VISIBLE_PANES} volets scindés simultanés.`);
@@ -427,7 +561,10 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
       }
       setCreating(true);
       try {
-        const created = await api.terminalCreateSession({ spaceId: space.id });
+        const created = await api.terminalCreateSession({
+          spaceId: space.id,
+          shell: shellPath ?? null,
+        });
         setSessions((prev) => (prev.some((s) => s.id === created.id) ? prev : [...prev, created]));
         setLayoutRoot((prev) => {
           if (!prev) {
@@ -456,20 +593,17 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
     [creating, layoutRoot, space.id, focusedLeaf, onToast]
   );
 
-  const handleUnpinPaneFromSplit = useCallback(
-    (paneId: string) => {
-      setLayoutRoot((prev) => {
-        if (!prev || countLeaves(prev) <= 1) return prev;
-        const next = removePane(prev, paneId);
-        if (next) {
-          const nextFocus = listLeaves(next)[0]?.paneId ?? null;
-          setFocusedPaneId((curr) => (curr === paneId ? nextFocus : curr));
-        }
-        return next;
-      });
-    },
-    []
-  );
+  const handleUnpinPaneFromSplit = useCallback((paneId: string) => {
+    setLayoutRoot((prev) => {
+      if (!prev || countLeaves(prev) <= 1) return prev;
+      const next = removePane(prev, paneId);
+      if (next) {
+        const nextFocus = listLeaves(next)[0]?.paneId ?? null;
+        setFocusedPaneId((curr) => (curr === paneId ? nextFocus : curr));
+      }
+      return next;
+    });
+  }, []);
 
   const handleCollapseToSinglePane = useCallback(
     (paneId?: string) => {
@@ -512,7 +646,6 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
 
   const requestCloseSession = useCallback(
     async (session: TerminalSessionInfo) => {
-      // Refresh live child status before deciding whether to ask confirmation
       let latest = session;
       try {
         const currentList = await api.terminalListSessions(space.id);
@@ -536,6 +669,7 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
         await api.terminalCloseSession(session.id);
         const created = await api.terminalCreateSession({
           spaceId: space.id,
+          shell: session.shell || null,
           title: session.title,
         });
         setSessions((prev) => [...prev.filter((s) => s.id !== session.id), created]);
@@ -587,18 +721,14 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
         key={leaf.paneId}
         className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden relative"
         style={{
-          boxShadow:
-            isSplit && isFocused ? 'inset 0 2px 0 0 var(--accent)' : undefined,
+          boxShadow: isSplit && isFocused ? 'inset 0 2px 0 0 var(--accent)' : undefined,
         }}
       >
-        {/* Compact pane header shown only when the view is split into 2+ panes */}
         {isSplit && (
           <div
             onMouseDown={() => focusPane(leaf.paneId)}
             className={`h-7 px-2 border-b flex items-center justify-between gap-1.5 shrink-0 select-none text-[11px] transition-colors ${
-              isFocused
-                ? 'text-[var(--text-primary)] font-medium'
-                : 'text-[var(--text-muted)]'
+              isFocused ? 'text-[var(--text-primary)] font-medium' : 'text-[var(--text-muted)]'
             }`}
             style={{
               backgroundColor: isFocused ? 'var(--bg-elevated)' : 'var(--bg-surface)',
@@ -621,19 +751,6 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0">
-              <button
-                type="button"
-                disabled={!sess.alive}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void handleCreateTab();
-                }}
-                title={`Ouvrir un nouveau terminal à la racine du projet (${space.name})`}
-                aria-label={`Ouvrir un nouveau terminal à la racine du projet dans ${sess.title}`}
-                className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-40"
-              >
-                <FolderRoot className="w-3 h-3" aria-hidden="true" />
-              </button>
               <button
                 type="button"
                 disabled={creating || visiblePaneCount >= MAX_VISIBLE_PANES}
@@ -711,7 +828,8 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
           themePreset={effectivePreset}
           fontSize={terminalCfg.font_size}
           confirmMultilinePaste={terminalCfg.confirm_multiline_paste}
-          autoFocus={isFocused}
+          bridgeMode={bridgeMode}
+          autoFocus={isFocused && !isBottomDock}
           onFocus={() => setFocusedPaneId(leaf.paneId)}
           onRequestNewTab={() => void handleCreateTab()}
           onRequestCloseTab={() => void requestCloseSession(sess)}
@@ -721,7 +839,6 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
           onToast={onToast}
         />
 
-        {/* Exited session banner */}
         {!sess.alive && (
           <div
             className="px-3 py-1.5 border-t flex items-center justify-between gap-2 text-xs shrink-0"
@@ -774,20 +891,32 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
   };
 
   const pasteLineCount = pendingPaste ? countPasteLines(pendingPaste.text) : 0;
-  const pasteHasTrailingNewline = pendingPaste ? /[\r\n]$/.test(pendingPaste.text) : false;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
-      {/* Terminal Tab Strip & Utility Bar */}
+      {/* Clean Single-Row Terminal Tab Strip & Shell Picker */}
       <div
-        className="h-10 px-2.5 border-b flex items-center justify-between gap-2 shrink-0 select-none"
+        className="h-9 px-2.5 border-b flex items-center justify-between gap-2 shrink-0 select-none"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        {/* Left: Single-row scrollable accessible tablist */}
+        {/* Left: Optional Étage badge + Tabs + [+ | ▾ bash/zsh picker] */}
         <div className="flex items-center gap-1 min-w-0 flex-1">
+          {isBottomDock && (
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 mr-1 rounded-md text-[10.5px] font-semibold shrink-0"
+              style={{
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--accent)',
+              }}
+            >
+              <TerminalIcon className="w-3 h-3" aria-hidden="true" />
+              <span>Étage</span>
+            </span>
+          )}
+
           <div
             role="tablist"
             aria-label={`Sessions de terminal pour ${space.name}`}
@@ -803,7 +932,7 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
               return (
                 <div
                   key={sess.id}
-                  className={`nooki-tab group inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs shrink-0 transition-colors ${
+                  className={`nooki-tab group inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs shrink-0 transition-colors ${
                     selected
                       ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
                       : isVisibleInSplit
@@ -882,13 +1011,6 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
                               ? 'bg-[var(--status-success)] animate-pulse'
                               : 'bg-[var(--accent)]/75'
                         }`}
-                        title={
-                          !sess.alive
-                            ? 'Session terminée'
-                            : sess.has_running_child
-                              ? 'Commande en cours d’exécution'
-                              : 'Shell prêt'
-                        }
                       />
                       <span className="truncate">{sess.title}</span>
                     </button>
@@ -926,22 +1048,99 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
             })}
           </div>
 
-          <button
-            type="button"
-            disabled={creating}
-            onClick={() => void handleCreateTab()}
-            title="Nouvel onglet terminal (⌘T)"
-            aria-label="Nouvel onglet terminal"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-          </button>
+          {/* [+ | ▾] Split Button: + opens default shell, ▾ lets you pick zsh / bash / fish directly */}
+          <div ref={shellPickerRef} className="relative inline-flex items-center shrink-0">
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => void handleCreateTab()}
+              title="Nouvel onglet terminal (⌘T)"
+              aria-label="Nouvel onglet terminal"
+              className="h-7 px-1.5 rounded-l-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            {availableShells.length > 0 && (
+              <button
+                type="button"
+                disabled={creating}
+                aria-expanded={shellMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setShellMenuOpen((v) => !v)}
+                title="Choisir le shell à ouvrir (zsh, bash, fish…)"
+                aria-label="Choisir le shell à ouvrir"
+                className="h-7 px-1 rounded-r-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <ChevronDown className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
+
+            {shellMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Ouvrir un terminal avec un shell spécifique"
+                className="absolute left-0 top-8 z-40 w-56 rounded-xl border p-1.5 shadow-xl text-xs"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-strong)',
+                }}
+              >
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Nouvel onglet avec…
+                </div>
+                {availableShells.map((sh) => {
+                  const isCurrentPref =
+                    terminalCfg.shell === sh.path || (!terminalCfg.shell && sh.is_default);
+                  return (
+                    <button
+                      key={sh.path}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShellMenuOpen(false);
+                        void handleCreateTab({ shellPath: sh.path });
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="min-w-0">
+                        <span className="font-mono font-semibold text-[var(--text-primary)] block">
+                          {sh.name}
+                        </span>
+                        <span className="font-mono text-[10px] text-[var(--text-muted)] truncate block">
+                          {sh.path}
+                        </span>
+                      </span>
+                      {isCurrentPref && (
+                        <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Right: Split controls, quick actions & security status badge */}
+        {/* Right: Minimal, practical terminal controls */}
         <div className="flex items-center gap-1 shrink-0 text-[11px] text-[var(--text-muted)]">
           {activeSession && (
             <>
+              {activeSession.alive && activeSession.has_running_child && (
+                <button
+                  type="button"
+                  onClick={() => handleSendInterrupt(activeSession.id)}
+                  title="Arrêter la commande en cours (Ctrl+C)"
+                  className="inline-flex items-center gap-1 h-7 px-2 rounded-lg border text-[11px] font-semibold text-[var(--status-warning)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                  style={{
+                    borderColor: 'color-mix(in srgb, var(--status-warning) 36%, transparent)',
+                    backgroundColor: 'color-mix(in srgb, var(--status-warning) 10%, transparent)',
+                  }}
+                >
+                  <Square className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
+                  <span>Stop</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={creating || visiblePaneCount >= MAX_VISIBLE_PANES}
@@ -985,18 +1184,17 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
 
               <button
                 type="button"
-                disabled={!activeSession.alive}
+                disabled={!activeSession.alive || activeSession.has_running_child}
                 onClick={() => {
                   if (focusedLeaf) {
-                    void handleCreateTab();
+                    handleInsertCdRoot(focusedLeaf.paneId, activeSession);
                   }
                 }}
-                title={`Ouvrir un nouveau terminal à la racine du projet (${space.name})`}
-                aria-label="Ouvrir un nouveau terminal à la racine du projet"
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer disabled:opacity-40"
+                title={`Insérer cd vers la racine du projet (${space.path})`}
+                aria-label="Insérer cd vers la racine du projet"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer disabled:opacity-40"
               >
                 <FolderRoot className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden xl:inline">Racine</span>
               </button>
 
               <button
@@ -1023,23 +1221,40 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
                 <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
 
-              <span
-                title="Terminal isolé : ni l'IA, ni MCP, ni le Markdown ne peuvent piloter ce shell. Aucun secret Nooki n'est injecté dans l'environnement."
-                className="hidden lg:inline-flex items-center gap-1 px-2 py-1 ml-0.5 rounded-md border font-mono text-[10.5px]"
-                style={{
-                  backgroundColor: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                <ShieldCheck className="w-3 h-3 text-[var(--status-success)]" aria-hidden="true" />
-                <span>{shellLabel}</span>
-              </span>
+              {!isBottomDock && (
+                <span
+                  title="Terminal isolé : ni l'IA, ni MCP, ni le Markdown ne peuvent piloter ce shell. Aucun secret Nooki n'est injecté dans l'environnement."
+                  className="hidden lg:inline-flex items-center gap-1 px-2 py-1 ml-0.5 rounded-md border font-mono text-[10.5px]"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <ShieldCheck
+                    className="w-3 h-3 text-[var(--status-success)]"
+                    aria-hidden="true"
+                  />
+                  <span>{shellLabel}</span>
+                </span>
+              )}
             </>
+          )}
+
+          {isBottomDock && onCloseDock && (
+            <button
+              type="button"
+              onClick={onCloseDock}
+              title="Masquer l'Étage Terminal (⌃`) — tes processus continuent en arrière-plan"
+              aria-label="Masquer l'Étage Terminal"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer ml-0.5"
+            >
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            </button>
           )}
         </div>
       </div>
 
-      {/* Main Split-Capable Terminal Canvas or Empty State */}
+      {/* Pure Native PTY Canvas */}
       {loading && sessions.length === 0 ? (
         <div className="flex-1 flex items-center justify-center text-xs text-[var(--text-muted)]">
           Ouverture du terminal dans {space.name}…
@@ -1063,24 +1278,47 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
           <div>
             <h2 className="text-sm font-semibold">Aucun terminal ouvert pour {space.name}</h2>
             <p className="text-xs text-[var(--text-muted)] mt-1 max-w-sm">
-              Ouvre un shell natif directement dans le dossier du projet. Tu peux ensuite scinder
-              la vue (⌘D / ⌘⇧D) et naviguer vers Git ou Docs sans interrompre tes processus.
+              Ouvre un shell natif ({availableShells.map((s) => s.name).slice(0, 3).join(', ') || 'zsh / bash'}) directement dans le dossier du projet.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={creating}
-            onClick={() => void handleCreateTab()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent-strong)' }}
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            Ouvrir un terminal
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {availableShells.length > 0 ? (
+              availableShells.slice(0, 3).map((sh) => (
+                <button
+                  key={sh.path}
+                  type="button"
+                  disabled={creating}
+                  onClick={() => void handleCreateTab({ shellPath: sh.path })}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-mono font-semibold cursor-pointer disabled:opacity-50 ${
+                    sh.is_default ? 'text-white' : 'border text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                  }`}
+                  style={
+                    sh.is_default
+                      ? { backgroundColor: 'var(--accent-strong)' }
+                      : { borderColor: 'var(--border-strong)' }
+                  }
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{sh.name}</span>
+                </button>
+              ))
+            ) : (
+              <button
+                type="button"
+                disabled={creating}
+                onClick={() => void handleCreateTab()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                style={{ backgroundColor: 'var(--accent-strong)' }}
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                Ouvrir un terminal
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Security Modal 1: Multi-line paste confirmation (anti-pastejacking) */}
+      {/* Multi-line paste confirmation */}
       <Modal
         open={pendingPaste !== null}
         onClose={() => {
@@ -1109,7 +1347,7 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
                 {pasteLineCount} ligne{pasteLineCount > 1 ? 's' : ''}
               </strong>{' '}
               avec un ou plusieurs retours à la ligne, ce qui peut exécuter immédiatement des
-              commandes dans le shell. Vérifie le contenu avant de coller.
+              commandes dans le shell.
             </div>
           </div>
 
@@ -1127,7 +1365,6 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button
               type="button"
-              autoFocus
               onClick={() => {
                 const targetPane = pendingPaste?.paneId;
                 setPendingPaste(null);
@@ -1138,9 +1375,10 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
             >
               Annuler
             </button>
-            {pasteHasTrailingNewline && pendingPaste && (
+            {pendingPaste && (
               <button
                 type="button"
+                autoFocus
                 onClick={() => {
                   const targetPane = pendingPaste.paneId;
                   const safeText = stripTrailingNewlines(pendingPaste.text);
@@ -1153,7 +1391,7 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
                   color: 'var(--accent)',
                 }}
               >
-                Coller sans exécuter
+                Coller sans lancer
               </button>
             )}
             <button
@@ -1173,7 +1411,7 @@ export function TerminalWorkspace({ space, config, onToast }: TerminalWorkspaceP
         </div>
       </Modal>
 
-      {/* Security Modal 2: Confirm closing a tab with a running foreground process */}
+      {/* Confirm closing a tab with a running foreground process */}
       <Modal
         open={pendingCloseSession !== null}
         onClose={() => setPendingCloseSession(null)}

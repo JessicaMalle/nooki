@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Check, Code2, Moon, Sparkles } from 'lucide-react';
+import { BookOpen, Check, Code2, Compass, Moon, Sparkles } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { NookiIcon } from '@/context/AppIconContext';
 import type { MigrationSummary, ModulesConfig } from '@/types';
@@ -12,15 +12,21 @@ interface OnboardingModalProps {
 
 const PROFILES = [
   {
+    id: 'product_builder',
+    title: 'Product & Tech Studio (Passerelle Hybride)',
+    desc: 'Docs, Tickets Kanban, Checklists, Terminal assisté, Git guidé (avec aperçu) et Notes — sans la complexité serveur SSH/Forge.',
+    Icon: Compass,
+  },
+  {
     id: 'full',
     title: 'Suite Complète Nooki',
-    desc: 'Git + Docs + Terminal intégré + Serveurs SSH/SFTP + Harness IA + Grimoires + Sas Zen + Tâches + Forge.',
+    desc: 'Git + Docs + Terminal intégré + Serveurs SSH/SFTP + Synchronisation IA + Grimoires + Sas Zen + Tâches + Forge.',
     Icon: Sparkles,
   },
   {
     id: 'dev_duo',
-    title: 'Dev Studio (Git + Docs + Terminal + SSH)',
-    desc: 'Client Git visuel, AI Commits, documentation, terminal intégré, explorateur SSH/SFTP et Forge.',
+    title: 'Dev Studio (Compact 100 % Tech)',
+    desc: 'Client Git visuel compact, AI Commits, documentation, terminal intégré, explorateur SSH/SFTP et Forge.',
     Icon: Code2,
   },
   {

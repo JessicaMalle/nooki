@@ -39,10 +39,12 @@ import {
 interface TicketsWorkspaceProps {
   space: SpaceEntry;
   locale: Locale;
+  bridgeMode?: boolean;
   refreshSignal: number;
   initialTicketId?: string | null;
   onConsumeInitialTicket?: () => void;
   onOpenTerminal?: () => void;
+  onPrepareInTerminal?: (draft: { title: string; text: string; execute?: boolean }) => void;
   onOpenGit?: () => void;
   onConfigChanged: () => void;
   onToast: (msg: string) => void;
@@ -51,10 +53,12 @@ interface TicketsWorkspaceProps {
 export function TicketsWorkspace({
   space,
   locale,
+  bridgeMode = true,
   refreshSignal,
   initialTicketId,
   onConsumeInitialTicket,
   onOpenTerminal,
+  onPrepareInTerminal,
   onOpenGit,
   onConfigChanged,
   onToast,
@@ -316,7 +320,7 @@ export function TicketsWorkspace({
   }
 
   return (
-    <div className="flex-1 h-full flex flex-col min-w-0 overflow-hidden bg-[var(--bg-canvas)]">
+    <div className="relative flex-1 h-full flex flex-col min-w-0 overflow-hidden bg-[var(--bg-canvas)]">
       {/* Toolbar */}
       <div
         className="px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2.5 shrink-0"
@@ -409,7 +413,7 @@ export function TicketsWorkspace({
             aria-label="Filtrer par type"
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as TicketType | 'all')}
-            className="px-2 py-1 rounded-lg border text-[11.5px] bg-[var(--bg-canvas)] cursor-pointer hidden lg:block"
+            className="nooki-pane-hide-narrow px-2 py-1 rounded-lg border text-[11.5px] bg-[var(--bg-canvas)] cursor-pointer"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
             <option value="all">Tous types</option>
@@ -424,7 +428,7 @@ export function TicketsWorkspace({
             aria-label="Filtrer par priorité"
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value as TicketPriority | 'all')}
-            className="px-2 py-1 rounded-lg border text-[11.5px] bg-[var(--bg-canvas)] cursor-pointer hidden lg:block"
+            className="nooki-pane-hide-narrow px-2 py-1 rounded-lg border text-[11.5px] bg-[var(--bg-canvas)] cursor-pointer"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
             <option value="all">Priorité</option>
@@ -440,7 +444,7 @@ export function TicketsWorkspace({
               aria-label="Filtrer par label"
               value={labelFilter}
               onChange={(e) => setLabelFilter(e.target.value)}
-              className="px-2 py-1 rounded-lg border text-[11.5px] bg-[var(--bg-canvas)] cursor-pointer hidden xl:block"
+              className="nooki-pane-hide-narrow px-2 py-1 rounded-lg border text-[11.5px] bg-[var(--bg-canvas)] cursor-pointer"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <option value="all">Label</option>
@@ -536,6 +540,7 @@ export function TicketsWorkspace({
           config={snapshot.config}
           allTickets={snapshot.tickets}
           locale={locale}
+          bridgeMode={bridgeMode}
           onClose={() => setSelectedDetail(null)}
           onUpdate={handleUpdate}
           onMove={handleMove}
@@ -545,6 +550,7 @@ export function TicketsWorkspace({
           onSelectTicket={(id) => void loadDetail(id)}
           onCopyPrompt={handleCopyPrompt}
           onOpenTerminal={onOpenTerminal}
+          onPrepareInTerminal={onPrepareInTerminal}
           onOpenGit={onOpenGit}
           onToast={onToast}
         />

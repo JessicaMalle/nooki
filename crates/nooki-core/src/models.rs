@@ -213,6 +213,20 @@ impl Default for ModulesConfig {
 impl ModulesConfig {
     pub fn from_profile(profile: &str) -> Self {
         match profile {
+            "product_builder" => Self {
+                git: true,
+                docs: true,
+                ai_harness: true,
+                grimoires: true,
+                sanctuary: true,
+                tickets: true,
+                tasks: true,
+                forge: false,
+                terminal: true,
+                ssh: false,
+                onboarding_completed: true,
+                active_profile: "product_builder".to_string(),
+            },
             "dev_duo" => Self {
                 git: true,
                 docs: true,
@@ -565,6 +579,10 @@ pub struct NookiConfig {
     pub reading_font_size: u16,
     #[serde(default = "default_locale")]
     pub locale: String,
+    /// Passerelle Produit <-> Tech: pairs real developer terms (Commit, Push, npm run dev)
+    /// with human action sublabels so non-devs learn technical jargon while devs keep exact terms.
+    #[serde(default = "default_true")]
+    pub ui_bridge_mode: bool,
     #[serde(default = "default_initials_mode")]
     pub initials_mode: String,
     #[serde(default = "default_true")]
@@ -610,6 +628,7 @@ impl Default for NookiConfig {
             reading_font: default_reading_font(),
             reading_font_size: default_reading_font_size(),
             locale: default_locale(),
+            ui_bridge_mode: true,
             initials_mode: default_initials_mode(),
             close_to_tray: true,
             default_clone_dir,
@@ -908,6 +927,7 @@ mod tests {
         assert_eq!(parsed.project_sort_mode, ProjectSortMode::Manual);
         assert!(parsed.project_rail_grouped);
         assert!(parsed.modules.ssh);
+        assert!(parsed.ui_bridge_mode);
         assert!(parsed.ssh.hosts.is_empty());
         assert_eq!(parsed.ssh.default_view, SshViewMode::Columns);
         assert!(!parsed.ssh.sync_terminal_cwd);
