@@ -2,6 +2,29 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.11.2] - 2027-01-02
+
+### Changed
+- Maintenance and internal updates.
+
+## [0.12.0] - 2027-01-02
+
+### Historique de commandes dédié par projet (`⌘Y`)
+
+- **Historique shell isolé par projet** : chaque projet dispose désormais de son propre historique (`zsh`, `bash`, `fish`, PowerShell, `sh`) stocké en privé dans `~/.config/nooki/terminal-history/<projet>/` (hors Git, sans mélanger les commandes entre projets avec `↑` ou `Ctrl+R`).
+- **Popover Historique (`⌘Y`)** : filtrage des commandes **Récentes** ou **Fréquentes** du projet actif, insertion directe dans le prompt (`Entrée`), relance immédiate (`⌘Entrée`) et suppression d'entrée ou vidage ciblé.
+- **Raccourci clarifié** : `⌘F` recherche désormais dans l'affichage du volet actif tandis que `⌘Y` ouvre l'historique des commandes du projet.
+
+### Interface & navigation
+
+- **En-têtes d'espaces sans chevauchement** : correction des collisions d'en-tête dans les espaces Projet, Forge, Sanctuaire et SSH avec de nouveaux tests de mise en page (`ProjectWorkspace.header.test.tsx`).
+- **Recherche universelle déplacée dans le rail** : la barre/bouton de recherche globale (`⌘K`) est désormais intégrée proprement dans `NookiRail` pour libérer de l'espace dans les espaces de travail.
+
+### macOS & déploiement serveur
+
+- **Icône d'application persistante sur macOS** : l'icône configurée dans Nooki est maintenant appliquée durablement sur le bundle `.app` et reste conservée après la fermeture de l'application (sans écraser le Dock pendant le chargement initial).
+- **Publication GHCR alignée** : ajout du label OCI `org.opencontainers.image.source` dans le Dockerfile et le workflow de release, et alignement de l'image dans `crates/nooki-server/compose.prod.yaml`.
+
 ## [0.11.0] - 2027-01-02
 
 ### Vue Équipe scindable (`⌘7`) & Kanban partagé unifié
