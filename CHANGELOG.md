@@ -2,6 +2,11 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.11.1] - 2027-01-02
+
+### Fixed
+- **macos**: persist configured app icon on the bundle after quit (f5059f9)
+
 ## [0.11.0] - 2027-01-02
 
 ### Vue Équipe scindable (`⌘7`) & Kanban partagé unifié
