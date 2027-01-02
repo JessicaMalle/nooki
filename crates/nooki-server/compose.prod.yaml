@@ -6,7 +6,7 @@
 
 services:
   nooki:
-    image: ${NOOKI_SERVER_IMAGE:-ghcr.io/jessicamalle/nooki-server:latest}
+    image: ${NOOKI_SERVER_IMAGE:-ghcr.io/jessicamalle/nooki/nooki-server:latest}
     build:
       context: ../..
       dockerfile: crates/nooki-server/Dockerfile

@@ -361,6 +361,8 @@ jobs:
           IMAGE="ghcr.io/$(printf '%s' "$REPO_LC" | tr '[:upper:]' '[:lower:]')/nooki-server"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker build -f crates/nooki-server/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.version=${VERSION}" \
             -t "${IMAGE}:v${VERSION}" \
             -t "${IMAGE}:latest" \
             .
