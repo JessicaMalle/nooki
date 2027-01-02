@@ -102,8 +102,35 @@ export function TicketCard({
               <TypeIcon className="w-3.5 h-3.5" aria-hidden="true" />
             </span>
             <span className="font-mono text-[10.5px] font-semibold text-[var(--text-muted)] tracking-tight shrink-0">
-              {ticket.id}
+              {ticket.displayKey ?? ticket.id}
             </span>
+            {ticket.collabConflict ? (
+              <span
+                className="px-1.5 py-0 rounded-full text-[9.5px] font-semibold shrink-0"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--status-danger) 16%, transparent)',
+                  color: 'var(--status-danger)',
+                }}
+                title="Conflit d'édition à arbitrer dans Équipe"
+              >
+                Conflit
+              </span>
+            ) : ticket.collabPending ? (
+              <span
+                className="px-1.5 py-0 rounded-full text-[9.5px] font-medium shrink-0"
+                style={{
+                  backgroundColor: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                }}
+                title={
+                  ticket.collabDraft
+                    ? 'Brouillon créé hors ligne, en attente de numérotation serveur'
+                    : 'Modification locale en attente de synchronisation'
+                }
+              >
+                {ticket.collabDraft ? 'Brouillon' : 'En attente'}
+              </span>
+            ) : null}
             <span title={`Priorité : ${prioMeta.label}`} style={{ color: prioMeta.color }} className="shrink-0">
               <PrioIcon className="w-3 h-3" aria-hidden="true" />
             </span>

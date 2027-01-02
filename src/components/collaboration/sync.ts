@@ -1,7 +1,41 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import type { Scope, Replica } from './Replica';
 import type { Rights } from './Teams';
 import type { Repository } from './Repositories';
+
+export interface CollabSignalPayload {
+  origin?: string;
+  project?: string;
+  signal?: string;
+}
+
+export function onCollabSignal(handler: (payload: CollabSignalPayload) => void): () => void {
+  let active = true;
+  let unlistenTauri: (() => void) | null = null;
+  const onDom = (ev: Event) => {
+    const detail = (ev as CustomEvent<CollabSignalPayload>).detail ?? {};
+    if (active) handler(detail);
+  };
+  window.addEventListener('nooki:collab-changed', onDom);
+
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    void listen<CollabSignalPayload>('nooki:collab-changed', (ev) => {
+      if (active) handler(ev.payload ?? {});
+    })
+      .then((fn) => {
+        if (!active) fn();
+        else unlistenTauri = fn;
+      })
+      .catch(() => {});
+  }
+
+  return () => {
+    active = false;
+    window.removeEventListener('nooki:collab-changed', onDom);
+    unlistenTauri?.();
+  };
+}
 
 type Snapshot = { replica: Replica; rights: Rights; archived: boolean; repositories: Repository[] };
 const running = new Map<string, Promise<Snapshot>>();

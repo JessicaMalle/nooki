@@ -1,13 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Bot,
   Kanban,
   List,
   Lock,
   Plus,
+  RefreshCw,
   Search,
   Settings2,
+  Users,
 } from 'lucide-react';
+import {
+  applyPatchToSharedTicket,
+  buildSharedBoardSnapshot,
+  buildSharedTicketDetail,
+  createSharedTicketRecord,
+  readCachedSharedRights,
+  resolveActiveSharedBoard,
+  saveSharedRecord,
+  type ActiveSharedBoardBinding,
+} from '@/components/collaboration/sharedTicketAdapter';
+import { local, visibleRecords, type Replica } from '@/components/collaboration/Replica';
+import { onCollabSignal, rememberScope, synchronize } from '@/components/collaboration/sync';
 import { api } from '@/lib/tauri';
 import type {
   BoardConfig,
@@ -46,6 +61,7 @@ interface TicketsWorkspaceProps {
   onOpenTerminal?: () => void;
   onPrepareInTerminal?: (draft: { title: string; text: string; execute?: boolean }) => void;
   onOpenGit?: () => void;
+  onOpenCollaboration?: (split?: boolean) => void;
   onConfigChanged: () => void;
   onToast: (msg: string) => void;
 }
@@ -60,6 +76,7 @@ export function TicketsWorkspace({
   onOpenTerminal,
   onPrepareInTerminal,
   onOpenGit,
+  onOpenCollaboration,
   onConfigChanged,
   onToast,
 }: TicketsWorkspaceProps) {
@@ -78,8 +95,54 @@ export function TicketsWorkspace({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [skillOpen, setSkillOpen] = useState(false);
 
+  const [sharedBinding, setSharedBinding] = useState<ActiveSharedBoardBinding | null>(null);
+  const [sharedReplica, setSharedReplica] = useState<Replica | null>(null);
+  const [sharedOnline, setSharedOnline] = useState(false);
+  const [sharedSyncing, setSharedSyncing] = useState(false);
+  const [sharedTicketLevel, setSharedTicketLevel] = useState<number>(4);
+
+  const syncSharedBoard = useCallback(
+    async (binding: ActiveSharedBoardBinding, force = false) => {
+      setSharedSyncing(true);
+      try {
+        const res = await synchronize(binding.scope, binding.device, force);
+        const level = res.archived ? (res.rights.ticket ? 1 : 0) : (res.rights.ticket ?? 0);
+        setSharedTicketLevel(level);
+        setSharedReplica(res.replica);
+        setSharedOnline(true);
+        setSnapshot(buildSharedBoardSnapshot(res.replica, space.name));
+      } catch {
+        setSharedOnline(false);
+        try {
+          const fallback = await local(binding.scope, { type: 'read' });
+          setSharedReplica(fallback);
+          setSnapshot(buildSharedBoardSnapshot(fallback, space.name));
+        } catch (readErr) {
+          onToast(String(readErr));
+        }
+      } finally {
+        setSharedSyncing(false);
+        setLoading(false);
+      }
+    },
+    [space.name, onToast]
+  );
+
   const loadBoard = useCallback(async () => {
     try {
+      const binding = await resolveActiveSharedBoard(space.id);
+      setSharedBinding(binding);
+      if (binding) {
+        const cachedRights = readCachedSharedRights(binding.scope);
+        setSharedTicketLevel(cachedRights.ticket ?? 3);
+        const localRep = await local(binding.scope, { type: 'read' });
+        setSharedReplica(localRep);
+        setSnapshot(buildSharedBoardSnapshot(localRep, space.name));
+        setLoading(false);
+        void syncSharedBoard(binding, false);
+        return;
+      }
+      setSharedReplica(null);
       const snap = await api.ticketsGetBoard(space.id);
       setSnapshot(snap);
     } catch (e) {
@@ -87,10 +150,14 @@ export function TicketsWorkspace({
     } finally {
       setLoading(false);
     }
-  }, [space.id, onToast]);
+  }, [space.id, space.name, onToast, syncSharedBoard]);
 
   const loadDetail = useCallback(
     async (ticketId: string) => {
+      if (sharedBinding && snapshot) {
+        setSelectedDetail(buildSharedTicketDetail(snapshot, ticketId));
+        return;
+      }
       try {
         const d = await api.ticketsGetOne(space.id, ticketId);
         setSelectedDetail(d);
@@ -98,12 +165,45 @@ export function TicketsWorkspace({
         setSelectedDetail(null);
       }
     },
-    [space.id]
+    [space.id, sharedBinding, snapshot]
   );
 
   useEffect(() => {
     void loadBoard();
   }, [loadBoard, refreshSignal]);
+
+  useEffect(() => {
+    const onBoardLink = () => void loadBoard();
+    window.addEventListener('nooki:board-link', onBoardLink);
+    return () => window.removeEventListener('nooki:board-link', onBoardLink);
+  }, [loadBoard]);
+
+  useEffect(() => {
+    if (!sharedBinding) return;
+    const release = rememberScope(sharedBinding.scope, sharedBinding.device);
+    const onOnline = () => void syncSharedBoard(sharedBinding, true);
+    window.addEventListener('online', onOnline);
+
+    const unlistenPush = onCollabSignal((payload) => {
+      if (
+        (!payload.project || payload.project === sharedBinding.remoteProjectId) &&
+        (!payload.origin || payload.origin === sharedBinding.origin)
+      ) {
+        void syncSharedBoard(sharedBinding, false);
+      }
+    });
+
+    const fallbackTimer = window.setInterval(() => {
+      void syncSharedBoard(sharedBinding, false);
+    }, 30000);
+
+    return () => {
+      release();
+      window.removeEventListener('online', onOnline);
+      unlistenPush();
+      window.clearInterval(fallbackTimer);
+    };
+  }, [sharedBinding, syncSharedBoard]);
 
   // Keep open drawer synchronized when refreshed externally (e.g. via MCP agent)
   const selectedId = selectedDetail?.ticket.id ?? null;
@@ -172,7 +272,36 @@ export function TicketsWorkspace({
     });
   }, [snapshot, sprintFilter, typeFilter, priorityFilter, labelFilter, readyOnly, search, allTicketsMap]);
 
+  const applySharedMutation = async (
+    mutateFn: (replica: Replica, records: ReturnType<typeof visibleRecords>) => Promise<Replica>
+  ) => {
+    if (!sharedBinding) return;
+    const current = sharedReplica ?? (await local(sharedBinding.scope, { type: 'read' }));
+    const nextRep = await mutateFn(current, visibleRecords(current));
+    setSharedReplica(nextRep);
+    const nextSnap = buildSharedBoardSnapshot(nextRep, space.name);
+    setSnapshot(nextSnap);
+    if (selectedId) {
+      setSelectedDetail(buildSharedTicketDetail(nextSnap, selectedId));
+    }
+    void syncSharedBoard(sharedBinding, false);
+  };
+
   const handleCreate = async (input: CreateTicketInput) => {
+    if (sharedBinding) {
+      if (sharedTicketLevel < 3) {
+        onToast('Droits insuffisants pour créer un ticket partagé');
+        return;
+      }
+      try {
+        const rec = createSharedTicketRecord(input);
+        await applySharedMutation((rep) => saveSharedRecord(sharedBinding.scope, rep, rec));
+        onToast('Ticket partagé créé dans le Backlog');
+      } catch (e) {
+        onToast(String(e));
+      }
+      return;
+    }
     try {
       const created = await api.ticketsCreate(space.id, input);
       onToast(`Ticket ${created.id} créé dans le Backlog`);
@@ -183,6 +312,26 @@ export function TicketsWorkspace({
   };
 
   const handleUpdate = async (ticketId: string, patch: UpdateTicketInput) => {
+    if (sharedBinding) {
+      if (sharedTicketLevel < 3) {
+        onToast('Droits insuffisants pour modifier ce ticket partagé');
+        return;
+      }
+      try {
+        await applySharedMutation(async (rep, records) => {
+          const existing = records.find((r) => r.kind === 'ticket' && r.id === ticketId);
+          if (!existing) throw new Error('Ticket partagé introuvable');
+          return saveSharedRecord(
+            sharedBinding.scope,
+            rep,
+            applyPatchToSharedTicket(existing, patch)
+          );
+        });
+      } catch (e) {
+        onToast(String(e));
+      }
+      return;
+    }
     try {
       await api.ticketsUpdate(space.id, ticketId, patch);
       await loadBoard();
@@ -193,6 +342,21 @@ export function TicketsWorkspace({
   };
 
   const handleMove = async (ticketId: string, targetStatus: string) => {
+    if (sharedBinding) {
+      if (sharedTicketLevel < 3) {
+        onToast('Droits insuffisants pour déplacer ce ticket');
+        return;
+      }
+      const targetCol = snapshot?.config.columns.find((c) => c.id === targetStatus);
+      const currentInCol =
+        snapshot?.tickets.filter((t) => t.status === targetStatus && t.id !== ticketId).length ?? 0;
+      if (targetCol?.wipLimit && currentInCol >= targetCol.wipLimit) {
+        onToast(`Colonne « ${targetCol.name} » pleine (limite WIP ${targetCol.wipLimit})`);
+        return;
+      }
+      await handleUpdate(ticketId, { status: targetStatus });
+      return;
+    }
     try {
       const res = await api.ticketsMove(space.id, ticketId, targetStatus);
       if (res.wipWarning) onToast(res.wipWarning);
@@ -224,6 +388,26 @@ export function TicketsWorkspace({
     const orderedIds = colTickets.map((t) => t.id);
     orderedIds.splice(insertIdx, 0, draggedTicketId);
 
+    if (sharedBinding) {
+      if (sharedTicketLevel < 3) return;
+      void applySharedMutation(async (rep, records) => {
+        let next = rep;
+        for (let i = 0; i < orderedIds.length; i++) {
+          const rec = records.find((r) => r.kind === 'ticket' && r.id === orderedIds[i]);
+          if (!rec) continue;
+          const wantedOrder = String((i + 1) * 10);
+          if (rec.fields.status !== targetColumnId || rec.fields.order !== wantedOrder) {
+            next = await saveSharedRecord(sharedBinding.scope, next, {
+              ...rec,
+              fields: { ...rec.fields, status: targetColumnId, order: wantedOrder },
+            });
+          }
+        }
+        return next;
+      }).catch((e) => onToast(String(e)));
+      return;
+    }
+
     void api
       .ticketsReorderColumn(space.id, targetColumnId, orderedIds)
       .then(() => loadBoard())
@@ -231,6 +415,24 @@ export function TicketsWorkspace({
   };
 
   const handleDelete = async (ticketId: string) => {
+    if (sharedBinding) {
+      if (sharedTicketLevel < 3) {
+        onToast('Droits insuffisants pour supprimer ce ticket');
+        return;
+      }
+      try {
+        await applySharedMutation(async (rep, records) => {
+          const existing = records.find((r) => r.kind === 'ticket' && r.id === ticketId);
+          if (!existing) return rep;
+          return saveSharedRecord(sharedBinding.scope, rep, { ...existing, deleted: true });
+        });
+        setSelectedDetail(null);
+        onToast('Ticket partagé supprimé');
+      } catch (e) {
+        onToast(String(e));
+      }
+      return;
+    }
     try {
       await api.ticketsDelete(space.id, ticketId);
       setSelectedDetail(null);
@@ -242,6 +444,7 @@ export function TicketsWorkspace({
   };
 
   const handleReleaseLock = async (ticketId: string) => {
+    if (sharedBinding) return;
     try {
       await api.ticketsReleaseLock(space.id, ticketId, 'Libéré depuis l’UI');
       onToast(`Verrou libéré sur ${ticketId}`);
@@ -253,6 +456,30 @@ export function TicketsWorkspace({
   };
 
   const handleAddComment = async (ticketId: string, body: string) => {
+    if (sharedBinding) {
+      if (sharedTicketLevel < 2) {
+        onToast('Droits insuffisants pour commenter');
+        return;
+      }
+      try {
+        await applySharedMutation((rep) =>
+          saveSharedRecord(sharedBinding.scope, rep, {
+            id: crypto.randomUUID(),
+            kind: 'comment',
+            revision: 0,
+            deleted: false,
+            fields: {
+              title: body.trim().slice(0, 32000),
+              parent: ticketId,
+              module: 'ticket',
+            },
+          })
+        );
+      } catch (e) {
+        onToast(String(e));
+      }
+      return;
+    }
     try {
       await api.ticketsAddComment(space.id, ticketId, {
         body,
@@ -268,6 +495,13 @@ export function TicketsWorkspace({
   };
 
   const handleCopyPrompt = async (ticket: Ticket, agent = 'agent') => {
+    if (sharedBinding) {
+      const ref = ticket.displayKey ?? ticket.id;
+      const prompt = `Implémente le ticket partagé ${ref} (« ${ticket.title} »).\n\n${ticket.description || ''}`.trim();
+      await navigator.clipboard.writeText(prompt);
+      onToast(`Prompt copié pour ${ref} ✨`);
+      return;
+    }
     try {
       const prompt = await api.ticketsBuildAgentPrompt(space.id, ticket.id, agent, locale);
       await navigator.clipboard.writeText(prompt);
@@ -278,6 +512,36 @@ export function TicketsWorkspace({
   };
 
   const handleSaveBoardConfig = async (next: BoardConfig) => {
+    if (sharedBinding) {
+      if (sharedTicketLevel < 4) {
+        onToast('Gestion des colonnes et sprints réservée aux responsables du projet');
+        return;
+      }
+      try {
+        await applySharedMutation(async (rep, records) => {
+          let cur = rep;
+          for (const col of next.columns) {
+            const cid = `column:${col.id}`;
+            const prevCol = records.find((r) => r.id === cid);
+            const limitStr = String(col.id === 'backlog' ? 0 : (col.wipLimit ?? 0));
+            if (!prevCol || prevCol.fields.title !== col.name || prevCol.fields.limit !== limitStr) {
+              cur = await saveSharedRecord(sharedBinding.scope, cur, {
+                id: cid,
+                kind: 'column',
+                revision: prevCol?.revision ?? 0,
+                deleted: false,
+                fields: { ...(prevCol?.fields ?? {}), title: col.name, limit: limitStr },
+              });
+            }
+          }
+          return cur;
+        });
+        onToast('Colonnes partagées mises à jour');
+      } catch (e) {
+        onToast(String(e));
+      }
+      return;
+    }
     try {
       await api.ticketsUpdateBoardConfig(space.id, next);
       onToast('Paramètres du board mis à jour');
@@ -319,8 +583,94 @@ export function TicketsWorkspace({
     );
   }
 
+  const sharedPendingCount = sharedReplica?.pending.length ?? 0;
+  const sharedConflictCount =
+    sharedReplica?.pending.filter((p) => p.blocked?.status === 'conflict').length ?? 0;
+
   return (
     <div className="relative flex-1 h-full flex flex-col min-w-0 overflow-hidden bg-[var(--bg-canvas)]">
+      {sharedBinding && (
+        <div
+          className="px-5 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
+          style={{
+            backgroundColor: sharedConflictCount
+              ? 'color-mix(in srgb, var(--status-danger) 10%, var(--bg-surface))'
+              : 'var(--bg-elevated)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Users className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+            <span className="font-semibold text-[var(--text-primary)]">
+              Kanban d&apos;équipe synchronisé
+            </span>
+            <span className="text-[var(--text-muted)] truncate hidden sm:inline">
+              · {sharedBinding.origin}
+            </span>
+            <span
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium"
+              style={{
+                backgroundColor: sharedConflictCount
+                  ? 'color-mix(in srgb, var(--status-danger) 18%, transparent)'
+                  : !sharedOnline
+                    ? 'color-mix(in srgb, var(--status-warning) 18%, transparent)'
+                    : 'color-mix(in srgb, var(--status-success) 18%, transparent)',
+                color: sharedConflictCount
+                  ? 'var(--status-danger)'
+                  : !sharedOnline
+                    ? 'var(--status-warning)'
+                    : 'var(--status-success)',
+              }}
+            >
+              {sharedConflictCount > 0 ? (
+                <>
+                  <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                  {sharedConflictCount} conflit(s) à arbitrer
+                </>
+              ) : !sharedOnline ? (
+                `Hors ligne · ${sharedPendingCount} en attente`
+              ) : sharedPendingCount > 0 ? (
+                `${sharedPendingCount} envoi(s) en cours`
+              ) : (
+                'Synchronisé en temps réel'
+              )}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={sharedSyncing}
+              onClick={() => void syncSharedBoard(sharedBinding, true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-surface)] cursor-pointer disabled:opacity-50"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <RefreshCw
+                className={`w-3 h-3 ${sharedSyncing ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Synchroniser</span>
+            </button>
+            {onOpenCollaboration && (
+              <button
+                type="button"
+                onClick={(e) => onOpenCollaboration(e.altKey)}
+                title="Ouvrir la vue Équipe (⌥+clic pour scinder côte à côte)"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer"
+                style={{
+                  backgroundColor: sharedConflictCount
+                    ? 'var(--status-danger)'
+                    : 'var(--accent-soft)',
+                  color: sharedConflictCount ? '#ffffff' : 'var(--accent)',
+                }}
+              >
+                <span>{sharedConflictCount ? 'Arbitrer dans Équipe' : 'Vue Équipe'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Toolbar */}
       <div
         className="px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2.5 shrink-0"

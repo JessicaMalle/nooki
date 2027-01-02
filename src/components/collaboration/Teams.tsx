@@ -50,43 +50,120 @@ export type Send = <T>(body: object) => Promise<T>;
 const input =
   'min-w-0 px-2 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs';
 
+export const ROLE_PRESETS: Array<{
+  id: string;
+  title: string;
+  desc: string;
+  rights: Rights;
+}> = [
+  {
+    id: 'lead',
+    title: 'Responsable Projet',
+    desc: 'Gestion complète des tickets, pages, fichiers, messagerie et dépôts',
+    rights: { ticket: 4, task: 4, page: 4, note: 3, file: 4, chat: 4, git: 4, agent: 3, portal: 4 },
+  },
+  {
+    id: 'member',
+    title: 'Membre Équipe',
+    desc: 'Créer et modifier tickets, tâches, docs, fichiers et participer aux salons',
+    rights: { ticket: 3, task: 3, page: 3, note: 2, file: 3, chat: 3, git: 2, agent: 0, portal: 1 },
+  },
+  {
+    id: 'client',
+    title: 'Client / Invité Portail',
+    desc: 'Accès isolé au Portail client uniquement (envoyer demandes et valider livrables)',
+    rights: { portal: 2 },
+  },
+  {
+    id: 'observer',
+    title: 'Observateur (Lecture)',
+    desc: 'Consultation en lecture seule des tickets, tâches et pages partagées',
+    rights: { ticket: 1, task: 1, page: 1, file: 1, portal: 1 },
+  },
+];
+
 function Levels({
   initial,
   onSave,
   button,
   inherit = false,
+  showPresets = false,
   preview,
 }: {
   initial: Rights;
   onSave: (rights: Rights) => void;
   button: string;
   inherit?: boolean;
+  showPresets?: boolean;
   preview?: (rights: Rights) => React.ReactNode;
 }) {
   const [rights, set] = useState(initial);
+  const [activePreset, setActivePreset] = useState<string | null>(null);
   return (
-    <div className="flex flex-wrap items-end gap-2 my-2">
-      {Object.entries(modules).map(([m, title]) => (
-        <label key={m} className="grid gap-1 text-xs">
-          {title}
-          <select
-            className={input}
-            value={rights[m as keyof Rights] ?? (inherit ? '' : 0)}
-            onChange={(e) =>
-              set({ ...rights, [m]: e.target.value === '' ? undefined : Number(e.target.value) })
-            }
-          >
-            {inherit && <option value="">Hériter</option>}
-            {['Aucun', 'Lecture', 'Commentaire', 'Modification', 'Gestion'].map((level, i) => (
-              <option key={i} value={i}>
-                {level}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
+    <div className="space-y-2.5 my-2">
+      {showPresets && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {ROLE_PRESETS.map((preset) => {
+            const selected = activePreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  setActivePreset(preset.id);
+                  set(preset.rights);
+                }}
+                className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer ${
+                  selected
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <div className="font-semibold text-xs text-[var(--text-primary)]">
+                  {preset.title}
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  {preset.desc}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <details open={!showPresets} className="text-xs">
+        {showPresets && (
+          <summary className="cursor-pointer text-[var(--text-secondary)] font-medium mb-2">
+            Ajuster finement les permissions module par module (avancé)
+          </summary>
+        )}
+        <div className="flex flex-wrap items-end gap-2">
+          {Object.entries(modules).map(([m, title]) => (
+            <label key={m} className="grid gap-1 text-xs">
+              {title}
+              <select
+                className={input}
+                value={rights[m as keyof Rights] ?? (inherit ? '' : 0)}
+                onChange={(e) => {
+                  setActivePreset(null);
+                  set({
+                    ...rights,
+                    [m]: e.target.value === '' ? undefined : Number(e.target.value),
+                  });
+                }}
+              >
+                {inherit && <option value="">Hériter</option>}
+                {['Aucun', 'Lecture', 'Commentaire', 'Modification', 'Gestion'].map((level, i) => (
+                  <option key={i} value={i}>
+                    {level}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+      </details>
       {preview?.(rights)}
-      <button className={action} onClick={() => onSave(rights)}>
+      <button type="button" className={primary} onClick={() => onSave(rights)}>
         {button}
       </button>
     </div>
@@ -613,7 +690,8 @@ export function Teams({ address, projectId }: { address: string | null; projectI
                 </div>
                 <p className="mt-4 font-medium">Invitation à usage unique · 7 jours</p>
                 <Levels
-                  initial={{ ticket: 1 }}
+                  showPresets
+                  initial={{ portal: 2 }}
                   button="Générer le code"
                   onSave={(rights) =>
                     void run(async () => {

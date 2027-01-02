@@ -1,12 +1,45 @@
-use nooki_collab::{err, Result};
+use nooki_collab::{err, Result, PROTOCOL};
 use nooki_server::{start, Database};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
+use std::time::Duration;
+
+fn run_healthcheck() -> Result<()> {
+    let bind: SocketAddr = std::env::var("NOOKI_BIND")
+        .unwrap_or_else(|_| "127.0.0.1:7490".into())
+        .parse()
+        .map_err(err)?;
+    let target = SocketAddr::from(([127, 0, 0, 1], bind.port()));
+    let mut stream = TcpStream::connect_timeout(&target, Duration::from_secs(3)).map_err(err)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .map_err(err)?;
+    stream
+        .write_all(
+            b"GET /api/v1/capabilities HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        )
+        .map_err(err)?;
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).map_err(err)?;
+    if !resp.starts_with("HTTP/1.1 200") || !resp.contains(&format!("\"protocol\":{PROTOCOL}")) {
+        return Err("Service indisponible ou incompatible".into());
+    }
+    Ok(())
+}
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let dir = PathBuf::from(std::env::var_os("NOOKI_DATA").unwrap_or_else(|| "nooki-data".into()));
     let mut args = std::env::args_os().skip(1);
     if let Some(cmd) = args.next() {
+        if cmd == "healthcheck" {
+            return run_healthcheck();
+        }
+        if cmd == "doctor" {
+            println!("{}", Database::doctor(&dir)?);
+            return Ok(());
+        }
         if cmd == "owner" {
             println!("{}", Database::open(&dir)?.owner_session()?);
             return Ok(());

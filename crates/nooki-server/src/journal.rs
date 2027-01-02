@@ -70,8 +70,10 @@ pub fn append(
         .map_err(err)?;
     }
     let result = Outcome::Accepted(record);
+    tx.execute("DELETE FROM receipts WHERE at < unixepoch() - 7776000", [])
+        .map_err(err)?;
     tx.execute(
-        "INSERT INTO receipts VALUES(?,?,?,?,?)",
+        "INSERT INTO receipts(actor,project,k,body,result,at) VALUES(?,?,?,?,?,unixepoch())",
         params![
             actor,
             project,

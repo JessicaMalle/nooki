@@ -41,7 +41,12 @@ pub fn mandate(tx: &Transaction<'_>, project: &str, issuer: &str, input: &Value)
 
 /// An agent bearer has no other API rights. The server chooses project and
 /// ticket from its mandate and checks the issuer's current rights on every call.
-pub fn run(tx: &Transaction<'_>, token: &str, input: &Value) -> Result<Value> {
+pub fn run(
+    tx: &Transaction<'_>,
+    data_dir: &std::path::Path,
+    token: &str,
+    input: &Value,
+) -> Result<Value> {
     let proof = digest(token);
     let (project,ticket,issuer,name,claimed):(String,String,String,String,bool)=tx.query_row(
         "SELECT project,ticket,issuer,name,claimed FROM mandates WHERE fingerprint=? AND expires>unixepoch()",
@@ -70,6 +75,7 @@ pub fn run(tx: &Transaction<'_>, token: &str, input: &Value) -> Result<Value> {
             let body = format!("Agent {name} · {}", field(input, "text")?);
             let result = records::mutate(
                 tx,
+                data_dir,
                 &project,
                 &issuer,
                 &policy,

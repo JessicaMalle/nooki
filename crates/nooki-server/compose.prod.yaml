@@ -1,0 +1,44 @@
+# Production self-hosted Nooki Collaboration stack with automatic Let's Encrypt HTTPS (Caddy).
+# Usage:
+#   export NOOKI_DOMAIN=equipe.tondomaine.fr
+#   docker compose -f crates/nooki-server/compose.prod.yaml up -d
+#   docker compose -f crates/nooki-server/compose.prod.yaml exec nooki /usr/local/bin/nooki-server owner
+
+services:
+  nooki:
+    image: ${NOOKI_SERVER_IMAGE:-ghcr.io/jessicamalle/nooki-server:latest}
+    build:
+      context: ../..
+      dockerfile: crates/nooki-server/Dockerfile
+    environment:
+      NOOKI_ORIGIN: https://${NOOKI_DOMAIN:?Definis NOOKI_DOMAIN (ex: equipe.tondomaine.fr)}
+      NOOKI_MAX_FILE_BYTES: ${NOOKI_MAX_FILE_BYTES:-64000000}
+      NOOKI_PROJECT_QUOTA_BYTES: ${NOOKI_PROJECT_QUOTA_BYTES:-2000000000}
+    expose:
+      - "7490"
+    volumes:
+      - nooki-data:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      nooki:
+        condition: service_healthy
+    environment:
+      NOOKI_DOMAIN: ${NOOKI_DOMAIN:?Definis NOOKI_DOMAIN (ex: equipe.tondomaine.fr)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  nooki-data:
+  caddy-data:
+  caddy-config:

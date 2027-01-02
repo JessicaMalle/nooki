@@ -86,6 +86,7 @@ impl Database {
         let publish = |edit: &Record, base: Option<&Record>| -> Result<()> {
             let reply = records::mutate(
                 &tx,
+                &self.dir,
                 &project,
                 "owner",
                 &access,
@@ -130,9 +131,12 @@ impl Database {
                 }
                 "file" => {
                     let data = attachments.remove(&item.id).ok_or("Fichier manquant")?;
+                    let raw_len = crate::blobs::write_finalized_blob_from_b64(
+                        &self.dir, &project, &item.id, &data,
+                    )?;
                     tx.execute(
-                        "INSERT INTO blobs VALUES(?,?,'owner',?,?,unixepoch())",
-                        params![project, item.id, data, data.len() as i64],
+                        "INSERT INTO blobs(project,id,owner,data,size,received,raw_size,finalized,updated) VALUES(?,?,'owner','',?,?,?,1,unixepoch())",
+                        params![project, item.id, data.len() as i64, data.len() as i64, raw_len as i64],
                     )
                     .map_err(err)?;
                 }

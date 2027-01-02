@@ -14,6 +14,7 @@
           "create_empty_project",
           "collaboration_local",
           "collaboration_host",
+          "collaboration_host_info",
           "collaboration_request",
           "collaboration_sync",
           "collaboration_board",

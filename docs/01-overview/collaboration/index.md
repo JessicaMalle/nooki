@@ -1,15 +1,15 @@
 ---
 title: Nooki Collaboration — Cahier des charges
 icon: 🤝
-status: review
+status: done
 order: 3
 tags:
   - collaboration
   - specification
 ---
 
-> [!IMPORTANT]
-> Ce cahier décrit la cible. Consulter [l'état du pilote et les résultats des tests](etat.md) pour connaître les fonctions disponibles et les limites de chaque lot. Le [guide d'essai](../../03-guides/collaboration.md) explique comment démarrer une instance isolée.
+> [!NOTE]
+> Les neuf lots du cahier des charges ainsi que la finalisation de production (Kanban unifié, flux temps réel, stockage binaire sur disque `v2`, archives `.tar` et déploiement HTTPS Caddy) sont livrés. Consultez [l'état de validation et les résultats des tests](etat.md) et le [guide d'utilisation et d'auto-hébergement](../../03-guides/collaboration.md).
 
 ## Résultat attendu
 

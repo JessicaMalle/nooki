@@ -156,6 +156,7 @@ pub fn run() {
         })
         .manage(MultiSpaceWatcher::default())
         .manage(commands::collab::Host::default())
+        .manage(Arc::new(commands::collab::CollabWatchers::default()))
         .manage(Arc::new(HarnessManager::default()))
         .manage(windows::PrivateStreams::default())
         .manage(terminal_manager)
@@ -169,6 +170,7 @@ pub fn run() {
             commands::spaces::get_nooki_config,
             commands::collab::collaboration_local,
             commands::collab::collaboration_host,
+            commands::collab::collaboration_host_info,
             commands::collab::collaboration_request,
             commands::collab::collaboration_sync,
             commands::tickets::collaboration_board,
@@ -464,6 +466,16 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
+            if let Some(cw) = app_handle.try_state::<Arc<commands::collab::CollabWatchers>>() {
+                cw.stop_all();
+            }
+            if let Some(host) = app_handle.try_state::<commands::collab::Host>() {
+                if let Ok(mut guard) = host.0.try_lock() {
+                    if let Some(running) = guard.take() {
+                        let _ = tauri::async_runtime::block_on(running.shutdown());
+                    }
+                }
+            }
             if let Some(s) = app_handle.try_state::<Arc<SshManager>>() {
                 s.disconnect_all_blocking_safe();
             }

@@ -3,15 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nooki · Espace d'équipe</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>Nooki · Espace d'équipe &amp; Portail client</title>
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/client.js"></script>
   </head>
   <body>
     <header>
-      <div class="brand"><span>n</span>Nooki</div>
-      <div id="state" role="status"></div>
-      <button hidden id="signout">Déconnexion</button>
+      <div class="brand"><span aria-hidden="true">n</span>Nooki</div>
+      <div id="state" role="status" aria-live="polite"></div>
+      <button hidden id="signout" type="button">Déconnexion</button>
     </header>
     <main>
       <section id="join">
@@ -19,7 +20,13 @@
         <h1>Rejoindre une équipe</h1>
         <p>Vérifiez l’adresse de votre serveur avant de saisir votre invitation.</p>
         <form id="login">
-          <label>Votre nom<input name="name" autocomplete="name" maxlength="80" /></label>
+          <label
+            >Votre nom<input
+              name="name"
+              autocomplete="name"
+              maxlength="80"
+              placeholder="Ex. Camille"
+          /></label>
           <label
             >Code d’invitation ou jeton de session<input
               type="password"
@@ -28,14 +35,16 @@
               autocomplete="off"
           /></label>
           <button class="primary" value="invite">Vérifier l’invitation</button>
-          <button value="session">Utiliser une session</button>
-          <button value="pair">Associer avec un code appareil</button>
+          <div class="row">
+            <button value="session">Utiliser une session</button>
+            <button value="pair">Associer avec un code appareil</button>
+          </div>
         </form>
       </section>
       <section hidden id="workspace">
-        <div class="row">
-          <select id="projects" aria-label="Projet"></select
-          ><button id="refresh">Actualiser</button>
+        <div class="row toolbar">
+          <select id="projects" aria-label="Projet"></select>
+          <button id="refresh" type="button">Actualiser</button>
         </div>
         <details id="account"><summary>Mon compte et mes appareils</summary></details>
         <nav id="tabs" aria-label="Modules"></nav>

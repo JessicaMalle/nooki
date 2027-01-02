@@ -32,7 +32,14 @@ export type AiRole = 'fast' | 'reasoning';
 export type InitialsMode = 'smart' | 'first_two' | 'first_last';
 export type SpaceKind = 'project' | 'grimoire' | 'sanctuary';
 export type EditorViewMode = 'reading' | 'wysiwyg' | 'live' | 'source';
-export type ProjectTabMode = 'git' | 'docs' | 'tickets' | 'tasks' | 'terminal' | 'linked_notes';
+export type ProjectTabMode =
+  | 'git'
+  | 'docs'
+  | 'tickets'
+  | 'tasks'
+  | 'terminal'
+  | 'linked_notes'
+  | 'collaboration';
 export type TicketStorageMode = 'repo' | 'private';
 export type TerminalThemeMode = 'auto' | 'dark' | 'light';
 export type ProjectSortMode = 'manual' | 'recent' | 'activity' | 'alpha';
@@ -1479,6 +1486,11 @@ export interface TicketComment {
 
 export interface Ticket {
   id: string;
+  /** Human-readable reference when distinct from internal UUID (e.g. `#12` or `~ab12cd` on shared boards) */
+  displayKey?: string;
+  collabDraft?: boolean;
+  collabPending?: boolean;
+  collabConflict?: boolean;
   number: number;
   title: string;
   ticketType: TicketType;

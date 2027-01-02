@@ -20,7 +20,7 @@ pub(crate) fn init(conn: &Connection) -> Result<()> {
     CREATE TABLE IF NOT EXISTS mandates(fingerprint BLOB PRIMARY KEY,project TEXT,ticket TEXT,issuer TEXT,name TEXT,expires INTEGER,claimed INTEGER);
     CREATE TABLE IF NOT EXISTS repositories(project TEXT,id TEXT,name TEXT,url TEXT,PRIMARY KEY(project,id));
     CREATE TABLE IF NOT EXISTS repo_access(project TEXT,repo TEXT,account TEXT,PRIMARY KEY(project,repo,account));
-    CREATE TABLE IF NOT EXISTS blobs(project TEXT,id TEXT,owner TEXT,data TEXT,size INTEGER,updated INTEGER,PRIMARY KEY(project,id));
+    CREATE TABLE IF NOT EXISTS blobs(project TEXT,id TEXT,owner TEXT,data TEXT DEFAULT '',size INTEGER,received INTEGER DEFAULT 0,raw_size INTEGER DEFAULT 0,finalized INTEGER DEFAULT 0,updated INTEGER,PRIMARY KEY(project,id));
     CREATE TABLE IF NOT EXISTS sessions(fingerprint BLOB PRIMARY KEY,account TEXT,expires INTEGER,device TEXT);
     CREATE TABLE IF NOT EXISTS pairing(fingerprint BLOB PRIMARY KEY,account TEXT,expires INTEGER,issuer BLOB);
     CREATE TABLE IF NOT EXISTS teams(id TEXT PRIMARY KEY,name TEXT,owner TEXT,chat INTEGER DEFAULT 0);
@@ -171,9 +171,90 @@ impl Database {
         Ok(())
     }
 
+    pub fn is_read_only(&self) -> Result<bool> {
+        let val: Option<String> = self
+            .conn
+            .query_row("SELECT v FROM meta WHERE k='read_only'", [], |r| r.get(0))
+            .optional()
+            .map_err(err)?;
+        Ok(val.as_deref() == Some("1"))
+    }
+
     pub fn owner_session(&self) -> Result<String> {
         session(&self.conn, "owner")
     }
+
+    pub fn doctor(dir: &std::path::Path) -> Result<Value> {
+        let sqlite_path = dir.join("server.sqlite");
+        if !sqlite_path.is_file() {
+            return Err("Instance introuvable".into());
+        }
+        let conn =
+            Connection::open_with_flags(&sqlite_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(err)?;
+        let quick_check: String = conn
+            .query_row("PRAGMA quick_check", [], |r| r.get(0))
+            .map_err(err)?;
+        let schema_version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(err)?;
+        let instance: Option<String> = conn
+            .query_row("SELECT v FROM meta WHERE k='instance'", [], |r| r.get(0))
+            .optional()
+            .map_err(err)?;
+        let read_only: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM meta WHERE k='read_only' AND v='1')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        let projects: i64 = conn
+            .query_row("SELECT count(*) FROM projects", [], |r| r.get(0))
+            .unwrap_or(0);
+        let events: i64 = conn
+            .query_row("SELECT count(*) FROM events", [], |r| r.get(0))
+            .unwrap_or(0);
+        let finalized_blobs: i64 = if schema_version >= 2 {
+            conn.query_row("SELECT count(*) FROM blobs WHERE finalized=1", [], |r| {
+                r.get(0)
+            })
+            .unwrap_or(0)
+        } else {
+            conn.query_row("SELECT count(*) FROM blobs", [], |r| r.get(0))
+                .unwrap_or(0)
+        };
+        Ok(json!({
+            "ok": quick_check == "ok",
+            "integrity": quick_check,
+            "protocol": nooki_collab::PROTOCOL,
+            "schemaVersion": schema_version,
+            "instance": instance,
+            "readOnly": read_only,
+            "projects": projects,
+            "events": events,
+            "finalizedBlobs": finalized_blobs,
+        }))
+    }
+
+    pub fn download_file_bytes(
+        &self,
+        token: &str,
+        project: &str,
+        file_id: &str,
+    ) -> Result<(String, Vec<u8>)> {
+        let tx = self.conn.unchecked_transaction().map_err(err)?;
+        let user: String = tx
+            .query_row(
+                "SELECT account FROM sessions WHERE fingerprint=? AND expires>unixepoch()",
+                [digest(token)],
+                |r| r.get(0),
+            )
+            .map_err(|_| "Session expirée")?;
+        let acc = access(&tx, &user, project)?;
+        crate::records::read_authorized_file_bytes(&tx, &self.dir, project, &user, &acc, file_id)
+    }
+
     pub fn action(&mut self, token: &str, input: Value) -> Result<Value> {
         let tx = self.conn.transaction().map_err(err)?;
         let action = field(&input, "action")?;
@@ -217,7 +298,7 @@ impl Database {
             .optional()
             .map_err(err)?;
         let response = if action == "agent" {
-            crate::agents::run(&tx, token, &input)?
+            crate::agents::run(&tx, &self.dir, token, &input)?
         } else if action == "pair" {
             let proof = digest(field(&input, "code")?);
             let account:String=tx.query_row("SELECT p.account FROM pairing p LEFT JOIN sessions s ON p.issuer=s.fingerprint WHERE p.fingerprint=? AND p.expires>unixepoch() AND (p.issuer IS NULL OR s.expires>unixepoch())",[&proof],|r|r.get(0)).map_err(|_|"Code expiré ou indisponible")?;
@@ -344,8 +425,11 @@ impl Database {
                         "inbox"=>crate::records::inbox(&tx,project,&user,&access,&input)?,
                         "diagnostics" if access.owner=>{
                             let reserved:i64=tx.query_row("SELECT COALESCE(sum(size),0) FROM blobs WHERE project=?",[project],|r|r.get(0)).map_err(err)?;
+                            let events_count:i64=tx.query_row("SELECT count(*) FROM events WHERE project=?",[project],|r|r.get(0)).map_err(err)?;
+                            let receipts_count:i64=tx.query_row("SELECT count(*) FROM receipts WHERE project=?",[project],|r|r.get(0)).map_err(err)?;
+                            let disk_bytes=crate::blobs::project_disk_bytes(&self.dir,project);
                             let audit=query(&tx,"SELECT json_object('action',action,'at',at) FROM audit WHERE project=? ORDER BY seq DESC LIMIT 50",[project])?;
-                            json!({"protocol":nooki_collab::PROTOCOL,"version":access.version,"archived":access.archived,"reserved":reserved,"quota":128000000,"audit":audit})
+                            json!({"protocol":nooki_collab::PROTOCOL,"version":access.version,"archived":access.archived,"reserved":reserved,"diskBlobsBytes":disk_bytes,"eventsCount":events_count,"receiptsCount":receipts_count,"quota":crate::records::project_quota_bytes(),"audit":audit})
                         }
                         "mandate"|"cancel_mandate"=>crate::agents::mandate(&tx,project,&user,&input)?,
                         "directory" if access.level("chat")>0=>crate::chat::directory(&tx,project,&user)?,
@@ -355,8 +439,8 @@ impl Database {
                             tx.execute("INSERT OR REPLACE INTO presence VALUES(?,?,?,unixepoch())",params![project,user,status]).map_err(err)?;
                             crate::chat::directory(&tx,project,&user)?
                         }
-                        "upload"|"download"|"history"=>crate::records::content(&tx,project,&user,&access,&input)?,
-                        "apply"=>crate::records::mutate(&tx,project,&user,&access,&input)?,
+                        "upload"|"download"|"history"=>crate::records::content(&tx,&self.dir,project,&user,&access,&input)?,
+                        "apply"=>crate::records::mutate(&tx,&self.dir,project,&user,&access,&input)?,
                         "policy"=>{
                             let mut result=json!({"version":access.version,"rights":access.rights,"owner":access.owner,"archived":access.archived,"repositories":access.repositories});
                             result["handover"]=tx.query_row("SELECT EXISTS(SELECT 1 FROM handovers WHERE project=? AND account=? AND expires>unixepoch())",params![project,user],|r|r.get::<_,bool>(0)).map_err(err)?.into();
@@ -427,6 +511,22 @@ impl Database {
             }
         };
         tx.commit().map_err(err)?;
+        if matches!(action, "leave" | "policy_update" | "handover" | "upload") {
+            let mut active_staging = std::collections::HashSet::new();
+            if let Ok(mut stmt) = self
+                .conn
+                .prepare("SELECT project, id FROM blobs WHERE finalized = 0")
+            {
+                if let Ok(rows) =
+                    stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                {
+                    for pair in rows.flatten() {
+                        active_staging.insert(pair);
+                    }
+                }
+            }
+            crate::blobs::prune_orphan_staging(&self.dir, &active_staging);
+        }
         if matches!(
             action,
             "apply"

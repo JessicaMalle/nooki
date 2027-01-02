@@ -338,3 +338,31 @@ jobs:
             -f target_commitish="$TARGET_SHA" -f body="$BODY" -F draft=false -f make_latest=true \
             --jq '.html_url'
           gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" | jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == false'
+
+  publish-server-image:
+    permissions:
+      contents: read
+      packages: write
+    name: Publish Nooki Server Image (GHCR)
+    needs: [prepare-version, publish-release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare-version.outputs.target_sha }}
+          persist-credentials: false
+      - name: Build and push ghcr.io container image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.prepare-version.outputs.version }}
+          REPO_LC: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/$(printf '%s' "$REPO_LC" | tr '[:upper:]' '[:lower:]')/nooki-server"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -f crates/nooki-server/Dockerfile \
+            -t "${IMAGE}:v${VERSION}" \
+            -t "${IMAGE}:latest" \
+            .
+          docker push "${IMAGE}:v${VERSION}"
+          docker push "${IMAGE}:latest"

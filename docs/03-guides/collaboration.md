@@ -1,43 +1,55 @@
 ---
-title: Essayer le serveur de collaboration
-icon: 🛠️
-status: draft
+title: Utiliser et auto-héberger Nooki Collaboration
+icon: 🤝
+status: done
 order: 4
 tags:
   - collaboration
   - serveur
 ---
 
-> [!IMPORTANT]
-> Version de développement. Utiliser une instance isolée et des données fictives. Les [spécifications](../01-overview/collaboration/index.md) décrivent également des fonctions à venir.
+> [!TIP]
+> Nooki Collaboration fonctionne à 100 % en auto-hébergement (directement depuis Nooki Desktop ou sur un VPS Docker avec HTTPS automatique Caddy), sans compte central ni télémétrie. Consultez le [cahier des charges](../01-overview/collaboration/index.md) et l'[état de validation](../01-overview/collaboration/etat.md) pour le détail des garanties.
+
+## Vue Équipe scindable et Kanban unifié
+
+Depuis un projet dans Nooki Desktop, ouvrez la vue **Équipe** (`⌘7`, ou `⌥+clic` pour la scinder côte à côte avec vos tickets, votre documentation ou Git, notamment via la disposition **Studio Équipe**).
+
+Lorsqu'un tableau partagé est activé comme référence pour le projet, l'onglet principal **Tickets** (`⌘3`) édite directement la réplique collaborative : création, glisser-déposer entre colonnes, limites WIP, critères d'acceptation et commentaires fonctionnent en direct comme hors ligne, avec badges visuels de synchronisation et comparateur à 3 colonnes en cas de conflit.
 
 ## Démarrer en local
 
-Depuis la fenêtre principale d'un projet, ouvrir **Équipe → Héberger sur cet ordinateur**. Choisir un port libre puis **Démarrer**. La fenêtre affiche l'adresse du service. Laisser Nooki en arrière-plan pour conserver l'accès. La veille de l'ordinateur interrompt la connexion.
+Dans la vue **Équipe → Serveur local & Sauvegardes**, choisissez un port libre (par défaut `7490`) puis cliquez sur **Démarrer**. La barre supérieure et l'icône de barre des tâches (Tray) indiquent le nombre de flux temps réel connectés et vous préviennent avant de quitter Nooki si des collaborateurs sont actifs.
 
-Pour une instance autonome, depuis la racine du dépôt, choisir un dossier privé accessible en écriture et exécuter les commandes suivantes dans PowerShell.
+Pour lancer une instance autonome en ligne de commande sur un dossier dédié :
 
-```powershell
-$env:NOOKI_DATA = Join-Path $HOME 'nooki-pilote'
-cargo run --locked -p nooki-server
+```sh
+NOOKI_DATA="$HOME/nooki-equipe" cargo run --locked -p nooki-server
 ```
 
-Le service écoute sur `127.0.0.1:7490`. Vérifier la réponse JSON sur `/api/v1/capabilities`. Deux processus ne doivent pas ouvrir les mêmes données. Choisir un port distinct pour tester un second service.
+Le service écoute par défaut sur `127.0.0.1:7490` et vérifie le verrou exclusif `server.lock`. Pour contrôler l'intégrité SQLite, la version du schéma (`v2`) et l'empreinte `SHA-256` de tous les fichiers stockés sur disque, exécutez `nooki-server doctor`.
 
-## Docker et réseau
+## Déploiement clé en main sur VPS (Docker + HTTPS Caddy)
 
-Le fichier Compose publie uniquement le port local 7490. Configurer sur l'hôte un proxy inverse HTTPS vers ce port. Indiquer son origine publique exacte sans chemin et avec un certificat reconnu par les appareils. Le port interne transporte du HTTP. Ne pas l'exposer directement à Internet.
+Pour héberger votre équipe 24h/24 avec certificat TLS Let's Encrypt automatique et relais WebSocket préconfiguré, utilisez `crates/nooki-server/compose.prod.yaml` et `crates/nooki-server/Caddyfile` :
 
-```powershell
-$env:NOOKI_ORIGIN = 'https://collaboration.example.org'
-docker compose -f crates/nooki-server/compose.yaml build
-docker compose -f crates/nooki-server/compose.yaml run --rm nooki owner
+```sh
+export NOOKI_DOMAIN=equipe.monstudio.fr
+docker compose -f crates/nooki-server/compose.prod.yaml up -d
+docker compose -f crates/nooki-server/compose.prod.yaml exec nooki /usr/local/bin/nooki-server owner
+```
+
+Si vous disposez déjà de votre propre proxy inverse HTTPS, `crates/nooki-server/compose.yaml` expose uniquement `127.0.0.1:7490` :
+
+```sh
+export NOOKI_ORIGIN=https://equipe.monstudio.fr
 docker compose -f crates/nooki-server/compose.yaml up --build -d
+docker compose -f crates/nooki-server/compose.yaml exec nooki /usr/local/bin/nooki-server owner
 ```
 
-Remplacer le domaine d'exemple par celui de l'instance. Conserver le secret affiché par la commande `owner` pour la première connexion. Cette commande utilise le volume du service arrêté. Si la page des capacités ne répond pas sur un second poste, vérifier la résolution du nom, le certificat, le proxy et la disponibilité de la machine. L'application ne configure ni DNS ni pare-feu.
+L'image intègre une sonde `HEALTHCHECK` native sans dépendance externe (`/usr/local/bin/nooki-server healthcheck`) et un limiteur de débit en mémoire protégeant les échanges de codes d'invitation et de session contre les tentatives répétées (`HTTP 429`).
 
-Si le service refuse de démarrer avec « Port déjà occupé », changer le port d’écoute ou arrêter l’autre instance identifiée. Si la page des capacités ne s’ouvre pas dans un navigateur, vérifier l’hôte et le proxy. En cas d’erreur de certificat, vérifier le nom du domaine, la chaîne de confiance et la validité du certificat. Ne pas désactiver la vérification TLS. Un message « Protocole incompatible » indique que les versions du client et du serveur doivent être vérifiées avant de poursuivre.
+Si le service signale « Port déjà occupé », choisissez un autre port ou arrêtez l'instance existante. En cas d'erreur TLS ou de message « Protocole incompatible », vérifiez le domaine exact sans chemin dans `NOOKI_ORIGIN`, la chaîne de certificats et l'alignement des versions client/serveur.
 
 ## Créer une équipe et inviter quelqu'un
 
@@ -53,11 +65,11 @@ Avant acceptation, vérifier l’équipe, le projet, l’expiration et les modul
 
 Dans les droits d'un membre, **Transférer toute l’équipe** propose de lui confier l'ensemble des projets de cette équipe. Vérifier le nom et l'identifiant puis prévenir le destinataire. La proposition est révocable et expire après sept jours. Le responsable conserve sa fonction jusqu’à l’acceptation. Celle-ci retire l’ancien responsable de l’équipe et annule les invitations et les mandats en cours pour cette équipe.
 
-## Travailler hors ligne
+## Travailler hors ligne et en temps réel
 
-Ouvrir chaque projet partagé une première fois en ligne. Sur Desktop, une modification du tableau ou d'une page est enregistrée dans la file locale. Le panneau ouvert interroge le serveur toutes les 1,5 seconde. Les projets déjà ouverts sur ce poste reprennent aussi en arrière-plan toutes les 15 secondes et au retour du réseau tant que Desktop tourne. Les transferts de fichiers, les mandats et l'administration demandent une connexion.
+Ouvrez chaque projet partagé une première fois en ligne. Sur Desktop, toute modification de ticket, tâche ou page est enregistrée durablement dans la file SQLite locale. Dès que le serveur est joignable, un flux temps réel (`/api/v1/wait` et `/api/v1/watch`) pousse immédiatement les changements sans scrutation intensive, complété par une reprise périodique en arrière-plan et au retour du réseau. Les transferts de fichiers, les mandats d'agents et l'administration requièrent une connexion active.
 
-En cas de conflit, comparer la base, sa version et la version serveur. Choisir les champs à conserver. Une nouvelle modification distante peut imposer de refaire le choix. Les changements indépendants continuent de partir. Si le serveur a été restauré, vérifier chaque brouillon suspendu avant de le renvoyer. Pour supprimer une série de brouillons dépendants, commencer par le dernier. Une révocation connue retire les copies confirmées du périmètre concerné. Les brouillons locaux restent sur le poste. Même si le poste est resté hors ligne pendant un retrait et une nouvelle invitation, le changement d’adhésion suspend le renvoi automatique des anciens brouillons.
+En cas de conflit concurrent, le comparateur affiche côte à côte la **Base commune**, **Ma version** et la version **Serveur** avec étiquettes lisibles pour choisir champ par champ. En cas de blocage de synchronisation, le bouton **Exporter un diagnostic local (sans secrets)** dans **Serveur local & Sauvegardes** génère un résumé JSON des files locales sans exposer aucun jeton, message ni chemin personnel.
 
 ## Choisir les données à publier
 
@@ -114,18 +126,19 @@ Avec les droits d'édition sur Agents et Tickets, ouvrir **Confier un ticket à 
 
 `nooki shared-ticket claim` renvoie les identifiants du projet et du ticket, son titre et sa description. `nooki shared-ticket report --text "Vérifications terminées"` publie un commentaire et consomme le mandat. Avec `nooki mcp`, appeler `shared_ticket` avec `op` égal à `claim` ou `report` et un `text` court sur une ligne pour le rapport. La limite est de 256 octets. L'autorisation expire après une heure. Le mandat limite uniquement les opérations sur le serveur, sans isoler les outils locaux de l'agent.
 
-## Sauvegarder et restaurer
+## Sauvegarder, restaurer et migrer vers un VPS
 
-Dans Desktop, **Sauvegarder** crée une copie SQLite à l'emplacement affiché. Protéger cette copie comme les données de l'équipe. Pour le binaire autonome, arrêter le service avant la commande de sauvegarde. Restaurer dans un nouveau dossier.
+À partir du schéma `v2`, `nooki-server` stocke les fichiers partagés sous forme binaire hors de SQLite (`blobs/<projet>/<sha256>.bin`, migrés automatiquement depuis une base `v1` avec copie de sécurité `server.v1.bak.sqlite`) et les sert en flux binaire direct sur `/api/v1/files/{project}/{id}`.
 
-```powershell
-$copie = Join-Path $HOME 'nooki-pilote-backup.sqlite'
-cargo run --locked -p nooki-server -- backup $copie
-$env:NOOKI_DATA = Join-Path $HOME 'nooki-pilote-restaure'
-cargo run --locked -p nooki-server -- restore $copie
+Dans Desktop (**Serveur local & Sauvegardes → Créer une sauvegarde complète (.tar)**) ou via le binaire autonome, une destination `.tar` produit une archive atomique regroupant `manifest.json` (empreintes `SHA-256`), `server.sqlite` et l'ensemble des blobs binaires :
+
+```sh
+nooki-server backup "$HOME/nooki-backup.tar"
+NOOKI_DATA="$HOME/nooki-restaure" nooki-server restore "$HOME/nooki-backup.tar"
+NOOKI_DATA="$HOME/nooki-restaure" nooki-server doctor
 ```
 
-Le service refuse une destination existante. Contrôler les projets et les accès restaurés avant de reprendre les écritures. Ne jamais exploiter simultanément la copie et l'original. Les configurations privées, les clones et les modifications non reçues restent sur chaque poste.
+La restauration vérifie l'intégrité SQLite et chaque empreinte `SHA-256` dans un répertoire temporaire isolé avant validation, refuse une destination déjà occupée et renouvelle la génération de l'instance. Dans Desktop, l'onglet **Déploiement Docker / VPS** guide en 4 étapes le gel en lecture seule (`freeze`), l'export `.tar`, le démarrage Docker/Caddy sur VPS et la bascule d'origine sans transfert de jeton secret.
 
 ## Déplacer une instance sans perdre les identités
 

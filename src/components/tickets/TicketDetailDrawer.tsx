@@ -272,13 +272,14 @@ export function TicketDetailDrawer({
             <button
               type="button"
               onClick={() => {
-                void navigator.clipboard.writeText(ticket.id);
-                onToast(`Clé ${ticket.id} copiée`);
+                const key = ticket.displayKey ?? ticket.id;
+                void navigator.clipboard.writeText(key);
+                onToast(`Clé ${key} copiée`);
               }}
               className="inline-flex items-center gap-1 font-mono text-xs font-bold px-2 py-1 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer"
               title="Copier la clé du ticket"
             >
-              {ticket.id}
+              {ticket.displayKey ?? ticket.id}
               <Copy className="w-3 h-3 text-[var(--text-muted)]" />
             </button>
 

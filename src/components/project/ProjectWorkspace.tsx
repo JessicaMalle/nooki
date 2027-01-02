@@ -17,6 +17,7 @@ import {
   Search,
   Server,
   Terminal as TerminalIcon,
+  Users,
 } from 'lucide-react';
 import {
   ProjectSplitCanvas,
@@ -75,6 +76,11 @@ const TerminalWorkspace = lazy(() =>
 );
 const GrimoireWorkspace = lazy(() =>
   import('@/components/notes/GrimoireWorkspace').then((m) => ({ default: m.GrimoireWorkspace }))
+);
+const CollaborationWorkspace = lazy(() =>
+  import('@/components/collaboration/Collaboration').then((m) => ({
+    default: m.CollaborationWorkspace,
+  }))
 );
 
 interface ProjectWorkspaceProps {
@@ -135,6 +141,11 @@ const LAYOUT_PRESETS: Array<{
     id: 'tickets_terminal',
     title: 'Agent & Kanban : Tickets + Étage Terminal',
     desc: 'Suivre le Kanban en haut et piloter un agent IA en bas',
+  },
+  {
+    id: 'tickets_collaboration',
+    title: 'Studio Équipe : Tickets | Équipe & Portail',
+    desc: 'Kanban synchronisé à gauche, discussions et portail client à droite',
   },
   {
     id: 'doc_tickets',
@@ -227,9 +238,10 @@ export function ProjectWorkspace({
     if (modules.tasks) set.add('tasks');
     if (modules.terminal) set.add('terminal');
     if (modules.grimoires && linkedGrimoire) set.add('linked_notes');
+    if (!isDetached) set.add('collaboration');
     if (set.size === 0) set.add('git');
     return set;
-  }, [modules, linkedGrimoire]);
+  }, [modules, linkedGrimoire, isDetached]);
 
   const fallbackTab: ProjectTabMode = useMemo(() => {
     if (modules.git && !managed) return 'git';
@@ -252,8 +264,11 @@ export function ProjectWorkspace({
     if (modules.grimoires && linkedGrimoire) {
       opts.push({ id: 'linked_notes', label: linkedGrimoire.name });
     }
+    if (!isDetached) {
+      opts.push({ id: 'collaboration', label: 'Équipe' });
+    }
     return opts;
-  }, [modules, linkedGrimoire, bridgeMode]);
+  }, [modules, linkedGrimoire, bridgeMode, isDetached]);
 
   const [layout, setLayout] = useState<ProjectWorkspaceLayoutState>(() => {
     if (initialMode) {
@@ -643,11 +658,14 @@ export function ProjectWorkspace({
       } else if (e.key === '6' && modules.grimoires && linkedGrimoire) {
         e.preventDefault();
         navigateOrSplitView('linked_notes', split);
+      } else if (e.key === '7' && !isDetached) {
+        e.preventDefault();
+        navigateOrSplitView('collaboration', split);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modules, linkedGrimoire, navigateOrSplitView, toggleBottomTerminal]);
+  }, [isDetached, modules, linkedGrimoire, navigateOrSplitView, toggleBottomTerminal]);
 
   const handleDetach = async () => {
     try {
@@ -743,6 +761,11 @@ export function ProjectWorkspace({
               : undefined
           }
           onOpenGit={modules.git ? () => navigateOrSplitView('git', false) : undefined}
+          onOpenCollaboration={
+            !isDetached
+              ? (split) => navigateOrSplitView('collaboration', Boolean(split))
+              : undefined
+          }
           onConfigChanged={onConfigChanged}
           onToast={onToast}
         />
@@ -787,6 +810,19 @@ export function ProjectWorkspace({
           allSpaces={config.spaces}
           refreshSignal={refreshSignal}
           onConfigChanged={onConfigChanged}
+          onToast={onToast}
+        />
+      );
+    }
+
+    if (view === 'collaboration' && !isDetached) {
+      return (
+        <CollaborationWorkspace
+          projectId={space.id}
+          bridgeMode={bridgeMode}
+          onOpenTickets={
+            modules.tickets ? () => navigateOrSplitView('tickets', false) : undefined
+          }
           onToast={onToast}
         />
       );
@@ -975,6 +1011,20 @@ export function ProjectWorkspace({
             >
               <NotebookPen className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="max-w-[110px] truncate">{linkedGrimoire.name}</span>
+            </button>
+          )}
+          {!isDetached && (
+            <button
+              type="button"
+              aria-pressed={
+                activeMode === 'collaboration' || visibleUpperViews.has('collaboration')
+              }
+              onClick={(e) => navigateOrSplitView('collaboration', e.altKey)}
+              title="Équipe, Portail client & Synchronisation (⌘7 · ⌥+clic pour scinder côte à côte)"
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('collaboration')}`}
+            >
+              <Users className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Équipe</span>
             </button>
           )}
         </nav>
@@ -1302,6 +1352,11 @@ export function ProjectWorkspace({
           setJumpRelPath(null);
           setSelected(id);
         }}
+        onOpenCollaboration={
+          !isDetached
+            ? (split) => navigateOrSplitView('collaboration', Boolean(split))
+            : undefined
+        }
         onChanged={onConfigChanged}
         onToast={onToast}
       />

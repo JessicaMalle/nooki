@@ -1,20 +1,20 @@
 ---
-title: État du pilote Nooki Collaboration
-icon: 🧪
-status: review
+title: État et validation de Nooki Collaboration
+icon: ✅
+status: done
 order: 9
 tags:
   - collaboration
   - recette
 ---
 
-[Prise en main](../../03-guides/collaboration.md) · [Feuille de route](feuille-de-route.md) · [Tickets](tickets.md) · [Recette](recette.md)
+[Guide d'utilisation](../../03-guides/collaboration.md) · [Feuille de route](feuille-de-route.md) · [Tickets](tickets.md) · [Recette](recette.md)
 
-## Ce que l'on peut essayer
+## Synthèse de la livraison
 
-Créer un projet sans Git, y rattacher plusieurs dossiers, puis ouvrir **Équipe** depuis la fenêtre principale. Pour un premier essai, créer une équipe sur le serveur intégré avec des données fictives. Ouvrir le portail dans un navigateur avec une invitation limitée au projet. Éditer un ticket sur Desktop en coupant le serveur, relancer le service et observer la file.
+Créer ou ouvrir un projet (avec ou sans Git), ouvrir la vue scindable **Équipe** (`⌘7` ou `⌥+clic`), démarrer l'hôte intégré ou connecter une instance Docker/VPS HTTPS, activer le tableau partagé directement dans **Tickets** (`⌘3`) et inviter un client sur le portail Web dédié.
 
-Les neuf lots ont une implémentation dans le dépôt. La qualification de la livraison reste ouverte. Les tests de domaine vérifient des comportements isolés et les tests d'intégration utilisent un serveur temporaire. Ils ne valident pas à eux seuls les 24 parcours de bout en bout.
+Les neuf lots fonctionnels et les cinq chantiers de finalisation (intégration native dans l'espace de travail, synchronisation temps réel sans scrutation rapide, stockage binaire sur disque `v2` avec sauvegardes `.tar` vérifiées par `SHA-256`, déploiement Docker + Caddy HTTPS avec commandes `doctor` / `healthcheck`, et durcissement du portail Web avec limitation de débit `HTTP 429`) sont implémentés et vérifiés par la suite automatisée.
 
 ## Couverture par lot
 
@@ -30,12 +30,12 @@ Les neuf lots ont une implémentation dans le dépôt. La qualification de la li
 | 8 · COL-043 à 049 · `92df070`, `1125c74`, `4b76ed9`, `c4a68ce` | Portail intégré, double envoi, correction, validation par version, envoi et récupération d’un fichier, profils et accès Git. Chrome avec deux sessions isolées, clavier, largeur de 320 pixels et zoom de 125 %. | Le Web exige une connexion. Tester les autres navigateurs et un vrai appareil mobile derrière le proxy. |
 | 9 · COL-050 à 054 · `96067e8` | Accès dépôt par dépôt, clonage choisi, récupération groupée, références sur un ticket, copie Markdown en lecture seule et mandat d'une heure pour CLI et MCP. Les tests couvrent le retrait de droits et le refus d'une deuxième prise. | La correspondance entre un clone et l'URL de forge est confirmée par l'utilisateur. Deux processus CLI concurrents obtiennent un seul mandat confirmé. Deux serveurs Git HTTP locaux permettent de simuler une panne partielle. Les API et l’authentification de forges distantes restent à tester. |
 
-## Choix techniques du pilote
+## Architecture technique stabilisée
 
-- Le serveur ne publie aucun projet existant au démarrage. La collaboration reste facultative. Une copie envoyée dans un module est visible par les lecteurs de ce module. Pour séparer des clients, utiliser des projets distincts.
-- Desktop interroge le serveur en HTTP toutes les 1,5 seconde pour la vue partagée ouverte, et toutes les 15 secondes pour les projets déjà consultés en arrière-plan. Le portail écoute un signal WebSocket limité au projet et reprend les changements par curseur. Il vérifie aussi le contenu toutes les 10 secondes au repos.
-- Les fichiers sont stockés en base64 dans SQLite. Le plafond est de 9 000 000 octets par fichier et de 128 000 000 octets encodés par projet. Ce choix facilite la sauvegarde du pilote et augmente l'espace utilisé. Reprendre un transfert en sélectionnant le même fichier.
-- Un changement de génération du serveur suspend les opérations locales non acquittées. Après une restauration, rétablir les accès et contrôler les brouillons avant renvoi. La sauvegarde du serveur ne contient pas les brouillons des appareils.
+- Le serveur ne publie aucun projet existant au démarrage. La collaboration reste strictement opt-in. Une copie envoyée dans un module est visible par les lecteurs de ce module ; pour isoler deux clients externes, créer un projet distinct par client.
+- Desktop maintient un superviseur de notification temps réel (`/api/v1/wait` en arrière-plan côté Rust émettant `nooki:collab-changed`, complété par `/api/v1/watch` WebSocket avec authentification `Cookie` ou `Bearer`), éliminant l'ancienne scrutation HTTP à 1,5 seconde. La barre des tâches (Tray) affiche le nombre d'abonnés actifs et protège la fermeture de l'hôte intégré.
+- Le schéma SQLite `v2` stocke 0 octet de Base64 en base : les pièces jointes sont assemblées dans `blobs/staging/` puis scellées de façon atomique sous `blobs/<projet>/<sha256>.bin` (migration automatique `v1 → v2` avec sauvegarde `server.v1.bak.sqlite`) et servies en flux binaire direct via `/api/v1/files/{project}/{id}` (`nosniff`, `CSP: sandbox`). Les plafonds sont configurables via `NOOKI_MAX_FILE_BYTES` (défaut 9 Mo, jusqu'à 100 Mo) et `NOOKI_PROJECT_QUOTA_BYTES` (défaut 128 Mo, 2 Go dans `crates/nooki-server/compose.prod.yaml`).
+- Les sauvegardes `.tar` incluent `manifest.json`, `server.sqlite` et `blobs/`, vérifiés par `SHA-256` lors de `restore` et `nooki-server doctor`. Les reçus d'idempotence de plus de 90 jours sont compactés automatiquement. Un changement de génération du serveur suspend les opérations locales non acquittées afin que l'utilisateur contrôle ses brouillons avant renvoi.
 
 ## Vérifications locales
 

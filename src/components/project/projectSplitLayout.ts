@@ -7,6 +7,7 @@ export type ProjectLayoutPresetId =
   | 'doc_terminal'
   | 'doc_git_terminal'
   | 'tickets_terminal'
+  | 'tickets_collaboration'
   | 'doc_tickets'
   | 'git_terminal';
 
@@ -275,6 +276,36 @@ export function buildPresetProjectLayout(
       bottomTerminalOpen: hasTerminal,
       bottomTerminalRatio: 0.36,
       lastNonTerminalView: top.view,
+    };
+  }
+
+  if (preset === 'tickets_collaboration') {
+    const firstView = pickBestView(['tickets', 'docs', 'tasks'], allowed, fallback);
+    const secondView = allowed.has('collaboration') && firstView !== 'collaboration'
+      ? 'collaboration'
+      : pickBestView(
+          ['docs', 'tasks', 'git'].filter((v) => v !== firstView) as ProjectTabMode[],
+          allowed,
+          firstView
+        );
+    const first = createProjectLeaf(firstView);
+    if (secondView === firstView) {
+      return createInitialProjectLayout(firstView);
+    }
+    const second = createProjectLeaf(secondView);
+    return {
+      root: {
+        type: 'split',
+        id: nextNodeId('proj-split'),
+        direction: 'horizontal',
+        ratio: 0.54,
+        first,
+        second,
+      },
+      focusedPaneId: first.paneId,
+      bottomTerminalOpen: false,
+      bottomTerminalRatio: DEFAULT_BOTTOM_TERMINAL_RATIO,
+      lastNonTerminalView: first.view,
     };
   }
 

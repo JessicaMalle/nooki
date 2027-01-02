@@ -11,6 +11,7 @@ interface Props {
   selected: string;
   readOnly: boolean;
   onSelect: (id: string) => void;
+  onOpenCollaboration?: (split?: boolean) => void;
   onChanged: () => void;
   onToast: (message: string) => void;
 }
@@ -22,6 +23,7 @@ export function ProjectRoots({
   selected,
   readOnly,
   onSelect,
+  onOpenCollaboration,
   onChanged,
   onToast,
 }: Props) {
@@ -103,7 +105,9 @@ export function ProjectRoots({
       <span className="ml-auto truncate text-[var(--text-muted)]">
         Tickets et tâches communs au projet
       </span>
-      {!readOnly && <Collaboration projectId={project.id} />}
+      {!readOnly && (
+        <Collaboration projectId={project.id} onOpenWorkspace={onOpenCollaboration} />
+      )}
     </div>
   );
 }

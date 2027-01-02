@@ -9,6 +9,7 @@ import {
   NotebookPen,
   Rows2,
   Terminal as TerminalIcon,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -58,6 +59,8 @@ function getViewIcon(view: ProjectTabMode) {
       return TerminalIcon;
     case 'linked_notes':
       return NotebookPen;
+    case 'collaboration':
+      return Users;
   }
 }
 

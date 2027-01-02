@@ -114,13 +114,16 @@ pub fn setup_tray(
                 let Ok(service) = host.0.try_lock() else {
                     return;
                 };
-                if service.is_some() {
+                if let Some(running) = service.as_ref() {
                     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+                    let subs = running.active_subscribers();
+                    let origin = running.origin.clone();
+                    drop(service);
                     let handle = app.clone();
                     app.dialog()
-                        .message(
-                            "Quitter interrompt la synchronisation de l’équipe et l’accès Web.",
-                        )
+                        .message(format!(
+                            "Le serveur collaboratif Nooki est actif sur {origin} ({subs} flux temps réel connecté(s)). Quitter interrompt la synchronisation de l’équipe et l’accès Web."
+                        ))
                         .title("Nooki Server")
                         .buttons(MessageDialogButtons::OkCancelCustom(
                             "Arrêter et quitter".into(),
@@ -128,6 +131,22 @@ pub fn setup_tray(
                         ))
                         .show(move |confirmed| {
                             if confirmed {
+                                if let Some(cw) =
+                                    handle.try_state::<Arc<crate::commands::collab::CollabWatchers>>()
+                                {
+                                    cw.stop_all();
+                                }
+                                if let Some(s) = handle.try_state::<Arc<SshManager>>() {
+                                    s.disconnect_all_blocking_safe();
+                                }
+                                if let Some(t) = handle.try_state::<Arc<TerminalManager>>() {
+                                    t.close_all();
+                                }
+                                if let Some(w) =
+                                    handle.try_state::<crate::watcher::MultiSpaceWatcher>()
+                                {
+                                    w.stop_all();
+                                }
                                 tauri::async_runtime::spawn(async move {
                                     let host = handle.state::<crate::commands::collab::Host>();
                                     if let Some(server) = host.0.lock().await.take() {
@@ -138,6 +157,10 @@ pub fn setup_tray(
                             }
                         });
                     return;
+                }
+                drop(service);
+                if let Some(cw) = app.try_state::<Arc<crate::commands::collab::CollabWatchers>>() {
+                    cw.stop_all();
                 }
                 if let Some(s) = app.try_state::<Arc<SshManager>>() {
                     s.disconnect_all_blocking_safe();
@@ -179,5 +202,15 @@ pub fn refresh_tray_menu(app: &AppHandle, modules: &ModulesConfig) {
         if let Ok(menu) = build_tray_menu(app, modules) {
             let _ = tray.set_menu(Some(menu));
         }
+    }
+}
+
+pub fn set_tray_host_status(app: &AppHandle, origin: Option<&str>) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let tip = match origin {
+            Some(addr) => format!("Nooki · Serveur Équipe actif ({addr})"),
+            None => "Nooki".to_string(),
+        };
+        let _ = tray.set_tooltip(Some(tip));
     }
 }

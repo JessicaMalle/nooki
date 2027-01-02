@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { synchronize, rememberScope } from './sync';
+import { onCollabSignal, synchronize, rememberScope } from './sync';
 import { LocalCopies } from './LocalCopies';
 import { action, primary } from '@/components/forge/ConnectAccount';
 import {
@@ -322,16 +322,25 @@ export function SharedWork({
         if (active) void sync();
       });
     const release = rememberScope(scope, connection.device);
-    const timer = setInterval(() => void sync(), 1500);
+    const unlistenPush = onCollabSignal((payload) => {
+      if (
+        (!payload.project || payload.project === project) &&
+        (!payload.origin || payload.origin === connection.origin)
+      ) {
+        void sync();
+      }
+    });
+    const timer = setInterval(() => void sync(), 30000);
     const reconnect = () => void sync(true);
     window.addEventListener('online', reconnect);
     return () => {
       active = false;
       release();
+      unlistenPush();
       clearInterval(timer);
       window.removeEventListener('online', reconnect);
     };
-  }, [scope, sync, connection.device]);
+  }, [scope, sync, connection.device, connection.origin, project]);
   const save: Save = async (record) => {
     const parents = [
       record.fields.parent,

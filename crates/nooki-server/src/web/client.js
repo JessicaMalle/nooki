@@ -257,9 +257,19 @@ function chatForm(parent, level) {
   });
 }
 async function fileDownload(r) {
-  const { data } = await request('download', { id: r.id });
+  let blob;
+  const direct = await fetch(
+    '/api/v1/files/' + encodeURIComponent(project) + '/' + encodeURIComponent(r.id),
+    { cache: 'no-store', redirect: 'error' }
+  ).catch(() => null);
+  if (direct?.ok) {
+    blob = await direct.blob();
+  } else {
+    const { data } = await request('download', { id: r.id });
+    blob = new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]);
+  }
   const a = node('a');
-  a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
+  a.href = URL.createObjectURL(blob);
   a.download = r.fields.title.replace(/[\\/]/g, '-');
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
@@ -339,16 +349,22 @@ function renderRecord(parent, r, level) {
     if (file) tools.append(button('Télécharger ' + file.fields.title, () => fileDownload(file)));
   }
   if (tab === 'portal' && f.type === 'delivery') {
-    article.append(
-      node(
-        'p',
-        f.decision === 'accepted'
-          ? 'Validé'
-          : f.decision === 'changes'
-            ? 'Modifications demandées'
-            : 'En attente de validation'
-      )
+    const status = node(
+      'p',
+      f.decision === 'accepted'
+        ? 'Validé'
+        : f.decision === 'changes'
+          ? 'Modifications demandées'
+          : 'En attente de validation'
     );
+    status.className =
+      'status-pill ' +
+      (f.decision === 'accepted'
+        ? 'status-ok'
+        : f.decision === 'changes'
+          ? 'status-warn'
+          : '');
+    article.append(status);
     if (f.feedback) article.append(node('p', f.feedback));
     if (f.reviewedAt)
       article.append(
@@ -617,6 +633,17 @@ function render() {
   }
   const level = policy.archived ? 1 : policy.rights[tab];
   content.append(node('h1', labels[tab]));
+  if (!policy.owner && available.length === 1 && tab === 'portal') {
+    const banner = node('div');
+    banner.className = 'portal-banner';
+    banner.append(
+      node(
+        'p',
+        'Espace invité dédié : suivez les livrables publiés, validez une version ou transmettez une demande à l’équipe.'
+      )
+    );
+    content.append(banner);
+  }
   const alerts = records.filter((r) => notices.ids.includes(r.id));
   const inbox = details(
     content,

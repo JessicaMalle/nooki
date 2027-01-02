@@ -19,6 +19,7 @@ pub fn endpoint(origin: &str) -> Result<Url> {
 pub struct Client {
     http: reqwest::Client,
     actions: Url,
+    wait_url: Url,
 }
 
 impl Client {
@@ -44,7 +45,33 @@ impl Client {
         Ok(Self {
             http,
             actions: base.join("/api/v1/actions").map_err(err)?,
+            wait_url: base.join("/api/v1/wait").map_err(err)?,
         })
+    }
+    pub async fn wait_for_change(
+        &self,
+        token: &str,
+        project: &str,
+        cursor: &str,
+    ) -> Result<String> {
+        let response = self
+            .http
+            .post(self.wait_url.clone())
+            .timeout(std::time::Duration::from_secs(55))
+            .bearer_auth(token)
+            .json(&json!({
+                "protocol": PROTOCOL,
+                "project": project,
+                "cursor": cursor,
+            }))
+            .send()
+            .await
+            .map_err(|_| "Serveur indisponible")?;
+        if !response.status().is_success() {
+            return Err("Session expirée".into());
+        }
+        let reply: Value = response.json().await.map_err(|_| "Réponse incompatible")?;
+        Ok(reply["signal"].as_str().unwrap_or("idle").to_owned())
     }
     pub async fn request(&self, token: &str, mut body: Value) -> Result<Value> {
         if !body.is_object() {

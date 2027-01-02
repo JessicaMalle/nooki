@@ -1,10 +1,27 @@
 use crate::{
     access::{Access, DENIED},
-    journal,
+    blobs, journal,
 };
 use nooki_collab::{err, Change, Page, Record, Result, PROTOCOL};
 use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
+use std::path::Path;
+
+pub fn max_file_encoded_bytes() -> i64 {
+    std::env::var("NOOKI_MAX_FILE_BYTES")
+        .ok()
+        .and_then(|s| s.parse::<i64>().ok())
+        .filter(|n| (1_000_000..=256_000_000).contains(n))
+        .unwrap_or(12_000_000)
+}
+
+pub fn project_quota_bytes() -> i64 {
+    std::env::var("NOOKI_PROJECT_QUOTA_BYTES")
+        .ok()
+        .and_then(|s| s.parse::<i64>().ok())
+        .filter(|n| (10_000_000..=10_000_000_000).contains(n))
+        .unwrap_or(128_000_000)
+}
 
 fn module(r: &Record) -> &str {
     match r.kind.as_str() {
@@ -42,6 +59,7 @@ fn visible(access: &Access, r: &Record, user: &str) -> bool {
 
 fn validate(
     tx: &Transaction<'_>,
+    data_dir: &Path,
     project: &str,
     user: &str,
     access: &Access,
@@ -186,7 +204,7 @@ fn validate(
                 dependencies: vec![],
             };
             journal::append(tx, project, user, &op, |t, old| {
-                validate(tx, project, user, access, t, old)
+                validate(tx, data_dir, project, user, access, t, old)
             })?;
         } else if !access.owner {
             return Err(DENIED.into());
@@ -252,31 +270,35 @@ fn validate(
         );
     }
     if r.kind == "file" {
-        use base64::Engine;
         if old.is_some() {
             return Err("Fichier incomplet ou déjà publié".into());
         }
-        let data: String = tx
+        let (size, received, raw_size, finalized): (i64, i64, i64, i64) = tx
             .query_row(
-                "SELECT data FROM blobs WHERE project=? AND id=? AND owner=? AND length(data)=size",
+                "SELECT size, received, raw_size, finalized FROM blobs WHERE project=? AND id=? AND owner=?",
                 params![project, r.id, user],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .map_err(|_| "Fichier incomplet")?;
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(data)
-            .map_err(|_| "Contenu invalide")?;
-        let hash = ring::digest::digest(&ring::digest::SHA256, &bytes)
-            .as_ref()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
-        if r.id != hash || bytes.is_empty() {
-            return Err("Empreinte du fichier incorrecte".into());
+        if finalized == 1 {
+            if raw_size <= 0 || !blobs::blob_path(data_dir, project, &r.id)?.is_file() {
+                return Err("Fichier incomplet".into());
+            }
+            r.fields.insert("hash".into(), r.id.clone().into());
+            r.fields.insert("size".into(), raw_size.to_string().into());
+        } else {
+            if received != size {
+                return Err("Fichier incomplet".into());
+            }
+            let (hash, raw_len) = blobs::finalize_staging_to_blob(data_dir, project, &r.id, size)?;
+            tx.execute(
+                "UPDATE blobs SET data='', raw_size=?, finalized=1, updated=unixepoch() WHERE project=? AND id=?",
+                params![raw_len as i64, project, r.id],
+            )
+            .map_err(err)?;
+            r.fields.insert("hash".into(), hash.into());
+            r.fields.insert("size".into(), raw_len.to_string().into());
         }
-        r.fields.insert("hash".into(), hash.into());
-        r.fields
-            .insert("size".into(), bytes.len().to_string().into());
     }
     if r.kind == "task" {
         if let Some(ticket) = r
@@ -333,6 +355,7 @@ fn validate(
 
 pub fn mutate(
     tx: &Transaction<'_>,
+    data_dir: &Path,
     project: &str,
     user: &str,
     access: &Access,
@@ -375,13 +398,45 @@ pub fn mutate(
         if edit.kind == "portal" && old.is_some_and(|o| o.revision != edit.revision) {
             return Err("Nouvelle version disponible. Actualise avant de valider.".into());
         }
-        validate(tx, project, user, access, r, old)
+        validate(tx, data_dir, project, user, access, r, old)
     })?;
     serde_json::to_value(outcome).map_err(err)
 }
 
+pub fn read_authorized_file_bytes(
+    tx: &Transaction<'_>,
+    data_dir: &Path,
+    project: &str,
+    user: &str,
+    access: &Access,
+    id: &str,
+) -> Result<(String, Vec<u8>)> {
+    let item = journal::read(tx, project, id, None)?
+        .filter(|r| !r.deleted && r.kind == "file" && visible(access, r, user))
+        .ok_or(DENIED)?;
+    let finalized: i64 = tx
+        .query_row(
+            "SELECT finalized FROM blobs WHERE project=? AND id=?",
+            params![project, id],
+            |r| r.get(0),
+        )
+        .map_err(|_| DENIED)?;
+    if finalized != 1 {
+        return Err(DENIED.into());
+    }
+    let title = item
+        .fields
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("attachment.bin")
+        .to_owned();
+    let bytes = blobs::read_blob_bytes(data_dir, project, id)?;
+    Ok((title, bytes))
+}
+
 pub fn content(
     tx: &Transaction<'_>,
+    data_dir: &Path,
     project: &str,
     user: &str,
     access: &Access,
@@ -393,9 +448,12 @@ pub fn content(
         if access.archived || access.level("file") < 3 || existing.is_some() {
             return Err(DENIED.into());
         }
+        blobs::safe_segment(project)?;
+        blobs::safe_segment(id)?;
+        let max_file = max_file_encoded_bytes();
         let size = input["size"]
             .as_i64()
-            .filter(|n| (1..=12_000_000).contains(n))
+            .filter(|n| (1..=max_file).contains(n))
             .ok_or("Fichier trop volumineux")?;
         let chunk = input["chunk"]
             .as_str()
@@ -405,29 +463,54 @@ pub fn content(
                         .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
             })
             .ok_or("Fragment invalide")?;
-        tx.execute("DELETE FROM blobs WHERE project=? AND updated<unixepoch()-86400 AND NOT EXISTS(SELECT 1 FROM events e WHERE e.project=blobs.project AND e.entity=blobs.id)",[project]).map_err(err)?;
         tx.execute(
-            "INSERT OR IGNORE INTO blobs VALUES(?,?,?,'',?,unixepoch())",
-            params![project, id, user, size],
+            "DELETE FROM blobs WHERE project=? AND finalized=0 AND updated<unixepoch()-86400 AND NOT EXISTS(SELECT 1 FROM events e WHERE e.project=blobs.project AND e.entity=blobs.id)",
+            [project],
         )
         .map_err(err)?;
+        let inserted = tx
+            .execute(
+                "INSERT OR IGNORE INTO blobs(project,id,owner,data,size,received,raw_size,finalized,updated) VALUES(?,?,?,'',?,0,0,0,unixepoch())",
+                params![project, id, user, size],
+            )
+            .map_err(err)?;
+        if inserted == 1 {
+            blobs::reset_staging(data_dir, project, id)?;
+        }
         let quota: i64 = tx
             .query_row(
-                "SELECT sum(size) FROM blobs WHERE project=?",
+                "SELECT COALESCE(sum(size),0) FROM blobs WHERE project=?",
                 [project],
                 |r| r.get(0),
             )
             .map_err(err)?;
-        if quota > 128_000_000 {
+        if quota > project_quota_bytes() {
+            if inserted == 1 {
+                let _ = blobs::reset_staging(data_dir, project, id);
+            }
             return Err("Quota du projet atteint".into());
         }
-        let offset: i64 = tx
+        let (db_offset, finalized): (i64, i64) = tx
             .query_row(
-                "SELECT length(data) FROM blobs WHERE project=? AND id=? AND owner=? AND size=?",
+                "SELECT received, finalized FROM blobs WHERE project=? AND id=? AND owner=? AND size=?",
                 params![project, id, user, size],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(|_| DENIED)?;
+        if finalized != 0 {
+            return Err(DENIED.into());
+        }
+        let disk_offset = blobs::staging_len(data_dir, project, id)?;
+        let offset = if disk_offset == db_offset {
+            db_offset
+        } else {
+            // Crash between disk append and SQLite commit: truncate staging back to committed db_offset
+            let stage_path = blobs::staging_path(data_dir, project, id)?;
+            if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&stage_path) {
+                let _ = f.set_len(db_offset.max(0) as u64);
+            }
+            db_offset.min(disk_offset)
+        };
         if input["offset"] != offset {
             return Ok(json!({"offset":offset}));
         }
@@ -435,24 +518,29 @@ pub fn content(
         if end > size {
             return Err("Taille dépassée".into());
         }
+        let written_end = blobs::append_staging_chunk(data_dir, project, id, offset, chunk)?;
         tx.execute(
-            "UPDATE blobs SET data=data||?,updated=unixepoch() WHERE project=? AND id=?",
-            params![chunk, project, id],
+            "UPDATE blobs SET received=?, updated=unixepoch() WHERE project=? AND id=?",
+            params![written_end, project, id],
         )
         .map_err(err)?;
-        return Ok(json!({"offset":end}));
+        return Ok(json!({"offset":written_end}));
     }
     let item = existing
         .filter(|r| !r.deleted && visible(access, r, user))
         .ok_or(DENIED)?;
     if input["action"] == "download" && item.kind == "file" {
-        let data: String = tx
+        let finalized: i64 = tx
             .query_row(
-                "SELECT data FROM blobs WHERE project=? AND id=? AND size=length(data)",
+                "SELECT finalized FROM blobs WHERE project=? AND id=?",
                 [project, id],
                 |row| row.get(0),
             )
             .map_err(|_| DENIED)?;
+        if finalized != 1 {
+            return Err(DENIED.into());
+        }
+        let data = blobs::read_blob_base64(data_dir, project, id)?;
         return Ok(json!({"data":data}));
     }
     if input["action"] == "history" && matches!(item.kind.as_str(), "page" | "note" | "portal") {
