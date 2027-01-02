@@ -827,23 +827,22 @@ function ConnectionWorkspace({
 
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--bg-canvas)]">
-      {/* Uniform h-[52px] 3-column Header */}
+      {/* Uniform h-[52px] collision-proof Header */}
       <header
-        className="h-[52px] px-4 border-b grid items-center gap-3 shrink-0 select-none"
+        className="nooki-workspace-header h-[52px] px-3.5 border-b shrink-0 select-none"
         style={{
-          gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
           <Server className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
           <span className="font-semibold text-[13.5px] tracking-tight truncate">
             {activeHost ? activeHost.name : 'Serveurs & SSH'}
           </span>
           {activeHost && (
             <span
-              className="inline-flex items-center gap-1.5 text-[10.5px] px-2 py-0.5 rounded-full font-medium shrink-0"
+              className="nooki-header-kbd inline-flex items-center gap-1.5 text-[10.5px] px-2 py-0.5 rounded-full font-medium shrink-0"
               style={{
                 backgroundColor: isConnected
                   ? 'rgba(16, 185, 129, 0.14)'
@@ -881,7 +880,7 @@ function ConnectionWorkspace({
         {/* Center Finder View Switcher */}
         <nav
           aria-label="Mode d’affichage Finder SSH"
-          className="inline-flex p-1 rounded-xl border text-xs justify-self-center"
+          className="nooki-header-nav inline-flex p-1 rounded-xl border text-xs justify-self-center gap-0.5"
           style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
         >
           {(
@@ -894,30 +893,34 @@ function ConnectionWorkspace({
             <button
               key={mode}
               type="button"
+              data-active={workspaceSection === 'finder' && viewMode === mode ? 'true' : undefined}
               aria-pressed={workspaceSection === 'finder' && viewMode === mode}
+              aria-label={label}
+              title={label}
               onClick={() => {
                 setWorkspaceSection('finder');
                 setViewMode(mode);
               }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+              className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 workspaceSection === 'finder' && viewMode === mode
                   ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">{label}</span>
+              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-tab-label">{label}</span>
             </button>
           ))}
         </nav>
 
-        <div className="flex items-center justify-end gap-1.5 justify-self-end">
+        <div className="flex items-center justify-end gap-1 shrink-0 justify-self-end">
           {isConnected && (
             <>
               <button
                 type="button"
                 onClick={() => setDualPaneOpen((o) => !o)}
                 title="Double panneau Local (Mac) ↔ Distant"
+                aria-label="Double panneau Local et Distant"
                 className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
                   dualPaneOpen
                     ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -930,6 +933,7 @@ function ConnectionWorkspace({
                 type="button"
                 onClick={() => setSearchModalOpen(true)}
                 title="Recherche distante (rg / find)"
+                aria-label="Recherche distante"
                 className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] cursor-pointer transition-colors"
               >
                 <Search className="w-4 h-4" />
@@ -941,14 +945,15 @@ function ConnectionWorkspace({
                   setWorkspaceSection('admin');
                 }}
                 title="Gestion Git distante du dossier courant"
-                className={`h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                aria-label="Git distant"
+                className={`min-w-8 h-8 px-2 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
                   workspaceSection === 'admin' && adminInitialTab === 'git'
                     ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
                 }`}
               >
                 <GitBranch className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden lg:inline">Git</span>
+                <span className="nooki-header-label-lg">Git</span>
               </button>
               <button
                 type="button"
@@ -957,14 +962,15 @@ function ConnectionWorkspace({
                   setWorkspaceSection((s) => (s === 'admin' ? 'finder' : 'admin'));
                 }}
                 title="Administration serveur (Monitoring, systemd, Docker, Logs, Tunnels, Snippets, Disque, Audit)"
-                className={`h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                aria-label="Administration serveur"
+                className={`min-w-8 h-8 px-2 rounded-lg inline-flex items-center justify-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
                   workspaceSection === 'admin'
                     ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
                 }`}
               >
                 <Activity className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden lg:inline">Admin</span>
+                <span className="nooki-header-label-lg">Admin</span>
               </button>
             </>
           )}
@@ -973,6 +979,7 @@ function ConnectionWorkspace({
             type="button"
             onClick={() => setShowHidden((h) => !h)}
             title={showHidden ? 'Masquer les fichiers cachés' : 'Afficher les fichiers cachés'}
+            aria-label={showHidden ? 'Masquer les fichiers cachés' : 'Afficher les fichiers cachés'}
             className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
               showHidden
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -986,6 +993,7 @@ function ConnectionWorkspace({
             type="button"
             onClick={() => setTransferDrawerOpen((o) => !o)}
             title="File de transferts SFTP"
+            aria-label="File de transferts SFTP"
             className={`relative w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
               transferDrawerOpen
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -1008,6 +1016,7 @@ function ConnectionWorkspace({
               type="button"
               onClick={() => setTerminalOpen((o) => !o)}
               title="Terminal SSH synchronisé"
+              aria-label="Terminal SSH synchronisé"
               className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
                 terminalOpen
                   ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -1024,11 +1033,13 @@ function ConnectionWorkspace({
               setEditingHost(null);
               setHostModalOpen(true);
             }}
-            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold text-white cursor-pointer"
+            title="Ajouter un serveur SSH"
+            aria-label="Ajouter un serveur SSH"
+            className="min-w-8 h-8 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
             style={{ backgroundColor: 'var(--accent-strong)' }}
           >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            Serveur
+            <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="nooki-header-label-md">Serveur</span>
           </button>
         </div>
       </header>

@@ -92,7 +92,7 @@ function ArchiveTabDropButton({
       aria-pressed={active}
       data-testid="sanctuary-tab-archive"
       onClick={onClick}
-      className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+      className={`nooki-header-tab nooki-a11y-focus py-1 rounded-lg font-medium transition-all cursor-pointer ${
         isOver
           ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-2 ring-[var(--accent)]'
           : isValidTarget
@@ -272,22 +272,21 @@ export function SanctuaryView({
         background: 'radial-gradient(circle at 80% 10%, var(--zen-glow), transparent 45%), var(--bg-zen)',
       }}
     >
-      {/* Calm Zen Header — uniform h-[52px] 3-column grid */}
+      {/* Calm Zen Header — uniform h-[52px] collision-proof grid */}
       <header
-        className="h-[52px] px-5 border-b grid items-center gap-3 shrink-0 select-none"
+        className="nooki-workspace-header h-[52px] px-4 border-b shrink-0 select-none"
         style={{
-          gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
           <Moon className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
           <span className="font-semibold text-[13.5px] tracking-tight truncate">
             Sas de décharge mentale
           </span>
           <span
-            className="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
+            className="nooki-header-kbd px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
             style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
           >
             {openEntries.length} à trier
@@ -296,7 +295,7 @@ export function SanctuaryView({
 
         <nav
           aria-label="Vues du Sas"
-          className="inline-flex p-1 rounded-xl border text-xs justify-self-center"
+          className="nooki-header-nav inline-flex p-1 rounded-xl border text-xs justify-self-center gap-0.5"
           style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
         >
           {(
@@ -310,7 +309,7 @@ export function SanctuaryView({
               type="button"
               aria-pressed={tab === id}
               onClick={() => setTab(id)}
-              className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+              className={`nooki-header-tab nooki-a11y-focus py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 tab === id
                   ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -332,16 +331,17 @@ export function SanctuaryView({
           />
         </nav>
 
-        <div className="flex items-center justify-end gap-1.5 justify-self-end">
+        <div className="flex items-center justify-end gap-1.5 shrink-0 justify-self-end">
           {!isStandaloneWindow && onDetachZen && (
             <button
               type="button"
               onClick={onDetachZen}
               title="Ouvrir le Sas dans une fenêtre Zen séparée"
-              className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+              aria-label="Ouvrir le Sas dans une fenêtre Zen séparée"
+              className="min-w-8 h-8 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-              <span>Fenêtre Zen</span>
+              <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+              <span className="nooki-header-label-md">Fenêtre Zen</span>
             </button>
           )}
         </div>

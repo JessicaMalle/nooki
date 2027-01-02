@@ -27,6 +27,7 @@ import {
   PanelLeftOpen,
   Pencil,
   Plus,
+  Search,
   Server,
   Settings,
   Sparkles,
@@ -1391,45 +1392,67 @@ export function NookiRail({
         borderColor: 'var(--border-subtle)',
       }}
     >
-      {/* Top Nooki Brand Bar */}
+      {/* Top Nooki Brand Bar + Global Universal Search */}
       {isExpanded ? (
-        <div className="w-full px-3 pb-3 flex items-center justify-between gap-2 shrink-0">
+        <div className="w-full px-3 pb-2.5 flex flex-col gap-2 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <NookiIcon
+                alt="Nooki"
+                className="w-7 h-7 rounded-lg block object-cover shrink-0 shadow-xs ring-1 ring-black/10 dark:ring-white/15"
+              />
+              <span className="text-[13.5px] font-bold tracking-tight leading-none truncate">
+                Nooki
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleRailExpanded}
+              aria-label="Réduire la barre latérale"
+              title="Réduire la barre latérale (⌘\)"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+            >
+              <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={onOpenPalette}
             aria-label="Recherche universelle (⌘K)"
-            className="flex-1 min-w-0 flex items-center gap-2.5 p-1 -ml-1 rounded-xl hover:bg-[var(--bg-hover)] transition-colors cursor-pointer text-left"
+            title="Recherche universelle & Commandes (⌘K)"
+            className="nooki-a11y-focus w-full h-8 px-2.5 rounded-xl border flex items-center gap-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shadow-2xs"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
           >
-            <NookiIcon
-              alt="Nooki"
-              className="w-8 h-8 rounded-lg block object-cover shrink-0 shadow-xs ring-1 ring-black/10 dark:ring-white/15"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-bold tracking-tight leading-none">Nooki</div>
-              <div className="text-[10px] text-[var(--text-muted)] mt-0.5 truncate">
-                Recherche · ⌘K
-              </div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleRailExpanded}
-            aria-label="Réduire la barre latérale"
-            title="Réduire la barre latérale (⌘\)"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
-          >
-            <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+            <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="flex-1 text-left truncate">Rechercher…</span>
+            <kbd
+              className="px-1.5 py-0.5 rounded-md border font-mono text-[10px] leading-none text-[var(--text-muted)] shrink-0"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                backgroundColor: 'var(--bg-canvas)',
+              }}
+            >
+              ⌘K
+            </kbd>
           </button>
         </div>
       ) : (
         <div className="w-full flex flex-col items-center gap-2 pb-2.5 shrink-0">
+          <div className="w-10 h-10 rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15">
+            <NookiIcon alt="Nooki" className="w-full h-full block object-cover" />
+          </div>
+
           <button
             type="button"
             onMouseEnter={(e) =>
               showTooltipFor(
-                'brand',
-                { kind: 'simple', title: 'Nooki — Recherche & Commandes', shortcut: '⌘K' },
+                'search',
+                { kind: 'simple', title: 'Recherche universelle & Commandes', shortcut: '⌘K' },
                 e.currentTarget
               )
             }
@@ -1439,9 +1462,10 @@ export function NookiRail({
               onOpenPalette();
             }}
             aria-label="Recherche universelle (⌘K)"
-            className="w-10 h-10 rounded-xl overflow-hidden shadow-sm ring-1 ring-black/10 dark:ring-white/15 transition-opacity hover:opacity-90 cursor-pointer"
+            className="nooki-a11y-focus w-10 h-8 rounded-xl border flex items-center justify-center bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors cursor-pointer shadow-2xs"
+            style={{ borderColor: 'var(--border-subtle)' }}
           >
-            <NookiIcon alt="Nooki" className="w-full h-full block object-cover" />
+            <Search className="w-4 h-4" aria-hidden="true" />
           </button>
 
           <button
@@ -1456,8 +1480,7 @@ export function NookiRail({
             onMouseLeave={hideTooltip}
             onClick={toggleRailExpanded}
             aria-label="Agrandir la barre latérale"
-            className="w-10 h-7 rounded-lg border flex items-center justify-center bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors cursor-pointer shadow-2xs"
-            style={{ borderColor: 'var(--border-subtle)' }}
+            className="w-10 h-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
           >
             <PanelLeftOpen className="w-4 h-4" aria-hidden="true" />
           </button>

@@ -143,20 +143,19 @@ function ForgePanel({
 
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--bg-canvas)]">
-      {/* Forge Header — uniform h-[52px] 3-column grid */}
+      {/* Forge Header — uniform h-[52px] collision-proof grid */}
       <header
-        className="h-[52px] px-5 border-b grid items-center gap-3 shrink-0 select-none"
+        className="nooki-workspace-header h-[52px] px-4 border-b shrink-0 select-none"
         style={{
-          gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
           <Globe className="w-4 h-4 text-[var(--accent)] shrink-0" aria-hidden="true" />
-          <span className="font-semibold text-[13.5px] tracking-tight">Forge</span>
+          <span className="font-semibold text-[13.5px] tracking-tight truncate">Forge</span>
           {hasGitNook && (
-            <span className="text-[11px] font-mono text-[var(--text-muted)] truncate hidden xl:inline">
+            <span className="nooki-header-label-wide text-[11px] font-mono text-[var(--text-muted)] truncate">
               {config.gitnook.url}
             </span>
           )}
@@ -164,7 +163,7 @@ function ForgePanel({
 
         <nav
           aria-label="Onglets Forge"
-          className="inline-flex p-1 rounded-xl border text-xs justify-self-center"
+          className="nooki-header-nav inline-flex p-1 rounded-xl border text-xs justify-self-center gap-0.5"
           style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
         >
           {(
@@ -179,7 +178,7 @@ function ForgePanel({
               type="button"
               aria-pressed={tab === id}
               onClick={() => setTab(id)}
-              className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+              className={`nooki-header-tab nooki-a11y-focus py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 tab === id
                   ? 'bg-[var(--bg-surface)] text-[var(--accent)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -190,16 +189,18 @@ function ForgePanel({
           ))}
         </nav>
 
-        <div className="flex items-center justify-end gap-1.5 justify-self-end">
+        <div className="flex items-center justify-end gap-1.5 shrink-0 justify-self-end">
           {tab === 'gitnook' && hasGitNook && (
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold text-white cursor-pointer"
+              title="Nouveau dépôt"
+              aria-label="Nouveau dépôt"
+              className="min-w-8 h-8 inline-flex items-center justify-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold text-white cursor-pointer"
               style={{ backgroundColor: 'var(--accent-strong)' }}
             >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              Nouveau dépôt
+              <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-label-md">Nouveau dépôt</span>
             </button>
           )}
 

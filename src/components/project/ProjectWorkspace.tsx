@@ -2,19 +2,22 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { listen } from '@/lib/windowEvents';
 import {
   BookOpen,
+  Check,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Columns2,
   ExternalLink,
   GitBranch,
   Kanban,
   LayoutGrid,
   Link2,
+  MoreHorizontal,
   NotebookPen,
   Palette,
   PanelBottom,
   Pencil,
   Rows2,
-  Search,
   Server,
   Terminal as TerminalIcon,
   Users,
@@ -289,9 +292,9 @@ export function ProjectWorkspace({
   const [terminalDraft, setTerminalDraft] = useState<TerminalExternalDraft | null>(null);
   const [activeTicketsCount, setActiveTicketsCount] = useState(0);
   const [lockedTicketsCount, setLockedTicketsCount] = useState(0);
-  const [linkMenuOpen, setLinkMenuOpen] = useState(false);
-  const [sshMenuOpen, setSshMenuOpen] = useState(false);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const [actionsSubView, setActionsSubView] = useState<'root' | 'ssh' | 'grimoire'>('root');
   const [sshPathDraft, setSshPathDraft] = useState('');
   const [activeTerminalCount, setActiveTerminalCount] = useState(0);
   const linkMenuRef = useRef<HTMLDivElement>(null);
@@ -337,18 +340,18 @@ export function ProjectWorkspace({
   }, [linkedSsh?.remote_path, space.id]);
 
   useEffect(() => {
-    if (!linkMenuOpen && !sshMenuOpen && !layoutMenuOpen) return;
+    if (!actionsMenuOpen && !layoutMenuOpen) return;
     const onDown = (e: MouseEvent) => {
       if (!linkMenuRef.current?.contains(e.target as Node)) {
-        setLinkMenuOpen(false);
-        setSshMenuOpen(false);
+        setActionsMenuOpen(false);
+        setActionsSubView('root');
         setLayoutMenuOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setLinkMenuOpen(false);
-        setSshMenuOpen(false);
+        setActionsMenuOpen(false);
+        setActionsSubView('root');
         setLayoutMenuOpen(false);
       }
     };
@@ -358,7 +361,7 @@ export function ProjectWorkspace({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [linkMenuOpen, sshMenuOpen, layoutMenuOpen]);
+  }, [actionsMenuOpen, layoutMenuOpen]);
 
   const upperLeaves = useMemo(() => listProjectLeaves(layout.root), [layout.root]);
   const focusedLeaf = useMemo(
@@ -852,19 +855,20 @@ export function ProjectWorkspace({
     return 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]';
   };
 
+  const hasLinkedIntegration = Boolean(linkedSshHost || linkedGrimoire);
+
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-      {/* Unified 3-column CSS Grid Header: center segmented switcher is mathematically centered */}
+      {/* Collision-proof, container-aware 3-column Header */}
       <header
-        className="h-[52px] px-4 border-b grid items-center gap-3 shrink-0 select-none"
+        className="nooki-workspace-header h-[52px] px-3.5 border-b shrink-0 select-none"
         style={{
-          gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        {/* Left: Project identity badge + name + short path */}
-        <div className="flex items-center gap-2.5 min-w-0">
+        {/* Left: Project identity badge + name + optional wide path */}
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
           <div
             className="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold shrink-0"
             style={{ backgroundColor: bg, color: fg }}
@@ -878,84 +882,83 @@ export function ProjectWorkspace({
           <div className="min-w-0 flex items-center gap-1.5">
             <span
               onDoubleClick={() => onRenameSpace?.()}
-              title={onRenameSpace ? 'Double-cliquer pour renommer projet / dossier' : undefined}
+              title={
+                onRenameSpace
+                  ? `${space.name} — double-cliquer pour renommer projet / dossier`
+                  : space.name
+              }
               className={`font-semibold text-[13.5px] tracking-tight truncate ${
                 onRenameSpace ? 'cursor-pointer hover:text-[var(--accent)] transition-colors' : ''
               }`}
             >
               {space.name}
             </span>
-            {onRenameSpace && (
-              <button
-                type="button"
-                onClick={onRenameSpace}
-                title="Renommer le projet ou son dossier sur le Mac"
-                aria-label="Renommer le projet ou son dossier"
-                className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer shrink-0"
-              >
-                <Pencil className="w-3 h-3" aria-hidden="true" />
-              </button>
-            )}
             <span
               title={managed ? 'Stockage privé Nooki' : target?.path}
-              className="text-[11px] font-mono text-[var(--text-muted)] truncate hidden xl:inline"
+              className="nooki-header-label-wide text-[11px] font-mono text-[var(--text-muted)] truncate"
             >
               {shortPath}
             </span>
           </div>
         </div>
 
-        {/* Center: True centered segmented mode switcher (Click = focus/switch, Option+Click = split!) */}
+        {/* Center: Adaptive segmented mode switcher (Click = focus/switch, Option+Click = split!) */}
         <nav
           aria-label="Vues du projet"
-          className="inline-flex items-center p-1 rounded-xl border text-xs justify-self-center gap-0.5"
+          className="nooki-header-nav inline-flex items-center p-1 rounded-xl border text-xs justify-self-center gap-0.5"
           style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
         >
           {modules.git && (
             <button
               type="button"
+              data-active={activeMode === 'git' ? 'true' : undefined}
               aria-pressed={activeMode === 'git' || visibleUpperViews.has('git')}
+              aria-label="Git"
               onClick={(e) => navigateOrSplitView('git', e.altKey)}
               title="Git (⌘1 · ⌥+clic pour scinder côte à côte)"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('git')}`}
+              className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('git')}`}
             >
-              <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Git</span>
+              <GitBranch className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-tab-label">Git</span>
             </button>
           )}
           {modules.docs && (
             <button
               type="button"
+              data-active={activeMode === 'docs' ? 'true' : undefined}
               aria-pressed={activeMode === 'docs' || visibleUpperViews.has('docs')}
+              aria-label="Docs"
               onClick={(e) => navigateOrSplitView('docs', e.altKey)}
               title="Documentation (⌘2 · ⌥+clic pour scinder côte à côte)"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('docs')}`}
+              className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('docs')}`}
             >
-              <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Docs</span>
+              <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-tab-label">Docs</span>
             </button>
           )}
           {modules.tickets && (
             <button
               type="button"
+              data-active={activeMode === 'tickets' ? 'true' : undefined}
               aria-pressed={activeMode === 'tickets' || visibleUpperViews.has('tickets')}
+              aria-label="Tickets"
               onClick={(e) => navigateOrSplitView('tickets', e.altKey)}
               title={
                 lockedTicketsCount > 0
                   ? `Tickets Kanban (⌘3) — ${lockedTicketsCount} ticket(s) pris en charge par un agent · ⌥+clic pour scinder`
                   : 'Tickets Kanban (⌘3 · ⌥+clic pour scinder côte à côte)'
               }
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('tickets')}`}
+              className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('tickets')}`}
             >
-              <Kanban className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Tickets</span>
+              <Kanban className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-tab-label">Tickets</span>
               {lockedTicketsCount > 0 ? (
                 <span
                   aria-label={`${lockedTicketsCount} ticket(s) verrouillé(s) par un agent`}
                   className="w-1.5 h-1.5 rounded-full bg-[var(--status-warning)] animate-pulse shrink-0"
                 />
               ) : activeTicketsCount > 0 ? (
-                <span className="px-1.5 py-0 rounded-full text-[10px] font-mono bg-[var(--accent-soft)] text-[var(--accent)]">
+                <span className="px-1.5 py-0 rounded-full text-[10px] font-mono bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
                   {activeTicketsCount}
                 </span>
               ) : null}
@@ -964,33 +967,39 @@ export function ProjectWorkspace({
           {modules.tasks && (
             <button
               type="button"
+              data-active={activeMode === 'tasks' ? 'true' : undefined}
               aria-pressed={activeMode === 'tasks' || visibleUpperViews.has('tasks')}
+              aria-label={bridgeMode ? 'Checklists' : 'Tâches'}
               onClick={(e) => navigateOrSplitView('tasks', e.altKey)}
               title="Checklists Markdown - [ ] du projet (⌘4 · ⌥+clic pour scinder)"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('tasks')}`}
+              className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('tasks')}`}
             >
-              <CheckSquare className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{bridgeMode ? 'Checklists' : 'Tâches'}</span>
+              <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-tab-label">
+                {bridgeMode ? 'Checklists' : 'Tâches'}
+              </span>
             </button>
           )}
           {modules.terminal && (
             <button
               type="button"
+              data-active={activeMode === 'terminal' ? 'true' : undefined}
               aria-pressed={
                 activeMode === 'terminal' ||
                 visibleUpperViews.has('terminal') ||
                 layout.bottomTerminalOpen
               }
+              aria-label="Terminal"
               onClick={(e) => navigateOrSplitView('terminal', e.altKey)}
               title={
                 activeTerminalCount > 0
                   ? `Terminal (⌘5 · ⌥+clic pour l'Étage Terminal) — ${activeTerminalCount} session(s) active(s)`
                   : 'Terminal (⌘5 · ⌥+clic pour ouvrir en Étage Terminal)'
               }
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('terminal')}`}
+              className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('terminal')}`}
             >
-              <TerminalIcon className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Terminal</span>
+              <TerminalIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-tab-label">Terminal</span>
               {activeTerminalCount > 0 && (
                 <span
                   aria-label={`${activeTerminalCount} session(s) active(s)`}
@@ -1002,36 +1011,44 @@ export function ProjectWorkspace({
           {modules.grimoires && linkedGrimoire && (
             <button
               type="button"
+              data-active={activeMode === 'linked_notes' ? 'true' : undefined}
               aria-pressed={
                 activeMode === 'linked_notes' || visibleUpperViews.has('linked_notes')
               }
+              aria-label={linkedGrimoire.name}
               onClick={(e) => navigateOrSplitView('linked_notes', e.altKey)}
               title={`Grimoire privé lié : ${linkedGrimoire.name} (⌘6 · ⌥+clic pour scinder)`}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('linked_notes')}`}
+              className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('linked_notes')}`}
             >
-              <NotebookPen className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="max-w-[110px] truncate">{linkedGrimoire.name}</span>
+              <NotebookPen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-tab-label max-w-[100px] truncate">
+                {linkedGrimoire.name}
+              </span>
             </button>
           )}
           {!isDetached && (
             <button
               type="button"
+              data-active={activeMode === 'collaboration' ? 'true' : undefined}
               aria-pressed={
                 activeMode === 'collaboration' || visibleUpperViews.has('collaboration')
               }
+              aria-label="Équipe"
               onClick={(e) => navigateOrSplitView('collaboration', e.altKey)}
               title="Équipe, Portail client & Synchronisation (⌘7 · ⌥+clic pour scinder côte à côte)"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('collaboration')}`}
+              className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('collaboration')}`}
             >
-              <Users className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Équipe</span>
+              <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-tab-label">Équipe</span>
             </button>
           )}
         </nav>
 
-        {/* Right: Multi-view Layouts, Étage Terminal toggle & utility toolbar */}
+        {/* Right: Focused primary controls + overflow menu for secondary project actions */}
         <div
           ref={linkMenuRef}
+          role="toolbar"
+          aria-label="Outils du projet"
           className="flex items-center justify-end gap-1 shrink-0 relative justify-self-end"
         >
           {/* 1-click Étage Terminal toggle */}
@@ -1042,36 +1059,37 @@ export function ProjectWorkspace({
               onClick={toggleBottomTerminal}
               title="Afficher / masquer l'Étage Terminal en bas du projet (⌃`)"
               aria-label="Afficher ou masquer l'Étage Terminal"
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs transition-colors cursor-pointer ${
+              className={`nooki-a11y-focus min-w-8 h-8 inline-flex items-center justify-center gap-1.5 px-2 rounded-lg text-xs transition-colors cursor-pointer ${
                 layout.bottomTerminalOpen
                   ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
               }`}
             >
-              <PanelBottom className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden 2xl:inline">Étage</span>
+              <PanelBottom className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="nooki-header-label-wide">Étage</span>
             </button>
           )}
 
           {/* 1-click Multi-View Layout Presets Menu */}
           <button
             type="button"
+            aria-haspopup="menu"
             aria-expanded={layoutMenuOpen}
             onClick={() => {
-              setLinkMenuOpen(false);
-              setSshMenuOpen(false);
+              setActionsMenuOpen(false);
+              setActionsSubView('root');
               setLayoutMenuOpen((v) => !v);
             }}
             title="Dispositions multi-vues (mélanger Docs, Git, Tickets et Étage Terminal)"
             aria-label="Dispositions multi-vues"
-            className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs transition-colors cursor-pointer ${
+            className={`nooki-a11y-focus min-w-8 h-8 inline-flex items-center justify-center gap-1.5 px-2 rounded-lg text-xs transition-colors cursor-pointer ${
               isMultiViewActive || layoutMenuOpen
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
             }`}
           >
-            <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden xl:inline">Vues</span>
+            <LayoutGrid className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="nooki-header-label-md">Vues</span>
           </button>
 
           {layoutMenuOpen && (
@@ -1154,190 +1172,296 @@ export function ProjectWorkspace({
             </div>
           )}
 
-          {!isDetached && (
-            <button
-              type="button"
-              onClick={onOpenSearch}
-              title="Recherche universelle (⌘K)"
-              className="hidden md:inline-flex items-center gap-2 h-8 px-2.5 rounded-lg border text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer mr-0.5"
-              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-canvas)' }}
-            >
-              <Search className="w-3 h-3" aria-hidden="true" />
-              <span className="hidden lg:inline">Rechercher…</span>
-              <kbd className="font-mono text-[10px] opacity-75">⌘K</kbd>
-            </button>
-          )}
-
-          {modules.ssh && sshHosts.length > 0 && !isDetached && (
-            <button
-              type="button"
-              onClick={() => {
-                if (linkedSshHost && onOpenLinkedSsh) {
-                  onOpenLinkedSsh(linkedSshHost.id, linkedSsh?.remote_path ?? null);
-                } else {
-                  setLinkMenuOpen(false);
-                  setLayoutMenuOpen(false);
-                  setSshMenuOpen((v) => !v);
-                }
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                setLinkMenuOpen(false);
-                setLayoutMenuOpen(false);
-                setSshMenuOpen((v) => !v);
-              }}
-              title={
-                linkedSshHost
-                  ? `Ouvrir ${linkedSshHost.name}${linkedSsh?.remote_path ? ` (${linkedSsh.remote_path})` : ''} — clic droit pour modifier`
-                  : 'Lier un serveur SSH à ce projet'
-              }
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs transition-colors cursor-pointer ${
-                linkedSshHost
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
-              }`}
-            >
-              <Server className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden 2xl:inline max-w-[100px] truncate">
-                {linkedSshHost ? linkedSshHost.name : 'SSH'}
-              </span>
-            </button>
-          )}
-
-          {sshMenuOpen && (
-            <div
-              role="menu"
-              className="absolute right-0 top-10 z-40 w-64 rounded-xl border p-2 shadow-xl text-xs flex flex-col gap-1.5"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-strong)',
-              }}
-            >
-              <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Serveur SSH lié
-              </div>
-              <input
-                type="text"
-                value={sshPathDraft}
-                onChange={(e) => setSshPathDraft(e.target.value)}
-                placeholder="Dossier distant (ex: /var/www/app)"
-                className="px-2.5 py-1.5 rounded-lg border font-mono text-[11px] bg-[var(--bg-elevated)] outline-none"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={async () => {
-                  await api.sshSetProjectLink(space.id, null, null);
-                  setSshMenuOpen(false);
-                  onConfigChanged();
-                }}
-                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer"
-              >
-                Aucun
-              </button>
-              {sshHosts.map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={async () => {
-                    await api.sshSetProjectLink(space.id, h.id, sshPathDraft.trim() || null);
-                    setSshMenuOpen(false);
-                    onConfigChanged();
-                    onToast(`Serveur « ${h.name} » lié à ${space.name}`);
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer truncate"
-                >
-                  {h.name}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {modules.grimoires && grimoires.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setSshMenuOpen(false);
-                setLayoutMenuOpen(false);
-                setLinkMenuOpen((v) => !v);
-              }}
-              title="Associer un Grimoire privé à ce projet"
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs transition-colors cursor-pointer ${
-                linkedGrimoire
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)]'
-              }`}
-            >
-              <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden 2xl:inline">{linkedGrimoire ? 'Lié' : 'Lier'}</span>
-            </button>
-          )}
-
-          {linkMenuOpen && (
-            <div
-              role="menu"
-              className="absolute right-0 top-10 z-40 w-56 rounded-xl border p-1.5 shadow-xl text-xs"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-strong)',
-              }}
-            >
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Grimoire privé associé
-              </div>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={async () => {
-                  await api.setProjectLinkedGrimoire(space.id, null);
-                  setLinkMenuOpen(false);
-                  onConfigChanged();
-                }}
-                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer"
-              >
-                Aucun
-              </button>
-              {grimoires.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={async () => {
-                    await api.setProjectLinkedGrimoire(space.id, g.id);
-                    setLinkMenuOpen(false);
-                    onConfigChanged();
-                    onToast(`Grimoire « ${g.name} » associé à ${space.name}`);
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer"
-                >
-                  {g.emoji || '📓'} {g.name}
-                </button>
-              ))}
-            </div>
-          )}
-
+          {/* Overflow menu consolidating secondary project actions (SSH, Grimoire, Rename, Appearance, Detach) */}
           <button
             type="button"
-            onClick={onCustomizeSpace}
-            title="Personnaliser la couleur & l'icône"
-            aria-label="Personnaliser l'apparence du projet"
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+            aria-haspopup="menu"
+            aria-expanded={actionsMenuOpen}
+            aria-label="Plus d'actions du projet"
+            title="Actions du projet (SSH, Grimoire, apparence, renommer, détacher)"
+            onClick={() => {
+              setLayoutMenuOpen(false);
+              setActionsSubView('root');
+              setActionsMenuOpen((v) => !v);
+            }}
+            className={`nooki-a11y-focus relative w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              actionsMenuOpen
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+            }`}
           >
-            <Palette className="w-4 h-4" aria-hidden="true" />
+            <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+            {hasLinkedIntegration && !actionsMenuOpen && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--accent)]"
+              />
+            )}
           </button>
 
-          {!isDetached && (
-            <button
-              type="button"
-              onClick={() => void handleDetach()}
-              title="Détacher cette vue dans une fenêtre séparée"
-              aria-label="Détacher dans une fenêtre séparée"
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer"
+          {actionsMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Actions du projet"
+              className="absolute right-0 top-10 z-40 w-64 rounded-2xl border p-1.5 shadow-2xl text-xs flex flex-col gap-0.5"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-strong)',
+              }}
             >
-              <ExternalLink className="w-4 h-4" aria-hidden="true" />
-            </button>
+              {actionsSubView === 'root' && (
+                <>
+                  <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Actions du projet
+                  </div>
+
+                  {modules.ssh && sshHosts.length > 0 && !isDetached && (
+                    <>
+                      {linkedSshHost && onOpenLinkedSsh ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setActionsMenuOpen(false);
+                              onOpenLinkedSsh(linkedSshHost.id, linkedSsh?.remote_path ?? null);
+                            }}
+                            className="flex-1 min-w-0 text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] inline-flex items-center gap-2 cursor-pointer"
+                          >
+                            <Server
+                              className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate font-medium text-[var(--accent)]">
+                              SSH · {linkedSshHost.name}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => setActionsSubView('ssh')}
+                            className="px-2 py-1.5 rounded-lg text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer shrink-0"
+                          >
+                            Modifier
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => setActionsSubView('ssh')}
+                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <Server
+                              className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">Lier un serveur SSH</span>
+                          </span>
+                          <ChevronRight
+                            className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {modules.grimoires && grimoires.length > 0 && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => setActionsSubView('grimoire')}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <Link2
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            linkedGrimoire ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">
+                          {linkedGrimoire
+                            ? `Grimoire · ${linkedGrimoire.name}`
+                            : 'Associer un Grimoire'}
+                        </span>
+                      </span>
+                      <ChevronRight
+                        className="w-3.5 h-3.5 shrink-0 text-[var(--text-muted)]"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+
+                  {((modules.ssh && sshHosts.length > 0 && !isDetached) ||
+                    (modules.grimoires && grimoires.length > 0)) && (
+                    <div
+                      className="my-1 h-px"
+                      style={{ backgroundColor: 'var(--border-subtle)' }}
+                      aria-hidden="true"
+                    />
+                  )}
+
+                  {onRenameSpace && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        onRenameSpace();
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <Pencil
+                        className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]"
+                        aria-hidden="true"
+                      />
+                      <span>Renommer projet / dossier</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      onCustomizeSpace();
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] inline-flex items-center gap-2 cursor-pointer"
+                  >
+                    <Palette
+                      className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]"
+                      aria-hidden="true"
+                    />
+                    <span>Personnaliser couleur &amp; icône</span>
+                  </button>
+
+                  {!isDetached && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        void handleDetach();
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <ExternalLink
+                        className="w-3.5 h-3.5 shrink-0 text-[var(--text-secondary)]"
+                        aria-hidden="true"
+                      />
+                      <span>Détacher dans une fenêtre</span>
+                    </button>
+                  )}
+                </>
+              )}
+
+              {actionsSubView === 'ssh' && (
+                <div className="flex flex-col gap-1.5 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setActionsSubView('root')}
+                    className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer self-start"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Serveur SSH lié</span>
+                  </button>
+                  <input
+                    type="text"
+                    value={sshPathDraft}
+                    onChange={(e) => setSshPathDraft(e.target.value)}
+                    placeholder="Dossier distant (ex: /var/www/app)"
+                    className="px-2.5 py-1.5 rounded-lg border font-mono text-[11px] bg-[var(--bg-elevated)] outline-none"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      await api.sshSetProjectLink(space.id, null, null);
+                      setActionsMenuOpen(false);
+                      setActionsSubView('root');
+                      onConfigChanged();
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer flex items-center justify-between"
+                  >
+                    <span>Aucun</span>
+                    {!linkedSshHost && <Check className="w-3.5 h-3.5 text-[var(--accent)]" />}
+                  </button>
+                  {sshHosts.map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={async () => {
+                        await api.sshSetProjectLink(space.id, h.id, sshPathDraft.trim() || null);
+                        setActionsMenuOpen(false);
+                        setActionsSubView('root');
+                        onConfigChanged();
+                        onToast(`Serveur « ${h.name} » lié à ${space.name}`);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer flex items-center justify-between gap-2"
+                    >
+                      <span className="truncate">{h.name}</span>
+                      {linkedSshHost?.id === h.id && (
+                        <Check className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {actionsSubView === 'grimoire' && (
+                <div className="flex flex-col gap-0.5 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setActionsSubView('root')}
+                    className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer self-start"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Grimoire privé associé</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={async () => {
+                      await api.setProjectLinkedGrimoire(space.id, null);
+                      setActionsMenuOpen(false);
+                      setActionsSubView('root');
+                      onConfigChanged();
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer flex items-center justify-between"
+                  >
+                    <span>Aucun</span>
+                    {!linkedGrimoire && <Check className="w-3.5 h-3.5 text-[var(--accent)]" />}
+                  </button>
+                  {grimoires.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={async () => {
+                        await api.setProjectLinkedGrimoire(space.id, g.id);
+                        setActionsMenuOpen(false);
+                        setActionsSubView('root');
+                        onConfigChanged();
+                        onToast(`Grimoire « ${g.name} » associé à ${space.name}`);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] cursor-pointer flex items-center justify-between gap-2"
+                    >
+                      <span className="truncate">
+                        {g.emoji || '📓'} {g.name}
+                      </span>
+                      {linkedGrimoire?.id === g.id && (
+                        <Check className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </header>
@@ -1352,11 +1476,6 @@ export function ProjectWorkspace({
           setJumpRelPath(null);
           setSelected(id);
         }}
-        onOpenCollaboration={
-          !isDetached
-            ? (split) => navigateOrSplitView('collaboration', Boolean(split))
-            : undefined
-        }
         onChanged={onConfigChanged}
         onToast={onToast}
       />
