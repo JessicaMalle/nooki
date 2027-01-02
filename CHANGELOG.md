@@ -2,6 +2,20 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.13.0] - 2027-01-02
+
+### Clic droit contextuel unifié dans toute l'application
+
+- **Moteur `ContextMenu` global** : portail `document.body`, repositionnement automatique anti-débordement (flip X/Y), sous-menus cascadants, navigation clavier (`↑`/`↓`/`→`/`←`/`Entrée`/`Échap`) et garde globale supprimant le menu WebView par défaut sur l'interface tout en préservant le menu natif macOS dans les champs texte et éditeurs.
+- **Onglets Projet, volets scindés & Terminal** : clic droit sur chaque onglet de vue (`Git`, `Docs`, `Tickets`, `Checklists`, `Terminal`, `Grimoire lié`, `Équipe`), sur l'en-tête du projet, sur les en-têtes de volets scindés et sur chaque onglet de session Terminal (scinder à droite/en bas, basculer l'Étage Terminal, détacher dans une fenêtre, renommer, fermer les autres onglets).
+- **Couverture complète des espaces** : menus contextuels riches dans **Git** (fichiers modifiés, commits, Reword/Cherry-pick/Revert/Reset soft/Bisect), **Tickets** (cartes Kanban, colonnes, lignes liste), **Docs** (pages, sections, sidebar), **Grimoires** (dossiers, notes, wikilinks), **Tâches**, **Sanctuaire**, **Hub Projets**, **Rail** et **SSH** (serveurs et fichiers distants).
+
+### Correctifs macOS & fenêtres détachées
+
+- **Collage instantané dans le Terminal (sans bulle « Paste » WKWebView)** : pont presse-papiers natif côté Rust (`NSPasteboard` sur macOS + fallbacks Linux/Windows) pour coller en un clic (*Coller sans lancer* et *Coller brut*) avec conservation de la garde anti-pastejacking multi-lignes.
+- **Ouverture dans le Finder (`reveal_in_file_manager`)** : ajout de la commande native et de ses permissions ACL Tauri dans tous les menus de fichiers et projets.
+- **Fenêtres détachées** : correction de la lecture du paramètre `spaceId` dans `src/main.tsx` qui affichait « Espace introuvable » lors de l'ouverture d'un espace dans une fenêtre séparée.
+
 ## [0.12.0] - 2027-01-02
 
 ### Historique de commandes dédié par projet (`⌘Y`)
