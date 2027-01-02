@@ -18,6 +18,7 @@ interface TicketListViewProps {
   onChangeStatus: (ticketId: string, status: string) => void;
   onChangePriority: (ticketId: string, priority: TicketPriority) => void;
   onCopyPrompt: (ticket: Ticket) => void;
+  onContextMenuTicket?: (e: React.MouseEvent, ticket: Ticket) => void;
 }
 
 export function TicketListView({
@@ -29,6 +30,7 @@ export function TicketListView({
   onChangeStatus,
   onChangePriority,
   onCopyPrompt,
+  onContextMenuTicket,
 }: TicketListViewProps) {
   const groups = useMemo(() => {
     const sprintOrder: Record<string, number> = {
@@ -111,6 +113,7 @@ export function TicketListView({
                     <div
                       key={ticket.id}
                       onClick={() => onSelectTicket(ticket.id)}
+                      onContextMenu={(e) => onContextMenuTicket?.(e, ticket)}
                       className={`group px-4 py-2.5 flex items-center gap-3 hover:bg-[var(--bg-elevated)] transition-colors cursor-pointer ${
                         selectedTicketId === ticket.id ? 'bg-[var(--accent-soft)]' : ''
                       }`}

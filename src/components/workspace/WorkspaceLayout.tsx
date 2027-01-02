@@ -609,6 +609,16 @@ export function WorkspaceLayout({
           pageDriftMap={pageDriftMap}
           embeddedInNooki={embeddedInNooki}
           onSelectPage={selectPage}
+          onEditPage={(relPath) => {
+            selectPage(relPath);
+            setIsEditing(true);
+          }}
+          onOpenAiForPage={(relPath) => {
+            selectPage(relPath);
+            setAiInitialInstruction(null);
+            setAiInitialTab(null);
+            setAiModalOpen(true);
+          }}
           onNewPage={(dir) => setNewPageDir(dir)}
           onSwitchRepo={onSwitchRepo}
           onAddLocalRepo={onAddLocalRepo}

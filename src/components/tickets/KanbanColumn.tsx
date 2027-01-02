@@ -11,6 +11,8 @@ interface KanbanColumnProps {
   selectedTicketId: string | null;
   onSelectTicket: (ticketId: string) => void;
   onCopyPrompt: (ticket: Ticket) => void;
+  onContextMenuTicket?: (e: React.MouseEvent, ticket: Ticket) => void;
+  onContextMenuColumn?: (e: React.MouseEvent, column: BoardColumn) => void;
   onDropToColumn: (draggedTicketId: string, targetColumnId: string) => void;
   onDropOnCard: (
     draggedTicketId: string,
@@ -29,6 +31,8 @@ export function KanbanColumn({
   selectedTicketId,
   onSelectTicket,
   onCopyPrompt,
+  onContextMenuTicket,
+  onContextMenuColumn,
   onDropToColumn,
   onDropOnCard,
 }: KanbanColumnProps) {
@@ -50,6 +54,7 @@ export function KanbanColumn({
     <section
       ref={ref}
       aria-label={column.name}
+      onContextMenu={(e) => onContextMenuColumn?.(e, column)}
       className={`w-[292px] shrink-0 h-full flex flex-col rounded-2xl border transition-colors ${
         isOver ? 'ring-2 ring-[var(--accent)] border-transparent' : ''
       }`}
@@ -109,6 +114,7 @@ export function KanbanColumn({
             selected={selectedTicketId === ticket.id}
             onSelect={onSelectTicket}
             onCopyPrompt={onCopyPrompt}
+            onContextMenuTicket={onContextMenuTicket}
             onDropOnCard={(draggedId, targetId, pos) =>
               onDropOnCard(draggedId, targetId, column.id, pos)
             }

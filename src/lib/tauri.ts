@@ -1163,6 +1163,11 @@ export const api = {
       targetAgent: targetAgent ?? 'agent',
       locale: locale ?? 'fr',
     }),
+
+  // Native OS Clipboard & File Manager helpers (avoids macOS WKWebView "Paste" pill)
+  clipboardReadText: () => invoke<string>('clipboard_read_text'),
+  clipboardWriteText: (text: string) => invoke<void>('clipboard_write_text', { text }),
+  revealInFileManager: (path: string) => invoke<void>('reveal_in_file_manager', { path }),
 };
 
 export async function pickFiles(title = 'Choisir des fichiers'): Promise<string[]> {

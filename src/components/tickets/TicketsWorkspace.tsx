@@ -1,16 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Bot,
+  Copy,
+  Flag,
   Kanban,
   List,
   Lock,
+  LockOpen,
   Plus,
   RefreshCw,
   Search,
   Settings2,
+  Sparkles,
+  Terminal as TerminalIcon,
+  Trash2,
   Users,
 } from 'lucide-react';
+import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
+import { writeClipboardText } from '@/lib/clipboard';
 import {
   applyPatchToSharedTicket,
   buildSharedBoardSnapshot,
@@ -25,6 +36,7 @@ import { local, visibleRecords, type Replica } from '@/components/collaboration/
 import { onCollabSignal, rememberScope, synchronize } from '@/components/collaboration/sync';
 import { api } from '@/lib/tauri';
 import type {
+  BoardColumn,
   BoardConfig,
   BoardSnapshot,
   CreateTicketInput,
@@ -80,6 +92,7 @@ export function TicketsWorkspace({
   onConfigChanged,
   onToast,
 }: TicketsWorkspaceProps) {
+  const { openContextMenu } = useContextMenu();
   const [snapshot, setSnapshot] = useState<BoardSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
@@ -587,6 +600,142 @@ export function TicketsWorkspace({
   const sharedConflictCount =
     sharedReplica?.pending.filter((p) => p.blocked?.status === 'conflict').length ?? 0;
 
+  const openTicketContextMenu = (e: React.MouseEvent, ticket: Ticket) => {
+    const orderedCols = [...snapshot.config.columns].sort((a, b) => a.order - b.order);
+    const displayKey = ticket.displayKey ?? ticket.id;
+
+    const moveItems: ContextMenuItem[] = orderedCols.map((col) => ({
+      type: 'item',
+      id: `move-${col.id}`,
+      label: col.name,
+      checked: ticket.status === col.id,
+      onSelect: () => void handleMove(ticket.id, col.id),
+    }));
+
+    const prioItems: ContextMenuItem[] = TICKET_PRIORITIES.map((p) => ({
+      type: 'item',
+      id: `prio-${p}`,
+      label: locale === 'fr' ? TICKET_PRIORITY_META[p].label : TICKET_PRIORITY_META[p].labelEn,
+      checked: ticket.priority === p,
+      onSelect: () => void handleUpdate(ticket.id, { priority: p }),
+    }));
+
+    const items: ContextMenuItem[] = [
+      { type: 'label', label: `${displayKey} · ${ticket.title}` },
+      {
+        type: 'item',
+        id: 'open-ticket',
+        label: 'Ouvrir le ticket',
+        icon: <Kanban className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+        onSelect: () => void loadDetail(ticket.id),
+      },
+      {
+        type: 'submenu',
+        id: 'move-ticket',
+        label: 'Déplacer vers…',
+        icon: <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />,
+        items: moveItems,
+      },
+      {
+        type: 'submenu',
+        id: 'priority-ticket',
+        label: 'Changer la priorité',
+        icon: <Flag className="w-3.5 h-3.5" aria-hidden="true" />,
+        items: prioItems,
+      },
+      { type: 'separator' },
+      {
+        type: 'item',
+        id: 'copy-key',
+        label: `Copier la clé (${displayKey})`,
+        icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => {
+          void writeClipboardText(displayKey)
+            .then(() => onToast(`Clé ${displayKey} copiée`))
+            .catch(() => {});
+        },
+      },
+      {
+        type: 'item',
+        id: 'copy-prompt',
+        label: 'Copier le prompt agent MCP',
+        icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+        onSelect: () => void handleCopyPrompt(ticket),
+      },
+      ...(onPrepareInTerminal
+        ? [
+            {
+              type: 'item' as const,
+              id: 'prep-terminal',
+              label: 'Préparer dans le Terminal',
+              icon: <TerminalIcon className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => {
+                void api
+                  .ticketsBuildAgentPrompt(space.id, ticket.id, 'agent', locale)
+                  .then((prompt) =>
+                    onPrepareInTerminal({
+                      title: `${displayKey} · ${ticket.title}`,
+                      text: prompt,
+                      execute: false,
+                    })
+                  )
+                  .catch((err) => onToast(String(err)));
+              },
+            },
+          ]
+        : []),
+      ...(ticket.agentLock
+        ? [
+            {
+              type: 'item' as const,
+              id: 'release-lock',
+              label: `Libérer le verrou (${ticket.agentLock.agent})`,
+              icon: <LockOpen className="w-3.5 h-3.5" aria-hidden="true" />,
+              tone: 'warning' as const,
+              onSelect: () => void handleReleaseLock(ticket.id),
+            },
+          ]
+        : []),
+      { type: 'separator' },
+      {
+        type: 'item',
+        id: 'delete-ticket',
+        label: 'Supprimer le ticket',
+        icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
+        tone: 'danger',
+        onSelect: () => {
+          void confirmDialog(`Supprimer définitivement le ticket ${displayKey} ?`).then((ok) => {
+            if (ok) void handleDelete(ticket.id);
+          });
+        },
+      },
+    ];
+
+    openContextMenu(e, items, { ariaLabel: `Actions du ticket ${displayKey}` });
+  };
+
+  const openColumnContextMenu = (e: React.MouseEvent, column: BoardColumn) => {
+    const items: ContextMenuItem[] = [
+      { type: 'label', label: column.name },
+      {
+        type: 'item',
+        id: 'new-ticket',
+        label: 'Nouveau ticket…',
+        icon: <Plus className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+        shortcut: 'N',
+        onSelect: () => setCreateOpen(true),
+      },
+      {
+        type: 'item',
+        id: 'board-settings',
+        label: 'Paramètres du tableau…',
+        icon: <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => setSettingsOpen(true),
+      },
+    ];
+    openContextMenu(e, items, { ariaLabel: `Actions de la colonne ${column.name}` });
+  };
+
   return (
     <div className="relative flex-1 h-full flex flex-col min-w-0 overflow-hidden bg-[var(--bg-canvas)]">
       {sharedBinding && (
@@ -866,6 +1015,8 @@ export function TicketsWorkspace({
           selectedTicketId={selectedId}
           onSelectTicket={(id) => void loadDetail(id)}
           onCopyPrompt={(t) => void handleCopyPrompt(t)}
+          onContextMenuTicket={openTicketContextMenu}
+          onContextMenuColumn={openColumnContextMenu}
           onDropToColumn={handleDropToColumn}
           onDropOnCard={handleDropOnCard}
         />
@@ -879,6 +1030,7 @@ export function TicketsWorkspace({
           onChangeStatus={(id, st) => void handleMove(id, st)}
           onChangePriority={(id, pr) => void handleUpdate(id, { priority: pr })}
           onCopyPrompt={(t) => void handleCopyPrompt(t)}
+          onContextMenuTicket={openTicketContextMenu}
         />
       )}
 

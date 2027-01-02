@@ -10,6 +10,7 @@ import {
   ArrowUpDown,
   ChevronRight,
   Columns3,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -67,6 +68,9 @@ import {
   type SortDirection,
 } from '@/components/ssh/sshFormat';
 import { Modal } from '@/components/ui/Modal';
+import { ContextMenu, type ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
+import { writeClipboardText } from '@/lib/clipboard';
 import { api, pickDirectory, pickFiles } from '@/lib/tauri';
 import type {
   NookiConfig,
@@ -183,6 +187,7 @@ function ConnectionWorkspace({
   const [namePrompt, setNamePrompt] = useState<NamePromptState | null>(null);
   const [nameInput, setNameInput] = useState('');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const { openContextMenu } = useContextMenu();
 
   // Quick Look
   const [qlOpen, setQlOpen] = useState(false);
@@ -1076,6 +1081,73 @@ function ConnectionWorkspace({
                         : 'border-transparent hover:bg-[var(--bg-elevated)]'
                     }`}
                     onClick={() => setActiveHostId(h.id)}
+                    onContextMenu={(e) => {
+                      const items: ContextMenuItem[] = [
+                        { type: 'label', label: h.name },
+                        online
+                          ? {
+                              type: 'item',
+                              id: 'disconnect',
+                              label: 'Déconnecter',
+                              icon: <PlugZap className="w-3.5 h-3.5" aria-hidden="true" />,
+                              tone: 'warning',
+                              onSelect: () => void handleDisconnect(h.id),
+                            }
+                          : {
+                              type: 'item',
+                              id: 'connect',
+                              label: 'Connecter',
+                              icon: <PlugZap className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+                              onSelect: () => void handleConnect(h),
+                            },
+                        ...(online
+                          ? [
+                              {
+                                type: 'item' as const,
+                                id: 'open-term',
+                                label: 'Ouvrir le terminal SSH',
+                                icon: <TerminalIcon className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+                                onSelect: () => {
+                                  setActiveHostId(h.id);
+                                  setTerminalOpen(true);
+                                },
+                              },
+                            ]
+                          : []),
+                        { type: 'separator' },
+                        {
+                          type: 'item',
+                          id: 'copy-host',
+                          label: `Copier ${h.user}@${h.host}`,
+                          icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+                          onSelect: () => {
+                            void writeClipboardText(`${h.user}@${h.host}`)
+                              .then(() => onToast('Adresse SSH copiée'))
+                              .catch(() => {});
+                          },
+                        },
+                        {
+                          type: 'item',
+                          id: 'edit-host',
+                          label: 'Modifier le serveur…',
+                          icon: <Pencil className="w-3.5 h-3.5" aria-hidden="true" />,
+                          onSelect: () => {
+                            setEditingHost(h);
+                            setHostModalOpen(true);
+                          },
+                        },
+                        { type: 'separator' },
+                        {
+                          type: 'item',
+                          id: 'delete-host',
+                          label: 'Supprimer le serveur',
+                          icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                          tone: 'danger',
+                          onSelect: () => void handleDeleteHost(h),
+                        },
+                      ];
+                      openContextMenu(e, items, { ariaLabel: `Actions pour ${h.name}` });
+                    }}
                     onDoubleClick={() => {
                       if (!online) void handleConnect(h);
                     }}
@@ -1648,113 +1720,94 @@ function ConnectionWorkspace({
         </div>
       </div>
 
-      {/* Entry Context Menu */}
+      {/* Entry Context Menu (unified ContextMenu portal) */}
       {contextMenu && (
-        <div
-          className="fixed z-50 min-w-[180px] rounded-xl border shadow-xl p-1 text-xs"
-          style={{
-            top: Math.min(contextMenu.y, window.innerHeight - 240),
-            left: Math.min(contextMenu.x, window.innerWidth - 200),
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-strong)',
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          {!isDirLike(contextMenu.entry) && (
-            <button
-              type="button"
-              onClick={() => {
-                const entry = contextMenu.entry;
-                setContextMenu(null);
-                void openQuickLook(entry);
-              }}
-              className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
-            >
-              <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
-              Aperçu / Éditer
-            </button>
-          )}
-          {!isDirLike(contextMenu.entry) && (
-            <button
-              type="button"
-              onClick={() => {
-                const entry = contextMenu.entry;
-                setContextMenu(null);
-                setPendingLogTarget({ sourceKind: 'file', target: entry.path });
-                setAdminInitialTab('logs');
-                setWorkspaceSection('admin');
-              }}
-              className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
-            >
-              <ScrollText className="w-3.5 h-3.5 text-[var(--status-info)]" />
-              Suivre les logs (tail -f)
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              const p = contextMenu.entry.path;
-              setContextMenu(null);
-              void handleDownload([p]);
-            }}
-            className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            {isDirLike(contextMenu.entry) ? 'Télécharger le dossier' : 'Télécharger'}
-          </button>
-          {isDirLike(contextMenu.entry) && (
-            <button
-              type="button"
-              onClick={() => {
-                const p = contextMenu.entry.path;
-                setContextMenu(null);
-                void handleTogglePinPath(p);
-              }}
-              className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
-            >
-              <Star className="w-3.5 h-3.5" />
-              Épingler en favori
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              const entry = contextMenu.entry;
-              setContextMenu(null);
-              setNameInput(entry.name);
-              setNamePrompt({ kind: 'rename', entry });
-            }}
-            className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
-          >
-            <Pencil className="w-3.5 h-3.5" />
-            Renommer
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const entry = contextMenu.entry;
-              setContextMenu(null);
-              setChmodEntry(entry);
-            }}
-            className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left cursor-pointer"
-          >
-            <Shield className="w-3.5 h-3.5" />
-            Permissions (chmod)
-          </button>
-          <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
-          <button
-            type="button"
-            onClick={() => {
-              const entry = contextMenu.entry;
-              setContextMenu(null);
-              void handleDeleteEntry(entry);
-            }}
-            className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] flex items-center gap-2 text-left text-[var(--status-danger)] cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Supprimer
-          </button>
-        </div>
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          ariaLabel={`Actions pour ${contextMenu.entry.name}`}
+          onClose={() => setContextMenu(null)}
+          items={[
+            { type: 'label', label: contextMenu.entry.name },
+            ...(!isDirLike(contextMenu.entry)
+              ? [
+                  {
+                    type: 'item' as const,
+                    id: 'quicklook',
+                    label: 'Aperçu / Éditer',
+                    icon: <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                    onSelect: () => void openQuickLook(contextMenu.entry),
+                  },
+                  {
+                    type: 'item' as const,
+                    id: 'tail-logs',
+                    label: 'Suivre les logs (tail -f)',
+                    icon: <ScrollText className="w-3.5 h-3.5 text-[var(--status-info)]" />,
+                    onSelect: () => {
+                      setPendingLogTarget({ sourceKind: 'file', target: contextMenu.entry.path });
+                      setAdminInitialTab('logs');
+                      setWorkspaceSection('admin');
+                    },
+                  },
+                ]
+              : []),
+            {
+              type: 'item',
+              id: 'download',
+              label: isDirLike(contextMenu.entry) ? 'Télécharger le dossier' : 'Télécharger',
+              icon: <Download className="w-3.5 h-3.5" />,
+              onSelect: () => void handleDownload([contextMenu.entry.path]),
+            },
+            ...(isDirLike(contextMenu.entry)
+              ? [
+                  {
+                    type: 'item' as const,
+                    id: 'pin',
+                    label: 'Épingler en favori',
+                    icon: <Star className="w-3.5 h-3.5" />,
+                    onSelect: () => void handleTogglePinPath(contextMenu.entry.path),
+                  },
+                ]
+              : []),
+            {
+              type: 'item',
+              id: 'copy-remote-path',
+              label: 'Copier le chemin distant',
+              icon: <Copy className="w-3.5 h-3.5" />,
+              onSelect: () => {
+                void writeClipboardText(contextMenu.entry.path)
+                  .then(() => onToast('Chemin distant copié'))
+                  .catch(() => {});
+              },
+            },
+            {
+              type: 'item',
+              id: 'rename',
+              label: 'Renommer',
+              icon: <Pencil className="w-3.5 h-3.5" />,
+              onSelect: () => {
+                setNameInput(contextMenu.entry.name);
+                setNamePrompt({ kind: 'rename', entry: contextMenu.entry });
+              },
+            },
+            {
+              type: 'item',
+              id: 'chmod',
+              label: 'Permissions (chmod)',
+              icon: <Shield className="w-3.5 h-3.5" />,
+              onSelect: () => setChmodEntry(contextMenu.entry),
+            },
+            { type: 'separator' },
+            {
+              type: 'item',
+              id: 'delete',
+              label: 'Supprimer',
+              icon: <Trash2 className="w-3.5 h-3.5" />,
+              tone: 'danger',
+              onSelect: () => void handleDeleteEntry(contextMenu.entry),
+            },
+          ]}
+        />
       )}
 
       {/* Modals & Drawers */}

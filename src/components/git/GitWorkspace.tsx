@@ -11,11 +11,13 @@ import {
   CheckCircle2,
   ChevronDown,
   CloudDownload,
+  Copy,
   Eye,
   FileDiff,
   FileMinus2,
   FilePlus2,
   FileQuestion,
+  FolderOpen,
   GitBranch,
   GitCommitHorizontal,
   GitPullRequestArrow,
@@ -42,7 +44,10 @@ import { ProjectConflictModal } from '@/components/git/ProjectConflictModal';
 import { RemotesModal } from '@/components/git/RemotesModal';
 import { StashModal } from '@/components/git/StashModal';
 import { Modal } from '@/components/ui/Modal';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
 import { useModules } from '@/context/ModulesContext';
+import { writeClipboardText } from '@/lib/clipboard';
 import { api } from '@/lib/tauri';
 import type {
   AiCommitPlanResponse,
@@ -101,6 +106,7 @@ export function GitWorkspace({
   onToast,
 }: GitWorkspaceProps) {
   const modules = useModules();
+  const { openContextMenu } = useContextMenu();
   const bridgeMode = config.ui_bridge_mode ?? true;
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [status, setStatus] = useState<RepoStatus | null>(null);
@@ -464,6 +470,241 @@ export function GitWorkspace({
     }
   };
 
+  const openFileContextMenu = (e: React.MouseEvent, file: ChangedFile) => {
+    const absPath = `${space.path.replace(/\/+$/, '')}/${file.path}`;
+    const isIncluded = manualFiles.has(file.path);
+    const items: ContextMenuItem[] = [
+      { type: 'label', label: file.path },
+      {
+        type: 'item',
+        id: 'view-diff',
+        label: 'Voir le diff',
+        icon: <Eye className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+        onSelect: () => {
+          setTab('changes');
+          setSelectedFile(file);
+        },
+      },
+      {
+        type: 'item',
+        id: 'toggle-manual-file',
+        label: manualOpen
+          ? isIncluded
+            ? 'Exclure du commit manuel'
+            : 'Inclure dans le commit manuel'
+          : 'Committer ce fichier manuellement…',
+        icon: <PenLine className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => {
+          if (!manualOpen) {
+            setManualOpen(true);
+            setManualFiles(new Set([file.path]));
+          } else {
+            setManualFiles((prev) => {
+              const next = new Set(prev);
+              if (next.has(file.path)) next.delete(file.path);
+              else next.add(file.path);
+              return next;
+            });
+          }
+        },
+      },
+      { type: 'separator' },
+      {
+        type: 'item',
+        id: 'copy-rel-path',
+        label: 'Copier le chemin relatif',
+        icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => {
+          void writeClipboardText(file.path)
+            .then(() => onToast('Chemin relatif copié'))
+            .catch(() => {});
+        },
+      },
+      {
+        type: 'item',
+        id: 'copy-abs-path',
+        label: 'Copier le chemin absolu',
+        icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => {
+          void writeClipboardText(absPath)
+            .then(() => onToast('Chemin absolu copié'))
+            .catch(() => {});
+        },
+      },
+      {
+        type: 'item',
+        id: 'reveal-finder',
+        label: 'Ouvrir dans le Finder',
+        icon: <FolderOpen className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+        disabled: file.status === 'D',
+        onSelect: () => {
+          void api.revealInFileManager(absPath).catch((err) => onToast(String(err)));
+        },
+      },
+    ];
+    openContextMenu(e, items, { ariaLabel: `Actions Git pour ${file.path}` });
+  };
+
+  const openCommitContextMenu = (e: React.MouseEvent, commit: CommitInfo, isHead: boolean) => {
+    const items: ContextMenuItem[] = [
+      { type: 'label', label: `${commit.short_hash} · ${commit.message}` },
+      {
+        type: 'item',
+        id: 'view-commit-diff',
+        label: 'Voir le diff du commit',
+        icon: <Eye className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+        onSelect: () => setSelectedCommit(commit),
+      },
+      { type: 'separator' },
+      {
+        type: 'item',
+        id: 'copy-short-hash',
+        label: `Copier le hash court (${commit.short_hash})`,
+        icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => {
+          void writeClipboardText(commit.short_hash)
+            .then(() => onToast('Hash court copié'))
+            .catch(() => {});
+        },
+      },
+      {
+        type: 'item',
+        id: 'copy-full-hash',
+        label: 'Copier le hash complet',
+        icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => {
+          void writeClipboardText(commit.hash)
+            .then(() => onToast('Hash complet copié'))
+            .catch(() => {});
+        },
+      },
+      {
+        type: 'item',
+        id: 'copy-msg',
+        label: 'Copier le message',
+        icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => {
+          void writeClipboardText(commit.message)
+            .then(() => onToast('Message copié'))
+            .catch(() => {});
+        },
+      },
+      { type: 'separator' },
+      ...(!isViewingOtherBranch
+        ? [
+            {
+              type: 'item' as const,
+              id: 'reword',
+              label: 'Modifier le message (Reword)…',
+              icon: <PenLine className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              disabled: advancedBusy,
+              onSelect: () => {
+                setRewordTarget(commit);
+                setRewordMsg(commit.message);
+              },
+            },
+          ]
+        : []),
+      {
+        type: 'item',
+        id: 'cherry-pick',
+        label: 'Cherry-pick sur la branche courante',
+        icon: <GitCommitHorizontal className="w-3.5 h-3.5" aria-hidden="true" />,
+        disabled: advancedBusy,
+        onSelect: () => void handleCherryPick(commit),
+      },
+      {
+        type: 'item',
+        id: 'revert',
+        label: 'Revert ce commit',
+        icon: <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />,
+        tone: 'warning',
+        disabled: advancedBusy,
+        onSelect: () => void handleRevert(commit),
+      },
+      ...(isHead && !isViewingOtherBranch
+        ? [
+            {
+              type: 'item' as const,
+              id: 'reset-soft-head',
+              label: 'Annuler ce dernier commit (Reset soft)',
+              icon: <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              tone: 'warning' as const,
+              disabled: advancedBusy,
+              onSelect: () => void handleResetSoftHead(),
+            },
+          ]
+        : []),
+      ...(!isViewingOtherBranch && history.length >= 2
+        ? [
+            { type: 'separator' as const },
+            {
+              type: 'item' as const,
+              id: 'bisect-good',
+              label: 'Démarrer Git Bisect (marquer comme bon)',
+              icon: <Bug className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => {
+                setBisectInitialGood(commit.hash);
+                setBisectStartOpen(true);
+              },
+            },
+          ]
+        : []),
+    ];
+    openContextMenu(e, items, { ariaLabel: `Actions pour le commit ${commit.short_hash}` });
+  };
+
+  const openGitToolbarContextMenu = (e: React.MouseEvent) => {
+    const items: ContextMenuItem[] = [
+      {
+        type: 'item',
+        id: 'refresh-git',
+        label: 'Actualiser le statut Git',
+        icon: <RefreshCw className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+        onSelect: () => void refreshAll(),
+      },
+      {
+        type: 'item',
+        id: 'fetch-git',
+        label: 'Fetch tous les remotes',
+        icon: <CloudDownload className="w-3.5 h-3.5" aria-hidden="true" />,
+        disabled: opState.fetching,
+        onSelect: () => void handleFetch(),
+      },
+      { type: 'separator' },
+      {
+        type: 'item',
+        id: 'manage-branches',
+        label: 'Gérer les branches…',
+        icon: <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => setBranchesOpen(true),
+      },
+      {
+        type: 'item',
+        id: 'manage-stashes',
+        label: 'Gérer les stashes…',
+        icon: <Archive className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => setStashOpen(true),
+      },
+      {
+        type: 'item',
+        id: 'manage-remotes',
+        label: 'Configurer les remotes…',
+        icon: <Globe className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: () => setRemotesOpen(true),
+      },
+      {
+        type: 'item',
+        id: 'organize-history',
+        label: "Organiser l'historique…",
+        icon: <ListOrdered className="w-3.5 h-3.5" aria-hidden="true" />,
+        disabled: isViewingOtherBranch || history.length === 0,
+        onSelect: () => setOrganizerOpen(true),
+      },
+    ];
+    openContextMenu(e, items, { ariaLabel: 'Actions du dépôt Git' });
+  };
+
   const openCommitFromOverview = (commit: CommitInfo) => {
     setTab('history');
     setSelectedCommit(commit);
@@ -726,7 +967,12 @@ export function GitWorkspace({
             </button>
           </div>
 
-          <div role="toolbar" aria-label="Actions synchronisation Git" className="flex items-center gap-0.5 shrink-0">
+          <div
+            role="toolbar"
+            aria-label="Actions synchronisation Git"
+            onContextMenu={openGitToolbarContextMenu}
+            className="flex items-center gap-0.5 shrink-0"
+          >
             <button
               type="button"
               onClick={() => void handleFetch()}
@@ -1122,6 +1368,7 @@ export function GitWorkspace({
                 return (
                   <div
                     key={f.path}
+                    onContextMenu={(e) => openFileContextMenu(e, f)}
                     className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors ${
                       active
                         ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
@@ -1165,13 +1412,14 @@ export function GitWorkspace({
               })
             )
           ) : (
-            history.map((c) => {
+            history.map((c, idx) => {
               const active = selectedCommit?.hash === c.hash;
               return (
                 <button
                   key={c.hash}
                   type="button"
                   onClick={() => setSelectedCommit(c)}
+                  onContextMenu={(e) => openCommitContextMenu(e, c, idx === 0)}
                   className={`w-full text-left px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
                     active
                       ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'

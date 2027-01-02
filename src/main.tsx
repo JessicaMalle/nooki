@@ -1,5 +1,6 @@
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
+import { ContextMenuProvider } from '@/context/ContextMenuContext';
 import { applyBootAppearanceCache } from '@/lib/themes';
 import App from './App';
 import './styles/theme.css';
@@ -39,7 +40,7 @@ function RootRouter() {
     );
   }
   if (windowKind === 'space') {
-    const id = params.get('id') ?? '';
+    const id = params.get('spaceId') ?? params.get('id') ?? '';
     const mode = params.get('mode') ?? 'docs';
     return (
       <Suspense fallback={null}>
@@ -53,6 +54,8 @@ function RootRouter() {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <RootRouter />
+    <ContextMenuProvider>
+      <RootRouter />
+    </ContextMenuProvider>
   </React.StrictMode>
 );

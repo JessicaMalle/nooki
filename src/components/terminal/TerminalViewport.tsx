@@ -22,6 +22,7 @@ import {
   stripTrailingNewlines,
 } from '@/components/terminal/terminalTheme';
 import type { SplitDirection } from '@/components/terminal/splitLayout';
+import { readClipboardText, writeClipboardText } from '@/lib/clipboard';
 import { api } from '@/lib/tauri';
 import type { TerminalOutputEvent, ThemePresetId } from '@/types';
 
@@ -283,7 +284,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
         if (primaryMod && key === 'c' && term.hasSelection()) {
           const sel = term.getSelection();
           if (sel) {
-            void navigator.clipboard.writeText(sel).catch(() => {});
+            void writeClipboardText(sel).catch(() => {});
           }
           ev.preventDefault();
           return false;
@@ -475,7 +476,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
 
     const handleContextPaste = async (stripNewline: boolean) => {
       try {
-        const text = await navigator.clipboard.readText();
+        const text = await readClipboardText();
         if (!text) return;
         const prepared = stripNewline ? stripTrailingNewlines(text) : text;
         if (confirmMultilinePaste && isMultilinePaste(prepared)) {
@@ -646,9 +647,13 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
             canSplit={Boolean(onRequestSplit)}
             onCopy={() => {
               const sel = termRef.current?.getSelection();
-              if (sel) void navigator.clipboard.writeText(sel).catch(() => {});
+              if (sel) void writeClipboardText(sel).catch(() => {});
             }}
             onPaste={(stripNewline) => void handleContextPaste(stripNewline)}
+            onSelectAll={() => {
+              termRef.current?.selectAll();
+              termRef.current?.focus();
+            }}
             onSendInterrupt={() => {
               void transportRef.current
                 .write(sessionId, '\x03')
@@ -658,6 +663,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
             onOpenSearch={openSearchBar}
             onClear={handleClear}
             onSplit={onRequestSplit}
+            onCloseTab={() => callbacksRef.current.onRequestCloseTab()}
             onClose={() => setContextMenu(null)}
           />
         )}

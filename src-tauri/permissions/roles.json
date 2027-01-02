@@ -270,6 +270,7 @@
           "terminal_list_history",
           "terminal_delete_history_entry",
           "terminal_clear_history",
+          "reveal_in_file_manager",
           "tickets_get_board",
           "tickets_get_one",
           "tickets_create",
@@ -295,7 +296,9 @@
       "identifier": "read-settings",
       "commands": {
         "allow": [
-          "get_nooki_config"
+          "get_nooki_config",
+          "clipboard_read_text",
+          "clipboard_write_text"
         ]
       }
     },

@@ -10,6 +10,7 @@ import {
   History,
   Maximize2,
   Minimize2,
+  Pencil,
   Plus,
   RotateCw,
   Rows2,
@@ -52,7 +53,9 @@ import {
   stripTrailingNewlines,
 } from '@/components/terminal/terminalTheme';
 import { Modal } from '@/components/ui/Modal';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
 import { useAppearance } from '@/context/AppearanceContext';
+import { useContextMenu } from '@/context/ContextMenuContext';
 import { api } from '@/lib/tauri';
 import type {
   NookiConfig,
@@ -196,6 +199,7 @@ export function TerminalWorkspace({
   const terminalCfg = config.terminal ?? DEFAULT_TERMINAL_CONFIG;
   const bridgeMode = config.ui_bridge_mode ?? true;
   const { effectiveTheme, effectivePreset, systemDark } = useAppearance();
+  const { openContextMenu } = useContextMenu();
   const viewportRefs = useRef<Map<string, TerminalViewportHandle>>(new Map());
   const autoSpawnedSpaceRef = useRef<string | null>(null);
   const tabButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -780,6 +784,202 @@ export function TerminalWorkspace({
     return parts[parts.length - 1] || 'shell';
   }, [activeSession?.shell]);
 
+  const openTerminalTabContextMenu = (
+    e: React.MouseEvent,
+    sess: TerminalSessionInfo,
+    paneIdForSplit?: string
+  ) => {
+    const canPullIntoSplit =
+      !visibleSessionIds.has(sess.id) && visiblePaneCount < MAX_VISIBLE_PANES;
+    const canSplitNew = !creating && visiblePaneCount < MAX_VISIBLE_PANES;
+    const paneForSession =
+      paneIdForSplit ?? (layoutRoot ? findPaneBySession(layoutRoot, sess.id)?.paneId : undefined);
+    const otherSessions = sessions.filter((s) => s.id !== sess.id);
+
+    const shellSubItems: ContextMenuItem[] = availableShells.map((sh) => ({
+      type: 'item',
+      id: `new-shell-${sh.path}`,
+      label: sh.name,
+      hint: sh.is_default ? 'défaut' : undefined,
+      icon: <TerminalIcon className="w-3.5 h-3.5" aria-hidden="true" />,
+      onSelect: () => void handleCreateTab({ shellPath: sh.path }),
+    }));
+
+    const items: ContextMenuItem[] = [
+      {
+        type: 'label',
+        label: sess.title,
+        icon: <TerminalIcon className="w-3 h-3" aria-hidden="true" />,
+      },
+      {
+        type: 'item',
+        id: 'rename',
+        label: "Renommer l'onglet",
+        icon: <Pencil className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+        onSelect: () => {
+          setRenamingId(sess.id);
+          setRenameDraft(sess.title);
+        },
+      },
+      {
+        type: 'item',
+        id: 'new-tab',
+        label: 'Nouvel onglet terminal',
+        icon: <Plus className="w-3.5 h-3.5" aria-hidden="true" />,
+        shortcut: '⌘T',
+        disabled: creating,
+        onSelect: () => void handleCreateTab({ shellPath: sess.shell || undefined }),
+      },
+      ...(shellSubItems.length > 0
+        ? [
+            {
+              type: 'submenu' as const,
+              id: 'new-tab-shell',
+              label: 'Nouvel onglet avec…',
+              icon: <TerminalIcon className="w-3.5 h-3.5" aria-hidden="true" />,
+              items: shellSubItems,
+            },
+          ]
+        : []),
+      { type: 'separator' },
+      ...(canPullIntoSplit
+        ? [
+            {
+              type: 'item' as const,
+              id: 'pull-split-h',
+              label: 'Ouvrir côte à côte (droite)',
+              icon: <Columns2 className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => handleSplitWithExistingSession(sess.id, 'horizontal'),
+            },
+            {
+              type: 'item' as const,
+              id: 'pull-split-v',
+              label: 'Ouvrir en dessous (empilé)',
+              icon: <Rows2 className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => handleSplitWithExistingSession(sess.id, 'vertical'),
+            },
+          ]
+        : canSplitNew
+          ? [
+              {
+                type: 'item' as const,
+                id: 'split-new-h',
+                label: 'Scinder à droite (nouveau)',
+                icon: <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                shortcut: '⌘D',
+                onSelect: () => void handleSplitNewSession('horizontal', paneForSession),
+              },
+              {
+                type: 'item' as const,
+                id: 'split-new-v',
+                label: 'Scinder en bas (nouveau)',
+                icon: <Rows2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                shortcut: '⌘⇧D',
+                onSelect: () => void handleSplitNewSession('vertical', paneForSession),
+              },
+            ]
+          : []),
+      ...(visiblePaneCount > 1 && paneForSession
+        ? [
+            {
+              type: 'item' as const,
+              id: 'maximize-pane',
+              label: 'Afficher ce volet en plein écran',
+              icon: <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => handleCollapseToSinglePane(paneForSession),
+            },
+            {
+              type: 'item' as const,
+              id: 'unpin-pane',
+              label: 'Retirer de la vue scindée',
+              icon: <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => handleUnpinPaneFromSplit(paneForSession),
+            },
+          ]
+        : []),
+      { type: 'separator' },
+      ...(sess.alive && sess.has_running_child
+        ? [
+            {
+              type: 'item' as const,
+              id: 'stop-cmd',
+              label: 'Arrêter la commande en cours',
+              icon: <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />,
+              shortcut: 'Ctrl+C',
+              tone: 'warning' as const,
+              onSelect: () => handleSendInterrupt(sess.id),
+            },
+          ]
+        : !sess.alive && paneForSession
+          ? [
+              {
+                type: 'item' as const,
+                id: 'restart',
+                label: 'Relancer la session',
+                icon: <RotateCw className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+                onSelect: () => void handleRestartSession(sess, paneForSession),
+              },
+            ]
+          : []),
+      ...(sess.alive
+        ? [
+            {
+              type: 'item' as const,
+              id: 'return-root',
+              label: 'Revenir à la racine du projet',
+              icon: <FolderRoot className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => {
+                void api
+                  .terminalReturnToRoot(sess.id)
+                  .then(() => onToast('Retour à la racine du projet'))
+                  .catch((err) => onToast(String(err)));
+              },
+            },
+          ]
+        : []),
+      ...(paneForSession
+        ? [
+            {
+              type: 'item' as const,
+              id: 'clear',
+              label: "Effacer l'affichage",
+              icon: <Eraser className="w-3.5 h-3.5" aria-hidden="true" />,
+              shortcut: '⌘K',
+              onSelect: () => viewportRefs.current.get(paneForSession)?.clear(),
+            },
+          ]
+        : []),
+      { type: 'separator' },
+      {
+        type: 'item',
+        id: 'close-tab',
+        label: "Fermer l'onglet",
+        icon: <X className="w-3.5 h-3.5" aria-hidden="true" />,
+        shortcut: '⌘W',
+        tone: 'danger',
+        onSelect: () => void requestCloseSession(sess),
+      },
+      ...(otherSessions.length > 0
+        ? [
+            {
+              type: 'item' as const,
+              id: 'close-others',
+              label: `Fermer les ${otherSessions.length} autre(s) onglet(s)`,
+              icon: <X className="w-3.5 h-3.5" aria-hidden="true" />,
+              tone: 'danger' as const,
+              onSelect: () => {
+                for (const other of otherSessions) {
+                  void performCloseSession(other.id);
+                }
+              },
+            },
+          ]
+        : []),
+    ];
+
+    openContextMenu(e, items, { ariaLabel: `Actions pour l'onglet ${sess.title}` });
+  };
+
   const renderLeafPane = (leaf: SplitLeaf) => {
     const sess = sessionMap.get(leaf.sessionId);
     if (!sess) return null;
@@ -797,6 +997,7 @@ export function TerminalWorkspace({
         {isSplit && (
           <div
             onMouseDown={() => focusPane(leaf.paneId)}
+            onContextMenu={(e) => openTerminalTabContextMenu(e, sess, leaf.paneId)}
             className={`h-7 px-2 border-b flex items-center justify-between gap-1.5 shrink-0 select-none text-[11px] transition-colors ${
               isFocused ? 'text-[var(--text-primary)] font-medium' : 'text-[var(--text-muted)]'
             }`}
@@ -1003,6 +1204,7 @@ export function TerminalWorkspace({
               return (
                 <div
                   key={sess.id}
+                  onContextMenu={(e) => openTerminalTabContextMenu(e, sess)}
                   className={`nooki-tab group inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs shrink-0 transition-colors ${
                     selected
                       ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'

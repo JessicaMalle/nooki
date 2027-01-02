@@ -9,6 +9,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  Copy,
   ExternalLink,
   Folder,
   FolderOpen,
@@ -37,7 +38,11 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { MoveProjectDropInput } from '@/components/projects/ProjectsHubView';
+import { ContextMenu, type ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
 import { RailTooltip, type RailTooltipData } from '@/components/shell/RailTooltip';
+import { writeClipboardText } from '@/lib/clipboard';
+import { api } from '@/lib/tauri';
 import { useActiveDrag, useDraggable, useDropTarget } from '@/context/DragDropContext';
 import { NookiIcon } from '@/context/AppIconContext';
 import { useModules } from '@/context/ModulesContext';
@@ -1059,6 +1064,7 @@ export function NookiRail({
   onOpenSettings,
 }: NookiRailProps) {
   const modules = useModules();
+  const { openContextMenu } = useContextMenu();
   const activeDrag = useActiveDrag();
   const tooltipId = useId();
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
@@ -1383,6 +1389,54 @@ export function NookiRail({
   return (
     <aside
       aria-label="Nooki Navigation Rail"
+      onContextMenu={(e) => {
+        if (e.defaultPrevented) return;
+        const items: ContextMenuItem[] = [
+          {
+            type: 'item',
+            id: 'rail-add-project',
+            label: 'Ajouter un projet…',
+            icon: <FolderPlus className="w-3.5 h-3.5 text-[var(--accent)]" />,
+            onSelect: onAddProject,
+          },
+          ...(modules.grimoires
+            ? [
+                {
+                  type: 'item' as const,
+                  id: 'rail-add-grimoire',
+                  label: 'Nouveau Grimoire…',
+                  icon: <BookPlus className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                  onSelect: onAddGrimoire,
+                },
+              ]
+            : []),
+          { type: 'separator' },
+          {
+            type: 'item',
+            id: 'rail-open-hub',
+            label: 'Ouvrir Mes Projets',
+            icon: <LayoutGrid className="w-3.5 h-3.5" />,
+            shortcut: '⌘P',
+            onSelect: onOpenProjectsHub,
+          },
+          {
+            type: 'item',
+            id: 'rail-auto-group',
+            label: 'Regrouper auto par dossier',
+            icon: <Wand2 className="w-3.5 h-3.5" />,
+            onSelect: onAutoGroupByFolder,
+          },
+          { type: 'separator' },
+          {
+            type: 'item',
+            id: 'rail-settings',
+            label: 'Paramètres…',
+            icon: <Settings className="w-3.5 h-3.5" />,
+            onSelect: onOpenSettings,
+          },
+        ];
+        openContextMenu(e, items, { ariaLabel: 'Actions du rail Nooki' });
+      }}
       className={`relative shrink-0 h-full flex flex-col py-3 border-r select-none overflow-hidden ${
         isResizing ? '' : 'transition-[width] duration-150 ease-out'
       }`}
@@ -2318,265 +2372,187 @@ export function NookiRail({
         </div>
       )}
 
-      {/* Right-click context menus */}
+      {/* Right-click context menus (unified ContextMenu portal) */}
       {menu && menu.kind === 'space' && (
-        <div
-          role="menu"
-          className="fixed z-50 min-w-[220px] rounded-xl border p-1.5 shadow-xl text-xs"
-          style={{
-            top: Math.min(menu.y, window.innerHeight - 320),
-            left: Math.min(menu.x + 8, window.innerWidth - 240),
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-strong)',
-          }}
-        >
-          <div className="px-2.5 py-1 text-[11px] font-semibold text-[var(--text-muted)] truncate">
-            {menu.space.name}
-          </div>
-
-          {menu.space.kind === 'project' && (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  onTogglePinProject(menu.space.id);
-                  setMenu(null);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
-              >
-                <Star
-                  className={`w-3.5 h-3.5 ${menu.space.pinned ? 'fill-amber-400 text-amber-500' : 'text-[var(--accent)]'}`}
-                />
-                {menu.space.pinned ? 'Retirer des favoris' : 'Épingler en favori'}
-              </button>
-
-              <div className="flex items-center gap-1 px-1 py-0.5">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    handleMoveProjectStep(menu.space.id, 'up');
-                    setMenu(null);
-                  }}
-                  className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
-                >
-                  <ArrowUp className="w-3 h-3" />
-                  Monter
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    handleMoveProjectStep(menu.space.id, 'down');
-                    setMenu(null);
-                  }}
-                  className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
-                >
-                  <ArrowDown className="w-3 h-3" />
-                  Descendre
-                </button>
-              </div>
-            </>
-          )}
-
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onRenameSpace(menu.space.id);
-              setMenu(null);
-            }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
-          >
-            <Pencil className="w-3.5 h-3.5 text-[var(--accent)]" />
-            {menu.space.kind === 'grimoire'
-              ? 'Renommer Grimoire / dossier…'
-              : 'Renommer projet / dossier…'}
-          </button>
-
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onDetachSpace(menu.space.id);
-              setMenu(null);
-            }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
-          >
-            <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" />
-            Détacher dans une fenêtre
-          </button>
-
-          {menu.space.kind === 'project' && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onCustomizeSpace(menu.space.id);
-                setMenu(null);
-              }}
-              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
-            >
-              <Palette className="w-3.5 h-3.5 text-[var(--accent)]" />
-              Apparence & icône
-            </button>
-          )}
-
-          {menu.space.kind === 'project' && projectGroups.length > 0 && (
-            <>
-              <hr
-                aria-hidden="true"
-                className="my-1 border-0 border-t"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              />
-              <div className="px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Groupe
-              </div>
-              <div className="max-h-32 overflow-y-auto scroller">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    onAssignProjectGroup(menu.space.id, null);
-                    setMenu(null);
-                  }}
-                  className="w-full flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg hover:bg-[var(--bg-elevated)] text-left text-[var(--text-muted)] cursor-pointer"
-                >
-                  <span>Hors groupe</span>
-                  {!menu.space.group_id && <Check className="w-3 h-3 text-[var(--accent)]" />}
-                </button>
-                {projectGroups.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      onAssignProjectGroup(menu.space.id, g.id);
-                      setMenu(null);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
-                  >
-                    <span className="inline-flex items-center gap-1.5 truncate">
-                      {g.emoji ? (
-                        <span>{g.emoji}</span>
-                      ) : (
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: g.color || '#7c3aed' }}
-                        />
-                      )}
-                      <span className="truncate">{g.name}</span>
-                    </span>
-                    {menu.space.group_id === g.id && (
-                      <Check className="w-3 h-3 text-[var(--accent)] shrink-0" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          <hr
-            aria-hidden="true"
-            className="my-1 border-0 border-t"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onRemoveSpace(menu.space.id);
-              setMenu(null);
-            }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
-            style={{ color: 'var(--status-danger)' }}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Retirer de Nooki
-          </button>
-        </div>
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          ariaLabel={`Actions pour ${menu.space.name}`}
+          onClose={() => setMenu(null)}
+          items={[
+            { type: 'label', label: menu.space.name },
+            ...(menu.space.kind === 'project'
+              ? [
+                  {
+                    type: 'item' as const,
+                    id: 'pin',
+                    label: menu.space.pinned ? 'Retirer des favoris' : 'Épingler en favori',
+                    icon: (
+                      <Star
+                        className={`w-3.5 h-3.5 ${menu.space.pinned ? 'fill-amber-400 text-amber-500' : 'text-[var(--accent)]'}`}
+                      />
+                    ),
+                    onSelect: () => onTogglePinProject(menu.space.id),
+                  },
+                  {
+                    type: 'item' as const,
+                    id: 'move-up',
+                    label: 'Monter',
+                    icon: <ArrowUp className="w-3.5 h-3.5" />,
+                    onSelect: () => handleMoveProjectStep(menu.space.id, 'up'),
+                  },
+                  {
+                    type: 'item' as const,
+                    id: 'move-down',
+                    label: 'Descendre',
+                    icon: <ArrowDown className="w-3.5 h-3.5" />,
+                    onSelect: () => handleMoveProjectStep(menu.space.id, 'down'),
+                  },
+                  { type: 'separator' as const },
+                ]
+              : []),
+            {
+              type: 'item',
+              id: 'rename',
+              label:
+                menu.space.kind === 'grimoire'
+                  ? 'Renommer Grimoire / dossier…'
+                  : 'Renommer projet / dossier…',
+              icon: <Pencil className="w-3.5 h-3.5 text-[var(--accent)]" />,
+              onSelect: () => onRenameSpace(menu.space.id),
+            },
+            {
+              type: 'item',
+              id: 'detach',
+              label: 'Détacher dans une fenêtre',
+              icon: <ExternalLink className="w-3.5 h-3.5 text-[var(--accent)]" />,
+              onSelect: () => onDetachSpace(menu.space.id),
+            },
+            ...(menu.space.kind === 'project'
+              ? [
+                  {
+                    type: 'item' as const,
+                    id: 'appearance',
+                    label: 'Apparence & icône',
+                    icon: <Palette className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                    onSelect: () => onCustomizeSpace(menu.space.id),
+                  },
+                ]
+              : []),
+            ...(menu.space.path
+              ? [
+                  { type: 'separator' as const },
+                  {
+                    type: 'item' as const,
+                    id: 'copy-path',
+                    label: 'Copier le chemin',
+                    icon: <Copy className="w-3.5 h-3.5" />,
+                    onSelect: () => {
+                      void writeClipboardText(menu.space.path).catch(() => {});
+                    },
+                  },
+                  {
+                    type: 'item' as const,
+                    id: 'reveal-finder',
+                    label: 'Ouvrir dans le Finder',
+                    icon: <FolderOpen className="w-3.5 h-3.5" />,
+                    onSelect: () => {
+                      void api.revealInFileManager(menu.space.path).catch(() => {});
+                    },
+                  },
+                ]
+              : []),
+            ...(menu.space.kind === 'project' && projectGroups.length > 0
+              ? [
+                  { type: 'separator' as const },
+                  {
+                    type: 'submenu' as const,
+                    id: 'group',
+                    label: 'Groupe',
+                    icon: <Folder className="w-3.5 h-3.5" />,
+                    items: [
+                      {
+                        type: 'item' as const,
+                        id: 'group-none',
+                        label: 'Hors groupe',
+                        checked: !menu.space.group_id,
+                        onSelect: () => onAssignProjectGroup(menu.space.id, null),
+                      },
+                      ...projectGroups.map((g) => ({
+                        type: 'item' as const,
+                        id: `group-${g.id}`,
+                        label: g.name,
+                        checked: menu.space.group_id === g.id,
+                        onSelect: () => onAssignProjectGroup(menu.space.id, g.id),
+                      })),
+                    ],
+                  },
+                ]
+              : []),
+            { type: 'separator' },
+            {
+              type: 'item',
+              id: 'remove',
+              label: 'Retirer de Nooki',
+              icon: <Trash2 className="w-3.5 h-3.5" />,
+              tone: 'danger',
+              onSelect: () => onRemoveSpace(menu.space.id),
+            },
+          ]}
+        />
       )}
 
       {menu && menu.kind === 'group' && (
-        <div
-          role="menu"
-          className="fixed z-50 min-w-[200px] rounded-xl border p-1.5 shadow-xl text-xs"
-          style={{
-            top: Math.min(menu.y, window.innerHeight - 200),
-            left: Math.min(menu.x + 8, window.innerWidth - 220),
-            backgroundColor: 'var(--bg-surface)',
-            borderColor: 'var(--border-strong)',
-          }}
-        >
-          <div className="px-2.5 py-1 text-[11px] font-semibold text-[var(--text-muted)] truncate flex items-center gap-1.5">
-            {menu.group.emoji ? <span>{menu.group.emoji}</span> : <Folder className="w-3 h-3" />}
-            {menu.group.name}
-          </div>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onToggleGroupCollapsed(menu.group.id);
-              setMenu(null);
-            }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
-            {menu.group.collapsed ? 'Déplier le dossier' : 'Replier le dossier'}
-          </button>
-          <div className="flex items-center gap-1 px-1 py-0.5">
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                handleMoveGroupStep(menu.group.id, 'up');
-                setMenu(null);
-              }}
-              className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
-            >
-              <ArrowUp className="w-3 h-3" />
-              Monter
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                handleMoveGroupStep(menu.group.id, 'down');
-                setMenu(null);
-              }}
-              className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
-            >
-              <ArrowDown className="w-3 h-3" />
-              Descendre
-            </button>
-          </div>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onOpenProjectsHub();
-              setMenu(null);
-            }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
-          >
-            <LayoutGrid className="w-3.5 h-3.5 text-[var(--accent)]" />
-            Modifier dans Mes Projets
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              onDeleteProjectGroup(menu.group.id);
-              setMenu(null);
-            }}
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-elevated)] text-left cursor-pointer"
-            style={{ color: 'var(--status-danger)' }}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Dissoudre le groupe
-          </button>
-        </div>
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          ariaLabel={`Actions du groupe ${menu.group.name}`}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              type: 'label',
+              label: menu.group.name,
+              icon: menu.group.emoji ? <span>{menu.group.emoji}</span> : <Folder className="w-3 h-3" />,
+            },
+            {
+              type: 'item',
+              id: 'toggle-collapse',
+              label: menu.group.collapsed ? 'Déplier le dossier' : 'Replier le dossier',
+              icon: <FolderOpen className="w-3.5 h-3.5 text-[var(--accent)]" />,
+              onSelect: () => onToggleGroupCollapsed(menu.group.id),
+            },
+            {
+              type: 'item',
+              id: 'group-up',
+              label: 'Monter',
+              icon: <ArrowUp className="w-3.5 h-3.5" />,
+              onSelect: () => handleMoveGroupStep(menu.group.id, 'up'),
+            },
+            {
+              type: 'item',
+              id: 'group-down',
+              label: 'Descendre',
+              icon: <ArrowDown className="w-3.5 h-3.5" />,
+              onSelect: () => handleMoveGroupStep(menu.group.id, 'down'),
+            },
+            {
+              type: 'item',
+              id: 'open-hub',
+              label: 'Modifier dans Mes Projets',
+              icon: <LayoutGrid className="w-3.5 h-3.5 text-[var(--accent)]" />,
+              onSelect: () => onOpenProjectsHub(),
+            },
+            { type: 'separator' },
+            {
+              type: 'item',
+              id: 'delete-group',
+              label: 'Dissoudre le groupe',
+              icon: <Trash2 className="w-3.5 h-3.5" />,
+              tone: 'danger',
+              onSelect: () => onDeleteProjectGroup(menu.group.id),
+            },
+          ]}
+        />
       )}
     </aside>
   );

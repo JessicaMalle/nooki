@@ -358,6 +358,9 @@ pub fn run() {
             commands::forge::list_github_repos,
             commands::forge::search_github_repos_cmd,
             // Integrated Safe PTY Terminal
+            commands::clipboard::clipboard_read_text,
+            commands::clipboard::clipboard_write_text,
+            commands::clipboard::reveal_in_file_manager,
             commands::terminal::terminal_subscribe,
             commands::terminal::terminal_list_shells,
             commands::terminal::terminal_list_sessions,

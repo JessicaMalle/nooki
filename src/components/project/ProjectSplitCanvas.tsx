@@ -5,6 +5,7 @@ import {
   Columns2,
   GitBranch,
   Kanban,
+  LayoutGrid,
   Maximize2,
   NotebookPen,
   Rows2,
@@ -12,6 +13,8 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
 import {
   DEFAULT_BOTTOM_TERMINAL_RATIO,
   MAX_UPPER_PROJECT_PANES,
@@ -174,6 +177,7 @@ export function ProjectSplitCanvas({
 }: ProjectSplitCanvasProps) {
   const outerRef = useRef<HTMLDivElement>(null);
   const [draggingBottom, setDraggingBottom] = useState(false);
+  const { openContextMenu } = useContextMenu();
 
   const upperPaneCount = countProjectLeaves(root);
   const showPaneChrome = upperPaneCount > 1;
@@ -221,6 +225,60 @@ export function ProjectSplitCanvas({
       >
         {showPaneChrome && (
           <div
+            onContextMenu={(e) => {
+              const switchItems: ContextMenuItem[] = availableViews.map((opt) => ({
+                type: 'item',
+                id: `switch-${opt.id}`,
+                label: opt.label,
+                checked: opt.id === leaf.view,
+                onSelect: () => onChangePaneView(leaf.paneId, opt.id),
+              }));
+              const items: ContextMenuItem[] = [
+                {
+                  type: 'submenu',
+                  id: 'change-view',
+                  label: 'Changer la vue du volet',
+                  icon: <LayoutGrid className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+                  items: switchItems,
+                },
+                ...(canSplitMore
+                  ? [
+                      { type: 'separator' as const },
+                      {
+                        type: 'item' as const,
+                        id: 'split-h',
+                        label: 'Scinder à droite',
+                        icon: <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                        onSelect: () => onSplitPane(leaf.paneId, 'horizontal'),
+                      },
+                      {
+                        type: 'item' as const,
+                        id: 'split-v',
+                        label: 'Empiler en bas',
+                        icon: <Rows2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                        onSelect: () => onSplitPane(leaf.paneId, 'vertical'),
+                      },
+                    ]
+                  : []),
+                { type: 'separator' },
+                {
+                  type: 'item',
+                  id: 'maximize',
+                  label: 'Afficher en plein écran',
+                  icon: <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                  onSelect: () => onMaximizePane(leaf.paneId),
+                },
+                {
+                  type: 'item',
+                  id: 'close',
+                  label: 'Fermer ce volet',
+                  icon: <X className="w-3.5 h-3.5" aria-hidden="true" />,
+                  tone: 'danger',
+                  onSelect: () => onClosePane(leaf.paneId),
+                },
+              ];
+              openContextMenu(e, items, { ariaLabel: 'Actions du volet scindé' });
+            }}
             className={`h-7 px-2.5 border-b flex items-center justify-between gap-2 shrink-0 select-none text-[11px] transition-colors ${
               isFocused ? 'text-[var(--text-primary)] font-medium' : 'text-[var(--text-muted)]'
             }`}

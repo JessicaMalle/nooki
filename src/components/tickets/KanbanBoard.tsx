@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { BoardConfig, Ticket } from '@/types';
+import type { BoardColumn, BoardConfig, Ticket } from '@/types';
 import { KanbanColumn } from './KanbanColumn';
 
 interface KanbanBoardProps {
@@ -10,6 +10,8 @@ interface KanbanBoardProps {
   selectedTicketId: string | null;
   onSelectTicket: (ticketId: string) => void;
   onCopyPrompt: (ticket: Ticket) => void;
+  onContextMenuTicket?: (e: React.MouseEvent, ticket: Ticket) => void;
+  onContextMenuColumn?: (e: React.MouseEvent, column: BoardColumn) => void;
   onDropToColumn: (draggedTicketId: string, targetColumnId: string) => void;
   onDropOnCard: (
     draggedTicketId: string,
@@ -27,6 +29,8 @@ export function KanbanBoard({
   selectedTicketId,
   onSelectTicket,
   onCopyPrompt,
+  onContextMenuTicket,
+  onContextMenuColumn,
   onDropToColumn,
   onDropOnCard,
 }: KanbanBoardProps) {
@@ -71,6 +75,8 @@ export function KanbanBoard({
             selectedTicketId={selectedTicketId}
             onSelectTicket={onSelectTicket}
             onCopyPrompt={onCopyPrompt}
+            onContextMenuTicket={onContextMenuTicket}
+            onContextMenuColumn={onContextMenuColumn}
             onDropToColumn={onDropToColumn}
             onDropOnCard={onDropOnCard}
           />

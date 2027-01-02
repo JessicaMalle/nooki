@@ -16,6 +16,7 @@ interface TicketCardProps {
   selected?: boolean;
   onSelect: (ticketId: string) => void;
   onCopyPrompt: (ticket: Ticket) => void;
+  onContextMenuTicket?: (e: React.MouseEvent, ticket: Ticket) => void;
   onDropOnCard: (draggedTicketId: string, targetTicketId: string, position: 'before' | 'after') => void;
 }
 
@@ -27,6 +28,7 @@ export function TicketCard({
   selected,
   onSelect,
   onCopyPrompt,
+  onContextMenuTicket,
   onDropOnCard,
 }: TicketCardProps) {
   const typeMeta = TICKET_TYPE_META[ticket.ticketType];
@@ -76,6 +78,7 @@ export function TicketCard({
         role="button"
         tabIndex={0}
         onClick={() => onSelect(ticket.id)}
+        onContextMenu={(e) => onContextMenuTicket?.(e, ticket)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();

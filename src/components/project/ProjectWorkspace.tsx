@@ -7,11 +7,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns2,
+  Copy,
   ExternalLink,
+  FolderOpen,
   GitBranch,
   Kanban,
   LayoutGrid,
   Link2,
+  Maximize2,
   MoreHorizontal,
   NotebookPen,
   Palette,
@@ -21,6 +24,7 @@ import {
   Server,
   Terminal as TerminalIcon,
   Users,
+  X,
 } from 'lucide-react';
 import {
   ProjectSplitCanvas,
@@ -49,6 +53,9 @@ import {
 } from '@/components/project/projectSplitLayout';
 import type { TerminalExternalDraft } from '@/components/terminal/TerminalWorkspace';
 import { useModules } from '@/context/ModulesContext';
+import { useContextMenu } from '@/context/ContextMenuContext';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
+import { writeClipboardText } from '@/lib/clipboard';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground, getLucideIconById } from '@/lib/projectIcons';
 import { api } from '@/lib/tauri';
@@ -189,6 +196,7 @@ export function ProjectWorkspace({
   onToast,
 }: ProjectWorkspaceProps) {
   const modules = useModules();
+  const { openContextMenu } = useContextMenu();
   const bridgeMode = config.ui_bridge_mode ?? true;
   const projectRootsLayout = config.project_layouts?.[space.id];
   const [selected, setSelected] = useState(space.id);
@@ -857,6 +865,240 @@ export function ProjectWorkspace({
 
   const hasLinkedIntegration = Boolean(linkedSshHost || linkedGrimoire);
 
+  const openViewInDirection = useCallback(
+    (targetView: ProjectTabMode, direction: ProjectSplitDirection) => {
+      if (!allowedViews.has(targetView)) return;
+      setLayout((prev) => {
+        const leaves = listProjectLeaves(prev.root);
+        const existing = findProjectLeafByView(prev.root, targetView);
+        if (existing) {
+          return { ...prev, focusedPaneId: existing.paneId };
+        }
+        if (leaves.length >= MAX_UPPER_PROJECT_PANES) return prev;
+        const currentFocus =
+          findProjectLeafById(prev.root, prev.focusedPaneId) ?? leaves[0];
+        const { root: nextRoot, newPaneId } = splitProjectPane(
+          prev.root,
+          currentFocus.paneId,
+          direction,
+          targetView
+        );
+        return {
+          ...prev,
+          root: nextRoot,
+          focusedPaneId: newPaneId ?? prev.focusedPaneId,
+          lastNonTerminalView:
+            targetView !== 'terminal' ? targetView : prev.lastNonTerminalView,
+        };
+      });
+    },
+    [allowedViews]
+  );
+
+  const openTabContextMenu = (
+    e: React.MouseEvent,
+    tabView: ProjectTabMode,
+    tabLabel: string
+  ) => {
+    const existingLeaf = findProjectLeafByView(layout.root, tabView);
+    const isPrimary = activeMode === tabView;
+    const canSplitMore =
+      upperLeaves.length < MAX_UPPER_PROJECT_PANES && !existingLeaf;
+    const isTerminalTab = tabView === 'terminal';
+
+    const items: ContextMenuItem[] = [
+      { type: 'label', label: tabLabel },
+      ...(!isPrimary
+        ? [
+            {
+              type: 'item' as const,
+              id: 'open-view',
+              label: `Ouvrir ${tabLabel}`,
+              icon: <LayoutGrid className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => navigateOrSplitView(tabView, false),
+            },
+          ]
+        : []),
+      ...(canSplitMore
+        ? [
+            {
+              type: 'item' as const,
+              id: 'split-right',
+              label: 'Scinder à droite',
+              icon: <Columns2 className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              hint: '⌥+clic',
+              onSelect: () => openViewInDirection(tabView, 'horizontal'),
+            },
+            {
+              type: 'item' as const,
+              id: 'split-bottom',
+              label: 'Empiler en bas',
+              icon: <Rows2 className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => openViewInDirection(tabView, 'vertical'),
+            },
+          ]
+        : []),
+      ...(isTerminalTab
+        ? [
+            {
+              type: 'item' as const,
+              id: 'toggle-bottom-terminal',
+              label: layout.bottomTerminalOpen
+                ? "Masquer l'Étage Terminal (bas)"
+                : "Ouvrir dans l'Étage Terminal (bas)",
+              icon: <PanelBottom className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              shortcut: '⌃`',
+              onSelect: toggleBottomTerminal,
+            },
+          ]
+        : []),
+      ...(isMultiViewActive
+        ? [
+            { type: 'separator' as const },
+            {
+              type: 'item' as const,
+              id: 'focus-only',
+              label: `Afficher uniquement ${tabLabel}`,
+              icon: <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => {
+                const leaf = createProjectLeaf(tabView);
+                setLayout((prev) => ({
+                  ...prev,
+                  root: leaf,
+                  focusedPaneId: leaf.paneId,
+                  bottomTerminalOpen: false,
+                  lastNonTerminalView:
+                    tabView !== 'terminal' ? tabView : prev.lastNonTerminalView,
+                }));
+              },
+            },
+          ]
+        : []),
+      ...(existingLeaf && upperLeaves.length > 1
+        ? [
+            {
+              type: 'item' as const,
+              id: 'close-pane',
+              label: 'Fermer ce volet',
+              icon: <X className="w-3.5 h-3.5" aria-hidden="true" />,
+              tone: 'danger' as const,
+              onSelect: () => {
+                setLayout((prev) => {
+                  const pruned = removeProjectPane(prev.root, existingLeaf.paneId);
+                  if (!pruned) return prev;
+                  const nextLeaves = listProjectLeaves(pruned);
+                  return {
+                    ...prev,
+                    root: pruned,
+                    focusedPaneId: nextLeaves[0].paneId,
+                  };
+                });
+              },
+            },
+          ]
+        : []),
+      ...(!isDetached
+        ? [
+            { type: 'separator' as const },
+            {
+              type: 'item' as const,
+              id: 'detach-view',
+              label: `Ouvrir ${tabLabel} dans une fenêtre détachée`,
+              icon: <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => {
+                void api
+                  .openDetachedSpaceWindow(space.id, tabView)
+                  .catch((err) => onToast(String(err)));
+              },
+            },
+          ]
+        : []),
+    ];
+
+    openContextMenu(e, items, { ariaLabel: `Actions pour l'onglet ${tabLabel}` });
+  };
+
+  const openProjectHeaderContextMenu = (e: React.MouseEvent) => {
+    const targetPath = !managed ? target?.path : null;
+    const presetItems: ContextMenuItem[] = LAYOUT_PRESETS.map((preset) => ({
+      type: 'item',
+      id: `preset-${preset.id}`,
+      label: preset.title,
+      onSelect: () =>
+        setLayout(
+          buildPresetProjectLayout(preset.id, allowedViews, fallbackTab, activeMode)
+        ),
+    }));
+
+    const items: ContextMenuItem[] = [
+      { type: 'label', label: space.name },
+      ...(targetPath
+        ? [
+            {
+              type: 'item' as const,
+              id: 'copy-path',
+              label: 'Copier le chemin du projet',
+              icon: <Copy className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => {
+                void writeClipboardText(targetPath)
+                  .then(() => onToast('Chemin copié'))
+                  .catch(() => {});
+              },
+            },
+            {
+              type: 'item' as const,
+              id: 'reveal-finder',
+              label: 'Ouvrir dans le Finder',
+              icon: <FolderOpen className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => {
+                void api.revealInFileManager(targetPath).catch((err) => onToast(String(err)));
+              },
+            },
+            { type: 'separator' as const },
+          ]
+        : []),
+      ...(onRenameSpace
+        ? [
+            {
+              type: 'item' as const,
+              id: 'rename-space',
+              label: 'Renommer projet / dossier…',
+              icon: <Pencil className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: onRenameSpace,
+            },
+          ]
+        : []),
+      {
+        type: 'item',
+        id: 'customize-space',
+        label: 'Apparence & icône…',
+        icon: <Palette className="w-3.5 h-3.5" aria-hidden="true" />,
+        onSelect: onCustomizeSpace,
+      },
+      {
+        type: 'submenu',
+        id: 'layout-presets',
+        label: 'Dispositions multi-vues',
+        icon: <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />,
+        items: presetItems,
+      },
+      ...(!isDetached
+        ? [
+            { type: 'separator' as const },
+            {
+              type: 'item' as const,
+              id: 'detach-space',
+              label: 'Détacher dans une fenêtre',
+              icon: <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => void handleDetach(),
+            },
+          ]
+        : []),
+    ];
+
+    openContextMenu(e, items, { ariaLabel: `Actions du projet ${space.name}` });
+  };
+
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
       {/* Collision-proof, container-aware 3-column Header */}
@@ -868,7 +1110,10 @@ export function ProjectWorkspace({
         }}
       >
         {/* Left: Project identity badge + name + optional wide path */}
-        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
+        <div
+          onContextMenu={openProjectHeaderContextMenu}
+          className="flex items-center gap-2 min-w-0 overflow-hidden"
+        >
           <div
             className="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold shrink-0"
             style={{ backgroundColor: bg, color: fg }}
@@ -915,7 +1160,8 @@ export function ProjectWorkspace({
               aria-pressed={activeMode === 'git' || visibleUpperViews.has('git')}
               aria-label="Git"
               onClick={(e) => navigateOrSplitView('git', e.altKey)}
-              title="Git (⌘1 · ⌥+clic pour scinder côte à côte)"
+              onContextMenu={(e) => openTabContextMenu(e, 'git', 'Git')}
+              title="Git (⌘1 · ⌥+clic ou clic droit pour scinder)"
               className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('git')}`}
             >
               <GitBranch className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -929,7 +1175,8 @@ export function ProjectWorkspace({
               aria-pressed={activeMode === 'docs' || visibleUpperViews.has('docs')}
               aria-label="Docs"
               onClick={(e) => navigateOrSplitView('docs', e.altKey)}
-              title="Documentation (⌘2 · ⌥+clic pour scinder côte à côte)"
+              onContextMenu={(e) => openTabContextMenu(e, 'docs', 'Docs')}
+              title="Documentation (⌘2 · ⌥+clic ou clic droit pour scinder)"
               className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('docs')}`}
             >
               <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -943,6 +1190,7 @@ export function ProjectWorkspace({
               aria-pressed={activeMode === 'tickets' || visibleUpperViews.has('tickets')}
               aria-label="Tickets"
               onClick={(e) => navigateOrSplitView('tickets', e.altKey)}
+              onContextMenu={(e) => openTabContextMenu(e, 'tickets', 'Tickets')}
               title={
                 lockedTicketsCount > 0
                   ? `Tickets Kanban (⌘3) — ${lockedTicketsCount} ticket(s) pris en charge par un agent · ⌥+clic pour scinder`
@@ -971,7 +1219,10 @@ export function ProjectWorkspace({
               aria-pressed={activeMode === 'tasks' || visibleUpperViews.has('tasks')}
               aria-label={bridgeMode ? 'Checklists' : 'Tâches'}
               onClick={(e) => navigateOrSplitView('tasks', e.altKey)}
-              title="Checklists Markdown - [ ] du projet (⌘4 · ⌥+clic pour scinder)"
+              onContextMenu={(e) =>
+                openTabContextMenu(e, 'tasks', bridgeMode ? 'Checklists' : 'Tâches')
+              }
+              title="Checklists Markdown - [ ] du projet (⌘4 · ⌥+clic ou clic droit pour scinder)"
               className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('tasks')}`}
             >
               <CheckSquare className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -991,6 +1242,7 @@ export function ProjectWorkspace({
               }
               aria-label="Terminal"
               onClick={(e) => navigateOrSplitView('terminal', e.altKey)}
+              onContextMenu={(e) => openTabContextMenu(e, 'terminal', 'Terminal')}
               title={
                 activeTerminalCount > 0
                   ? `Terminal (⌘5 · ⌥+clic pour l'Étage Terminal) — ${activeTerminalCount} session(s) active(s)`
@@ -1017,7 +1269,8 @@ export function ProjectWorkspace({
               }
               aria-label={linkedGrimoire.name}
               onClick={(e) => navigateOrSplitView('linked_notes', e.altKey)}
-              title={`Grimoire privé lié : ${linkedGrimoire.name} (⌘6 · ⌥+clic pour scinder)`}
+              onContextMenu={(e) => openTabContextMenu(e, 'linked_notes', linkedGrimoire.name)}
+              title={`Grimoire privé lié : ${linkedGrimoire.name} (⌘6 · ⌥+clic ou clic droit pour scinder)`}
               className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('linked_notes')}`}
             >
               <NotebookPen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1035,7 +1288,8 @@ export function ProjectWorkspace({
               }
               aria-label="Équipe"
               onClick={(e) => navigateOrSplitView('collaboration', e.altKey)}
-              title="Équipe, Portail client & Synchronisation (⌘7 · ⌥+clic pour scinder côte à côte)"
+              onContextMenu={(e) => openTabContextMenu(e, 'collaboration', 'Équipe')}
+              title="Équipe, Portail client & Synchronisation (⌘7 · ⌥+clic ou clic droit pour scinder)"
               className={`nooki-header-tab nooki-a11y-focus inline-flex items-center py-1 rounded-lg font-medium transition-all cursor-pointer ${getTabButtonClass('collaboration')}`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

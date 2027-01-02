@@ -3,10 +3,12 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  Copy,
   ExternalLink,
   FilePlus,
   FileText,
   Folder,
+  FolderOpen,
   FolderPlus,
   GitBranch,
   GripVertical,
@@ -22,7 +24,10 @@ import {
 import { NookiEditor } from '@/components/editor/NookiEditor';
 import { TasksWorkspace } from '@/components/tasks/TasksWorkspace';
 import { Modal } from '@/components/ui/Modal';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
 import { useActiveDrag, useDraggable, useDropTarget } from '@/context/DragDropContext';
+import { writeClipboardText } from '@/lib/clipboard';
 import { buildMovedNoteRelPath, canDropGrimoireNode, type DragPayload } from '@/lib/dragDrop';
 import { api } from '@/lib/tauri';
 import type {
@@ -67,6 +72,7 @@ function GrimoireFolderRow({
   onToggleCollapse,
   onExpandFolder,
   onRename,
+  onContextMenu,
   onMoveNodeIntoFolder,
   children,
 }: {
@@ -77,6 +83,7 @@ function GrimoireFolderRow({
   onToggleCollapse: () => void;
   onExpandFolder: () => void;
   onRename: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   onMoveNodeIntoFolder: (srcPath: string, isDir: boolean, targetDir: string) => void;
   children?: React.ReactNode;
 }) {
@@ -115,6 +122,7 @@ function GrimoireFolderRow({
       <div
         ref={dropRef}
         {...dragHandlers}
+        onContextMenu={onContextMenu}
         data-testid={`grim-folder-${node.path}`}
         style={{ paddingLeft: `${8 + depth * 12}px` }}
         className={`group flex items-center gap-1 py-1 pr-1.5 rounded-lg text-xs transition-colors select-none ${
@@ -170,6 +178,7 @@ function GrimoireNoteRow({
   onTogglePin,
   onRename,
   onDelete,
+  onContextMenu,
 }: {
   grimoireId: string;
   node: FileTreeNode;
@@ -180,6 +189,7 @@ function GrimoireNoteRow({
   onTogglePin: () => void;
   onRename: () => void;
   onDelete: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
 }) {
   const payload = useMemo<DragPayload>(
     () => ({
@@ -197,6 +207,7 @@ function GrimoireNoteRow({
   return (
     <div
       {...dragHandlers}
+      onContextMenu={onContextMenu}
       data-testid={`grim-note-${node.path}`}
       style={{ paddingLeft: `${10 + depth * 12}px` }}
       className={`group flex items-center gap-1 py-1.5 pr-1.5 rounded-lg text-xs transition-colors select-none ${
@@ -491,6 +502,7 @@ export function GrimoireWorkspace({
   }, [notesIndex]);
 
   const activeDrag = useActiveDrag();
+  const { openContextMenu } = useContextMenu();
   const pinnedSet = useMemo(() => new Set(space.pinned_paths ?? []), [space.pinned_paths]);
 
   const handleMoveNode = useCallback(
@@ -562,6 +574,82 @@ export function GrimoireWorkspace({
               setRenameValue(n.path);
               setRenameError(null);
             }}
+            onContextMenu={(e) => {
+              const absPath = `${space.path.replace(/\/+$/, '')}/${n.path}`;
+              const items: ContextMenuItem[] = [
+                { type: 'label', label: n.name, icon: <Folder className="w-3 h-3" /> },
+                {
+                  type: 'item',
+                  id: 'toggle-folder',
+                  label: isClosed ? 'Déplier le dossier' : 'Replier le dossier',
+                  icon: isClosed ? (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ),
+                  onSelect: () =>
+                    setCollapsed((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(n.path)) next.delete(n.path);
+                      else next.add(n.path);
+                      return next;
+                    }),
+                },
+                {
+                  type: 'item',
+                  id: 'new-note-in-folder',
+                  label: 'Nouvelle note ici…',
+                  icon: <FilePlus className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                  onSelect: () => {
+                    setNewItemName(`${n.path}/`);
+                    setNewItemModal('note');
+                  },
+                },
+                {
+                  type: 'item',
+                  id: 'new-subfolder',
+                  label: 'Nouveau sous-dossier…',
+                  icon: <FolderPlus className="w-3.5 h-3.5" />,
+                  onSelect: () => {
+                    setNewItemName(`${n.path}/`);
+                    setNewItemModal('folder');
+                  },
+                },
+                { type: 'separator' },
+                {
+                  type: 'item',
+                  id: 'rename-folder',
+                  label: 'Renommer / déplacer…',
+                  icon: <Pencil className="w-3.5 h-3.5" />,
+                  onSelect: () => {
+                    setRenameNode({ path: n.path, isDir: true });
+                    setRenameValue(n.path);
+                    setRenameError(null);
+                  },
+                },
+                {
+                  type: 'item',
+                  id: 'copy-folder-path',
+                  label: 'Copier le chemin relatif',
+                  icon: <Copy className="w-3.5 h-3.5" />,
+                  onSelect: () => {
+                    void writeClipboardText(n.path)
+                      .then(() => onToast('Chemin copié'))
+                      .catch(() => {});
+                  },
+                },
+                {
+                  type: 'item',
+                  id: 'reveal-folder',
+                  label: 'Ouvrir dans le Finder',
+                  icon: <FolderOpen className="w-3.5 h-3.5" />,
+                  onSelect: () => {
+                    void api.revealInFileManager(absPath).catch((err) => onToast(String(err)));
+                  },
+                },
+              ];
+              openContextMenu(e, items, { ariaLabel: `Actions du dossier ${n.name}` });
+            }}
             onMoveNodeIntoFolder={(src, isDir, dir) => void handleMoveNode(src, isDir, dir)}
           >
             {renderTree(n.children, depth + 1)}
@@ -602,6 +690,91 @@ export function GrimoireWorkspace({
             await api.deleteNoteFile(space.id, n.path);
             if (activePath === n.path) setActivePath(null);
             await loadGrimoire();
+          }}
+          onContextMenu={(e) => {
+            const noteTitle = n.name.replace(/\.md$/i, '');
+            const wikilink = `[[${n.path.replace(/\.md$/i, '')}]]`;
+            const absPath = `${space.path.replace(/\/+$/, '')}/${n.path}`;
+            const items: ContextMenuItem[] = [
+              { type: 'label', label: noteTitle, icon: <FileText className="w-3 h-3" /> },
+              {
+                type: 'item',
+                id: 'open-note',
+                label: 'Ouvrir la note',
+                icon: <FileText className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                onSelect: () => {
+                  setActivePath(n.path);
+                  setCenterTab('editor');
+                },
+              },
+              {
+                type: 'item',
+                id: 'pin-note',
+                label: pinned ? 'Désépingler' : 'Épingler en haut',
+                icon: <Pin className="w-3.5 h-3.5 text-[var(--accent)]" />,
+                onSelect: () => {
+                  void api.togglePinnedNote(space.id, n.path).then(() => onConfigChanged());
+                },
+              },
+              {
+                type: 'item',
+                id: 'rename-note',
+                label: 'Renommer / déplacer…',
+                icon: <Pencil className="w-3.5 h-3.5" />,
+                onSelect: () => {
+                  setRenameNode({ path: n.path, isDir: false });
+                  setRenameValue(n.path.replace(/\.md$/i, ''));
+                  setRenameError(null);
+                },
+              },
+              { type: 'separator' },
+              {
+                type: 'item',
+                id: 'copy-wikilink',
+                label: `Copier ${wikilink}`,
+                icon: <Link2 className="w-3.5 h-3.5" />,
+                onSelect: () => {
+                  void writeClipboardText(wikilink)
+                    .then(() => onToast('Lien wikilink copié'))
+                    .catch(() => {});
+                },
+              },
+              {
+                type: 'item',
+                id: 'copy-note-path',
+                label: 'Copier le chemin relatif',
+                icon: <Copy className="w-3.5 h-3.5" />,
+                onSelect: () => {
+                  void writeClipboardText(n.path)
+                    .then(() => onToast('Chemin copié'))
+                    .catch(() => {});
+                },
+              },
+              {
+                type: 'item',
+                id: 'reveal-note',
+                label: 'Ouvrir dans le Finder',
+                icon: <FolderOpen className="w-3.5 h-3.5" />,
+                onSelect: () => {
+                  void api.revealInFileManager(absPath).catch((err) => onToast(String(err)));
+                },
+              },
+              { type: 'separator' },
+              {
+                type: 'item',
+                id: 'delete-note',
+                label: 'Supprimer la note',
+                icon: <Trash2 className="w-3.5 h-3.5" />,
+                tone: 'danger',
+                onSelect: () => {
+                  void api.deleteNoteFile(space.id, n.path).then(() => {
+                    if (activePath === n.path) setActivePath(null);
+                    return loadGrimoire();
+                  });
+                },
+              },
+            ];
+            openContextMenu(e, items, { ariaLabel: `Actions pour ${noteTitle}` });
           }}
         />
       );

@@ -1,19 +1,27 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import {
+  BookOpen,
   Check,
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
+  Copy,
+  FolderOpen,
   FolderPlus,
   FolderSearch,
+  Pencil,
   Plus,
   Search,
   Settings,
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
 import { useI18n } from '@/i18n';
+import { writeClipboardText } from '@/lib/clipboard';
+import { api } from '@/lib/tauri';
 import type { DocTreeNode, PageDriftInfo, RepoSummary } from '@/types';
 
 interface SidebarProps {
@@ -25,6 +33,8 @@ interface SidebarProps {
   pageDriftMap?: Map<string, PageDriftInfo>;
   embeddedInNooki?: boolean;
   onSelectPage: (relPath: string) => void;
+  onEditPage?: (relPath: string) => void;
+  onOpenAiForPage?: (relPath: string) => void;
   onNewPage: (parentDir: string) => void;
   onSwitchRepo: (repoId: string) => void;
   onAddLocalRepo: () => void;
@@ -44,6 +54,8 @@ export function Sidebar({
   pageDriftMap,
   embeddedInNooki = false,
   onSelectPage,
+  onEditPage,
+  onOpenAiForPage,
   onNewPage,
   onSwitchRepo,
   onAddLocalRepo,
@@ -54,6 +66,7 @@ export function Sidebar({
   onOpenInitModal,
 }: SidebarProps) {
   const { t } = useI18n();
+  const { openContextMenu } = useContextMenu();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const switcherRef = useRef<HTMLDivElement>(null);
@@ -118,6 +131,129 @@ export function Sidebar({
     );
   };
 
+  const openNodeContextMenu = (e: React.MouseEvent, node: DocTreeNode) => {
+    const hasChildren = node.children.length > 0;
+    const isCollapsed = collapsed.has(node.id);
+    const relTarget = node.rel_path ?? node.dir_path ?? null;
+    const absTarget = relTarget
+      ? `${activeRepo.path.replace(/\/+$/, '')}/${relTarget.replace(/^\/+/, '')}`
+      : null;
+
+    const items: ContextMenuItem[] = [
+      { type: 'label', label: node.title },
+      ...(node.rel_path
+        ? [
+            {
+              type: 'item' as const,
+              id: 'open-read',
+              label: 'Ouvrir en lecture',
+              icon: <BookOpen className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => onSelectPage(node.rel_path!),
+            },
+            ...(onEditPage
+              ? [
+                  {
+                    type: 'item' as const,
+                    id: 'open-edit',
+                    label: 'Modifier cette page',
+                    icon: <Pencil className="w-3.5 h-3.5" aria-hidden="true" />,
+                    onSelect: () => onEditPage(node.rel_path!),
+                  },
+                ]
+              : []),
+          ]
+        : []),
+      ...(node.dir_path
+        ? [
+            {
+              type: 'item' as const,
+              id: 'new-subpage',
+              label: t.workspace.newSubPage,
+              icon: <Plus className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => onNewPage(node.dir_path!),
+            },
+          ]
+        : []),
+      ...(hasChildren || node.is_section
+        ? [
+            {
+              type: 'item' as const,
+              id: 'toggle-collapse',
+              label: isCollapsed ? 'Déplier la section' : 'Replier la section',
+              icon: isCollapsed ? (
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              ),
+              onSelect: () => toggleCollapse(node.id),
+            },
+          ]
+        : []),
+      ...(relTarget
+        ? [
+            { type: 'separator' as const },
+            {
+              type: 'item' as const,
+              id: 'copy-rel',
+              label: 'Copier le chemin relatif',
+              icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => {
+                void writeClipboardText(relTarget).catch(() => {});
+              },
+            },
+          ]
+        : []),
+      ...(absTarget
+        ? [
+            {
+              type: 'item' as const,
+              id: 'reveal-finder',
+              label: 'Ouvrir dans le Finder',
+              icon: <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />,
+              onSelect: () => {
+                void api.revealInFileManager(absTarget).catch(() => {});
+              },
+            },
+          ]
+        : []),
+      ...(node.rel_path && onOpenAiForPage
+        ? [
+            { type: 'separator' as const },
+            {
+              type: 'item' as const,
+              id: 'ai-page',
+              label: "Améliorer avec l'Assistant IA",
+              icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+              onSelect: () => onOpenAiForPage(node.rel_path!),
+            },
+          ]
+        : []),
+    ];
+
+    openContextMenu(e, items, { ariaLabel: `Actions pour ${node.title}` });
+  };
+
+  const openSidebarBackgroundMenu = (e: React.MouseEvent) => {
+    const items: ContextMenuItem[] = [
+      {
+        type: 'item',
+        id: 'new-doc-page',
+        label: 'Nouvelle page…',
+        icon: <Plus className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+        onSelect: () => onNewPage('docs'),
+      },
+      {
+        type: 'item',
+        id: 'search-docs',
+        label: 'Rechercher dans la doc…',
+        icon: <Search className="w-3.5 h-3.5" aria-hidden="true" />,
+        shortcut: '⌘K',
+        onSelect: onOpenSearch,
+      },
+    ];
+    openContextMenu(e, items, { ariaLabel: 'Actions de la documentation' });
+  };
+
   const renderNode = (node: DocTreeNode, depth = 0) => {
     const hasChildren = node.children.length > 0;
     const isCollapsed = collapsed.has(node.id);
@@ -126,6 +262,7 @@ export function Sidebar({
     return (
       <div key={node.id}>
         <div
+          onContextMenu={(e) => openNodeContextMenu(e, node)}
           className={`group flex items-center gap-1 rounded-lg pr-1.5 py-1.5 text-sm transition-colors ${
             isActive
               ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
@@ -191,6 +328,7 @@ export function Sidebar({
 
   return (
     <aside
+      onContextMenu={openSidebarBackgroundMenu}
       className="w-64 shrink-0 border-r flex flex-col bg-[var(--bg-surface)]"
       style={{ borderColor: 'var(--border-subtle)' }}
     >

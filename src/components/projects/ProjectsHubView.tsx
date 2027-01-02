@@ -5,8 +5,10 @@ import {
   ArrowUpFromLine,
   Check,
   Columns3,
+  Copy,
   ExternalLink,
   Folder,
+  FolderOpen,
   FolderPlus,
   GitBranch,
   GripVertical,
@@ -20,7 +22,11 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
 import { useActiveDrag, useDraggable, useDropTarget } from '@/context/DragDropContext';
+import { writeClipboardText } from '@/lib/clipboard';
+import { api } from '@/lib/tauri';
 import type { DragPayload, DropPosition } from '@/lib/dragDrop';
 import { computeProjectInitials } from '@/lib/initials';
 import { getContrastForeground, getLucideIconById, PROJECT_COLORS } from '@/lib/projectIcons';
@@ -174,6 +180,7 @@ function ProjectCard({
   );
 
   const { isDragging, dragHandlers } = useDraggable(payload);
+  const { openContextMenu } = useContextMenu();
 
   const { ref: dropRef, isOver, dropPosition } = useDropTarget({
     id: `hub:card:${proj.id}`,
@@ -204,6 +211,95 @@ function ProjectCard({
     <div
       ref={dropRef}
       {...dragHandlers}
+      onContextMenu={(e) => {
+        const groupSubItems: ContextMenuItem[] = [
+          {
+            type: 'item',
+            id: 'group-none',
+            label: 'Hors groupe',
+            checked: !proj.group_id,
+            onSelect: () => onMoveToGroup(null),
+          },
+          ...groups.map((g) => ({
+            type: 'item' as const,
+            id: `group-${g.id}`,
+            label: g.name,
+            checked: proj.group_id === g.id,
+            onSelect: () => onMoveToGroup(g.id),
+          })),
+        ];
+
+        const items: ContextMenuItem[] = [
+          { type: 'label', label: proj.name },
+          {
+            type: 'item',
+            id: 'open',
+            label: 'Ouvrir le projet',
+            icon: <FolderOpen className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+            onSelect: onOpen,
+          },
+          {
+            type: 'item',
+            id: 'detach',
+            label: 'Détacher dans une fenêtre',
+            icon: <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />,
+            onSelect: onDetach,
+          },
+          {
+            type: 'item',
+            id: 'pin',
+            label: proj.pinned ? 'Désépingler' : 'Épingler en haut',
+            icon: <Star className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+            onSelect: onTogglePin,
+          },
+          { type: 'separator' },
+          {
+            type: 'item',
+            id: 'rename',
+            label: 'Renommer projet / dossier…',
+            icon: <Pencil className="w-3.5 h-3.5" aria-hidden="true" />,
+            onSelect: onRename,
+          },
+          {
+            type: 'item',
+            id: 'customize',
+            label: 'Apparence & icône…',
+            icon: <Palette className="w-3.5 h-3.5" aria-hidden="true" />,
+            onSelect: onCustomize,
+          },
+          ...(groups.length > 0
+            ? [
+                {
+                  type: 'submenu' as const,
+                  id: 'move-group',
+                  label: 'Déplacer vers groupe',
+                  icon: <Folder className="w-3.5 h-3.5" aria-hidden="true" />,
+                  items: groupSubItems,
+                },
+              ]
+            : []),
+          { type: 'separator' },
+          {
+            type: 'item',
+            id: 'copy-path',
+            label: 'Copier le chemin',
+            icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+            onSelect: () => {
+              void writeClipboardText(proj.path).catch(() => {});
+            },
+          },
+          {
+            type: 'item',
+            id: 'reveal-finder',
+            label: 'Ouvrir dans le Finder',
+            icon: <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />,
+            onSelect: () => {
+              void api.revealInFileManager(proj.path).catch(() => {});
+            },
+          },
+        ];
+        openContextMenu(e, items, { ariaLabel: `Actions du projet ${proj.name}` });
+      }}
       data-testid={`hub-project-card-${proj.id}`}
       className={`group relative rounded-2xl border transition-all select-none ${
         compact ? 'p-3' : 'p-3.5'

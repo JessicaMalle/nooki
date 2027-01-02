@@ -1,3 +1,4 @@
+pub mod clipboard;
 pub mod collab;
 pub mod docs;
 pub mod forge;

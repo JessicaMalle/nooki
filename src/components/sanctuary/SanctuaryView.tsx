@@ -3,6 +3,7 @@ import {
   Archive,
   BookOpen,
   Check,
+  Copy,
   ExternalLink,
   FolderGit2,
   GripVertical,
@@ -14,7 +15,10 @@ import {
   Wand2,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
 import { useDraggable, useDropTarget } from '@/context/DragDropContext';
+import { writeClipboardText } from '@/lib/clipboard';
 import type { DragPayload } from '@/lib/dragDrop';
 import { api } from '@/lib/tauri';
 import type { DumpEntry, DumpTriageSuggestion, SpaceEntry } from '@/types';
@@ -38,11 +42,13 @@ function DraggableDumpCard({
   entry,
   className,
   style,
+  onContextMenu,
   children,
 }: {
   entry: DumpEntry;
   className: string;
   style?: React.CSSProperties;
+  onContextMenu?: (e: React.MouseEvent) => void;
   children: React.ReactNode;
 }) {
   const payload = useMemo<DragPayload>(
@@ -54,6 +60,7 @@ function DraggableDumpCard({
   return (
     <div
       {...dragHandlers}
+      onContextMenu={onContextMenu}
       data-testid={`sanctuary-dump-${entry.id}`}
       className={`${className} ${isDragging ? 'dnd-source-active' : ''}`}
       style={style}
@@ -116,6 +123,7 @@ export function SanctuaryView({
   onDetachZen,
   onToast,
 }: SanctuaryViewProps) {
+  const { openContextMenu } = useContextMenu();
   const [entries, setEntries] = useState<DumpEntry[]>([]);
   const [tab, setTab] = useState<'release' | 'sort' | 'archive'>('release');
   const [draft, setDraft] = useState('');
@@ -424,6 +432,41 @@ export function SanctuaryView({
                     <DraggableDumpCard
                       key={e.id}
                       entry={e}
+                      onContextMenu={(ev) => {
+                        const items: ContextMenuItem[] = [
+                          {
+                            type: 'item',
+                            id: 'triage',
+                            label: 'Trier / Ranger…',
+                            icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+                            onSelect: () => openTriage(e),
+                          },
+                          {
+                            type: 'item',
+                            id: 'copy',
+                            label: 'Copier le texte',
+                            icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+                            onSelect: () => {
+                              void writeClipboardText(e.content)
+                                .then(() => onToast('Pensée copiée'))
+                                .catch(() => {});
+                            },
+                          },
+                          { type: 'separator' },
+                          {
+                            type: 'item',
+                            id: 'archive',
+                            label: 'Archiver cette pensée',
+                            icon: <Archive className="w-3.5 h-3.5" aria-hidden="true" />,
+                            onSelect: () => {
+                              void api
+                                .updateDumpEntryStatus(e.filePath, 'archived')
+                                .then(() => loadEntries());
+                            },
+                          },
+                        ];
+                        openContextMenu(ev, items, { ariaLabel: 'Actions de la pensée' });
+                      }}
                       className="group rounded-xl border px-3.5 py-3 text-sm text-[var(--text-secondary)] flex items-start justify-between gap-3 hover:border-[var(--border-strong)] transition-colors"
                       style={{
                         backgroundColor: 'var(--bg-surface)',
@@ -473,6 +516,41 @@ export function SanctuaryView({
                   <DraggableDumpCard
                     key={e.id}
                     entry={e}
+                    onContextMenu={(ev) => {
+                      const items: ContextMenuItem[] = [
+                        {
+                          type: 'item',
+                          id: 'triage',
+                          label: 'Ranger (Grimoire / Projet / Tâche)…',
+                          icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+                          onSelect: () => openTriage(e),
+                        },
+                        {
+                          type: 'item',
+                          id: 'copy',
+                          label: 'Copier le texte',
+                          icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+                          onSelect: () => {
+                            void writeClipboardText(e.content)
+                              .then(() => onToast('Pensée copiée'))
+                              .catch(() => {});
+                          },
+                        },
+                        { type: 'separator' },
+                        {
+                          type: 'item',
+                          id: 'archive',
+                          label: 'Archiver cette pensée',
+                          icon: <Archive className="w-3.5 h-3.5" aria-hidden="true" />,
+                          onSelect: () => {
+                            void api
+                              .updateDumpEntryStatus(e.filePath, 'archived')
+                              .then(() => loadEntries());
+                          },
+                        },
+                      ];
+                      openContextMenu(ev, items, { ariaLabel: 'Actions de la pensée' });
+                    }}
                     className="group rounded-2xl border p-4 flex flex-col gap-3 hover:border-[var(--border-strong)] transition-colors"
                     style={{
                       backgroundColor: 'var(--bg-surface)',

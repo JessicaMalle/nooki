@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calendar, CheckSquare, FileText, Hash, Kanban, Plus, Search, Trash2 } from 'lucide-react';
+import { Calendar, Check, CheckSquare, Copy, FileText, Hash, Kanban, Plus, Search, Trash2 } from 'lucide-react';
+import type { ContextMenuItem } from '@/components/ui/ContextMenu';
+import { useContextMenu } from '@/context/ContextMenuContext';
 import { useModules } from '@/context/ModulesContext';
+import { writeClipboardText } from '@/lib/clipboard';
 import { api } from '@/lib/tauri';
 import type { GlobalTodoItem, SpaceEntry, TodoItem } from '@/types';
 
@@ -23,6 +26,7 @@ export function TasksWorkspace({
   onToast,
 }: TasksWorkspaceProps) {
   const modules = useModules();
+  const { openContextMenu } = useContextMenu();
   const isGlobal = !space;
   const [globalTasks, setGlobalTasks] = useState<GlobalTodoItem[]>([]);
   const [spaceTasks, setSpaceTasks] = useState<TodoItem[]>([]);
@@ -358,6 +362,62 @@ export function TasksWorkspace({
             filtered.map((t) => (
               <div
                 key={`${t.spaceId}:${t.id}`}
+                onContextMenu={(e) => {
+                  const items: ContextMenuItem[] = [
+                    { type: 'label', label: t.text },
+                    {
+                      type: 'item',
+                      id: 'toggle-task',
+                      label: t.completed ? 'Rouvrir la tâche' : 'Marquer comme terminée',
+                      icon: <Check className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+                      onSelect: () => void handleToggle(t),
+                    },
+                    ...(onJumpToFile
+                      ? [
+                          {
+                            type: 'item' as const,
+                            id: 'jump-file',
+                            label: `Ouvrir ${t.path}:${t.lineNumber}`,
+                            icon: <FileText className="w-3.5 h-3.5" aria-hidden="true" />,
+                            onSelect: () => onJumpToFile(t.spaceId, t.path),
+                          },
+                        ]
+                      : []),
+                    ...(t.spaceKind === 'project' && modules.tickets
+                      ? [
+                          {
+                            type: 'item' as const,
+                            id: 'promote-ticket',
+                            label: 'Promouvoir en Ticket Kanban',
+                            icon: <Kanban className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />,
+                            onSelect: () => void handlePromoteToTicket(t),
+                          },
+                        ]
+                      : []),
+                    { type: 'separator' },
+                    {
+                      type: 'item',
+                      id: 'copy-task',
+                      label: 'Copier le texte',
+                      icon: <Copy className="w-3.5 h-3.5" aria-hidden="true" />,
+                      onSelect: () => {
+                        void writeClipboardText(t.text)
+                          .then(() => onToast('Texte copié'))
+                          .catch(() => {});
+                      },
+                    },
+                    { type: 'separator' },
+                    {
+                      type: 'item',
+                      id: 'delete-task',
+                      label: 'Supprimer la tâche',
+                      icon: <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />,
+                      tone: 'danger',
+                      onSelect: () => void handleDelete(t),
+                    },
+                  ];
+                  openContextMenu(e, items, { ariaLabel: 'Actions de la tâche' });
+                }}
                 className="group flex items-start gap-3 px-4 py-3 rounded-xl border transition-colors hover:border-[var(--border-strong)]"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
