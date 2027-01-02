@@ -2,6 +2,29 @@
 
 All notable changes to **Nooki** will be documented in this file.
 
+## [0.11.0] - 2027-01-02
+
+### Vue Équipe scindable (`⌘7`) & Kanban partagé unifié
+
+- **Vue `Équipe` de premier plan** : désormais intégrée au canevas multi-vues (`⌘7`, `⌥+clic` pour scinder côte à côte et disposition en un clic **Studio Équipe : Tickets | Équipe & Portail**).
+- **Kanban local & collaboratif unifié** : lorsqu’un tableau partagé est activé, l’onglet principal **Tickets** (`⌘3`) édite directement la réplique d’équipe (glisser-déposer, colonnes WIP, critères, commentaires) avec pastilles d’état (`Brouillon`, `En attente`, `Conflit`).
+- **Résolution visuelle des conflits & rôles prêts à l’emploi** : comparateur humain à 3 colonnes (*Base commune*, *Ma version*, *Serveur*) sans JSON brut, et 4 cartes de rôles Passerelle (*Responsable Projet*, *Membre Équipe*, *Client / Invité Portail*, *Observateur*).
+
+### Synchronisation temps réel & cycle de vie de l’hôte intégré
+
+- **Fin du polling rapide sur Desktop** : authentification `Bearer` sur `/api/v1/watch`, canal push `/api/v1/wait` et superviseur `CollabWatchers` déclenchant instantanément la synchronisation à chaque événement distant.
+- **Protection dans la barre des tâches (Tray)** : compteur en direct des flux connectés, infobulle Tray dynamique, avertissement avant fermeture si des collaborateurs sont actifs et arrêt gracieux de l’hôte intégré.
+
+### Stockage binaire sur disque (Schéma `v2`) & sauvegardes `.tar`
+
+- **Zéro Base64 dans SQLite** : les fichiers partagés sont assemblés puis scellés de façon atomique sur disque (`blobs/<projet>/<sha256>.bin`) avec migration automatique `v1 → v2` (`server.v1.bak.sqlite`), téléchargement binaire direct `/api/v1/files/{project}/{id}` (`nosniff`, `CSP: sandbox`) et compaction des reçus d’idempotence de plus de 90 jours.
+- **Archives `.tar` vérifiées par `SHA-256`** : `nooki-server backup` / `restore` (ainsi que la sauvegarde depuis Desktop) produisent et vérifient une archive complète (`manifest.json` + `server.sqlite` + `blobs/`).
+
+### Déploiement VPS Docker + HTTPS Caddy, portail Web & sécurité
+
+- **Auto-hébergement clé en main** : ajout de `crates/nooki-server/compose.prod.yaml` et `crates/nooki-server/Caddyfile` (certificat TLS Let's Encrypt automatique), des sous-commandes `nooki-server doctor` et `nooki-server healthcheck` (sonde `HEALTHCHECK` Docker native sans `curl`), de la publication d’image GHCR et d’un assistant guidé Desktop → VPS en 4 étapes.
+- **Portail Web Client & durcissement** : design harmonisé Nooki clair/sombre/contraste forcé sans débordement à `320 px` (`125 %` zoom), bandeau dédié aux invités *Portail client*, limitation de débit anti-brute-force (`HTTP 429`) et export de diagnostic local expurgé de tout secret.
+
 ## [0.10.0] - 2027-01-01
 
 ### Affichage multi-vues dans un projet & Étage Terminal
