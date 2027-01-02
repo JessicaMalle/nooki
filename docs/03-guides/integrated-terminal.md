@@ -22,6 +22,7 @@ Nooki embarque un **terminal natif interactif** (`portable-pty` + `xterm.js`) da
   - Survole un onglet déjà ouvert et clique sur son icône colonnes (ou `⌥+clic` sur l'onglet) pour l'afficher côte à côte dans la vue scindée.
   - Glisse les séparateurs pour redimensionner librement les volets (double-clic pour réinitialiser en `50/50`).
 - **Menu clic droit, Stop & glisser-déposer** : le menu contextuel permet de copier, coller sans exécuter, envoyer `Ctrl+C` (**Stop** apparaît aussi dans la barre d'outils dès qu'un processus enfant tourne), rechercher, scinder ou effacer l'écran. Glisser un fichier dans le terminal insère son chemin POSIX échappé sans l'exécuter.
+- **Historique de commandes dédié par projet (`⌘Y`)** : chaque projet dispose de son propre historique shell isolé (`zsh`, `bash`, `fish`, PowerShell, `sh`), stocké en privé dans `~/.config/nooki/terminal-history/<projet>/` (jamais commité dans Git et sans mélanger les commandes de tes autres projets quand tu utilises `↑` ou `Ctrl+R`). Un bouton discret **Historique** dans la barre du terminal permet aussi de filtrer les commandes **Récentes** ou **Fréquentes** du projet, de les insérer dans le prompt (`Entrée`), de les relancer (`⌘Entrée`) ou d'effacer une entrée.
 - **Sessions persistantes & fenêtres détachées** : tes processus restent actifs en arrière-plan lorsque tu bascules vers **Git**, **Docs**, **Tickets**, **Checklists**, un autre projet ou lorsque Nooki se réduit dans le tray. En détachant l'onglet **Terminal** dans une fenêtre séparée, les deux fenêtres partagent les mêmes sessions PTY en temps réel.
 - **Retour au dossier racine** : clique sur le bouton **Racine** (dans la barre principale ou l'en-tête d'un volet scindé) pour insérer la commande `cd` vers le dossier racine du projet échappée selon ton shell (`zsh`/`bash`/`fish`/PowerShell/`cmd`), automatiquement désactivée si un programme interactif est en cours d'exécution.
 
@@ -35,7 +36,8 @@ Nooki embarque un **terminal natif interactif** (`portable-pty` + `xterm.js`) da
 | `⌘D` / `⌘⇧D` | Scinder à droite / scinder en bas |
 | `⌘[` / `⌘]` | Basculer entre les volets scindés |
 | `⌘K` | Effacer le volet actif (prioritaire sur la palette Nooki quand le terminal a le focus) |
-| `⌘F` | Rechercher dans l'historique du volet actif |
+| `⌘F` | Rechercher dans l'affichage du volet actif |
+| `⌘Y` | Ouvrir l'**Historique** des commandes dédiées au projet actif |
 | `⌘+clic` | Ouvrir un lien `http://` ou `https://` dans le navigateur |
 
 ## Paramètres & sécurité

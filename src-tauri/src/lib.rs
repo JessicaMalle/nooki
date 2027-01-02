@@ -114,8 +114,8 @@ pub fn run() {
                 let _ = allow_space_assets(app.handle(), space);
             }
 
-            let initial_is_dark = cfg.theme != "light";
-            app_icon::apply_dock_icon(app.handle(), &cfg.app_icon, initial_is_dark);
+            let initial_is_dark = app_icon::resolve_theme_is_dark(&cfg.theme);
+            app_icon::apply_and_persist_app_icon(app.handle(), &cfg.app_icon, initial_is_dark);
 
             setup_tray(app.handle(), &cfg.modules)?;
             Ok(())
@@ -371,6 +371,9 @@ pub fn run() {
             commands::terminal::terminal_close_session,
             commands::terminal::terminal_close_space_sessions,
             commands::terminal::terminal_open_external_url,
+            commands::terminal::terminal_list_history,
+            commands::terminal::terminal_delete_history_entry,
+            commands::terminal::terminal_clear_history,
             // SSH & Remote Finder (SFTP + Keychain + Remote PTY)
             commands::ssh::ssh_list_hosts,
             commands::ssh::ssh_discover_ssh_config,

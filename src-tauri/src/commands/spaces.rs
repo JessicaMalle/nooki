@@ -27,7 +27,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use uuid::Uuid;
 
-use crate::app_icon::apply_dock_icon;
+use crate::app_icon::{apply_and_persist_app_icon, apply_dock_icon, resolve_theme_is_dark};
 use crate::commands::{allow_space_assets, build_project_summary, rebuild_universal_search_index};
 use crate::tray::refresh_tray_menu;
 use crate::watcher::MultiSpaceWatcher;
@@ -46,8 +46,17 @@ pub fn get_nooki_config(window: WebviewWindow) -> Result<NookiConfig, String> {
 }
 
 #[tauri::command]
-pub fn set_app_icon_preview(app: AppHandle, icon_id: String, is_dark: bool) -> Result<(), String> {
-    apply_dock_icon(&app, &icon_id, is_dark);
+pub fn set_app_icon_preview(
+    app: AppHandle,
+    icon_id: String,
+    is_dark: bool,
+    persist: Option<bool>,
+) -> Result<(), String> {
+    if persist.unwrap_or(false) {
+        apply_and_persist_app_icon(&app, &icon_id, is_dark);
+    } else {
+        apply_dock_icon(&app, &icon_id, is_dark);
+    }
     Ok(())
 }
 
@@ -94,6 +103,8 @@ pub fn save_nooki_config_cmd(
         let _ = allow_space_assets(&app, s);
     }
     refresh_tray_menu(&app, &config.modules);
+    let is_dark = resolve_theme_is_dark(&config.theme);
+    apply_and_persist_app_icon(&app, &config.app_icon, is_dark);
     broadcast_sync(&app, "nooki:config-updated", &config);
     Ok(config)
 }

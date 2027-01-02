@@ -16,6 +16,12 @@ fn sanitize_appearance_config(cfg: &mut NookiConfig) {
     }
     .to_string();
 
+    cfg.app_icon = match cfg.app_icon.trim() {
+        "bright" | "twilight" | "leaf" | "glass" | "spookie" | "dynamic" => cfg.app_icon.trim(),
+        _ => "dynamic",
+    }
+    .to_string();
+
     cfg.theme_preset = match cfg.theme_preset.trim() {
         "nooki" | "sanctuary" | "twilight" | "ocean" | "paper" | "sakura" | "graphite" | "soda"
         | "unicorn" | "matcha" | "sunset" | "bubblegum" | "cyber" | "catppuccin" | "nord"
@@ -287,12 +293,14 @@ mod tests {
 
         let loaded = load_nooki_config().unwrap();
         assert_eq!(loaded.theme, "dark");
+        assert_eq!(loaded.app_icon, "dynamic");
         assert_eq!(loaded.theme_preset, "nooki");
         assert_eq!(loaded.reading_font, "sans");
         assert_eq!(loaded.reading_font_size, 15);
 
         let mut invalid = loaded.clone();
         invalid.theme = "neon".to_string();
+        invalid.app_icon = "not-an-icon".to_string();
         invalid.theme_preset = "unknown-palette".to_string();
         invalid.reading_font = "comic-sans".to_string();
         invalid.reading_font_size = 99;
@@ -300,17 +308,20 @@ mod tests {
 
         let reloaded = load_nooki_config().unwrap();
         assert_eq!(reloaded.theme, "system");
+        assert_eq!(reloaded.app_icon, "dynamic");
         assert_eq!(reloaded.theme_preset, "nooki");
         assert_eq!(reloaded.reading_font, "sans");
         assert_eq!(reloaded.reading_font_size, 20);
 
         let mut too_small = reloaded;
+        too_small.app_icon = "spookie".to_string();
         too_small.theme_preset = "sanctuary".to_string();
         too_small.reading_font = "serif".to_string();
         too_small.reading_font_size = 4;
         save_nooki_config(&too_small).unwrap();
 
         let reloaded_small = load_nooki_config().unwrap();
+        assert_eq!(reloaded_small.app_icon, "spookie");
         assert_eq!(reloaded_small.theme_preset, "sanctuary");
         assert_eq!(reloaded_small.reading_font, "serif");
         assert_eq!(reloaded_small.reading_font_size, 13);

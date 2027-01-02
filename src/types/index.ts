@@ -500,6 +500,13 @@ export interface TerminalShellOption {
   is_default: boolean;
 }
 
+export interface TerminalHistoryEntry {
+  command: string;
+  count: number;
+  last_used_at: number | null;
+  shells: string[];
+}
+
 export interface TerminalSessionInfo {
   id: string;
   space_id: string;

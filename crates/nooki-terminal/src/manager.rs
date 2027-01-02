@@ -10,6 +10,7 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::history::prepare_shell_for_project_history;
 use crate::shell::{build_sanitized_env, resolve_shell_command};
 
 pub const MAX_SESSIONS_TOTAL: usize = 24;
@@ -187,7 +188,7 @@ impl TerminalManager {
     }
 
     /// Creates a new PTY session confined to a validated, canonicalized directory path
-    /// corresponding to a registered Nooki space.
+    /// corresponding to a registered Nooki space, with optional per-project shell history isolation.
     pub fn create_session(
         &self,
         space_id: &str,
@@ -196,6 +197,28 @@ impl TerminalManager {
         title: Option<&str>,
         cols: u16,
         rows: u16,
+    ) -> Result<TerminalSessionInfo, String> {
+        self.create_session_with_history(
+            space_id,
+            validated_cwd,
+            preferred_shell,
+            title,
+            cols,
+            rows,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_session_with_history(
+        &self,
+        space_id: &str,
+        validated_cwd: &Path,
+        preferred_shell: Option<&str>,
+        title: Option<&str>,
+        cols: u16,
+        rows: u16,
+        history_root: Option<&Path>,
     ) -> Result<TerminalSessionInfo, String> {
         let canon_cwd = std::fs::canonicalize(validated_cwd).map_err(|e| {
             format!(
@@ -231,6 +254,16 @@ impl TerminalManager {
         }
 
         let resolved = resolve_shell_command(preferred_shell)?;
+        let parent_zdotdir = std::env::var("ZDOTDIR").ok();
+        let prepared_history = match history_root {
+            Some(root) => Some(prepare_shell_for_project_history(
+                &resolved,
+                root,
+                space_id,
+                parent_zdotdir.as_deref(),
+            )?),
+            None => None,
+        };
         let safe_cols = cols.clamp(20, 500);
         let safe_rows = rows.clamp(5, 200);
 
@@ -244,14 +277,23 @@ impl TerminalManager {
             })
             .map_err(|e| format!("Impossible d'allouer un PTY natif : {e}"))?;
 
-        let mut cmd = CommandBuilder::new(&resolved.program);
-        for arg in &resolved.args {
+        let (launch_program, launch_args) = match &prepared_history {
+            Some(p) => (&p.program, &p.args),
+            None => (&resolved.program, &resolved.args),
+        };
+        let mut cmd = CommandBuilder::new(launch_program);
+        for arg in launch_args {
             cmd.arg(arg);
         }
         cmd.cwd(&canon_cwd);
         cmd.env_clear();
         for (k, v) in build_sanitized_env(std::env::vars()) {
             cmd.env(k, v);
+        }
+        if let Some(p) = &prepared_history {
+            for (k, v) in &p.extra_env {
+                cmd.env(k, v);
+            }
         }
 
         let child = pair.slave.spawn_command(cmd).map_err(|e| {
@@ -853,5 +895,80 @@ mod tests {
             .contains(&format!("PENDING_{}", info.cwd)));
         manager.close_session(&info.id).unwrap();
         assert_eq!(manager.list_sessions(Some("space-test")).len(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn isolates_real_shell_history_per_project_on_unix() {
+        use crate::history::list_project_history;
+
+        let tmp = TempDir::new().unwrap();
+        let cwd_a = tmp.path().join("proj-a");
+        let cwd_b = tmp.path().join("proj-b");
+        let hist_root = tmp.path().join("terminal-history");
+        std::fs::create_dir_all(&cwd_a).unwrap();
+        std::fs::create_dir_all(&cwd_b).unwrap();
+
+        let shell_candidate = ["/bin/zsh", "/bin/bash"]
+            .into_iter()
+            .find(|p| Path::new(p).is_file());
+        let Some(shell_path) = shell_candidate else {
+            return;
+        };
+
+        let manager = TerminalManager::default();
+        let output_acc = Arc::new(Mutex::new(String::new()));
+        let output_clone = Arc::clone(&output_acc);
+        manager.set_callbacks(TerminalCallbacks {
+            on_output: Some(Arc::new(move |ev| {
+                if let Ok(mut acc) = output_clone.lock() {
+                    acc.push_str(&ev.data);
+                }
+            })),
+            on_sessions_changed: None,
+        });
+
+        let sess_a = manager
+            .create_session_with_history(
+                "project-alpha",
+                &cwd_a,
+                Some(shell_path),
+                None,
+                80,
+                24,
+                Some(&hist_root),
+            )
+            .unwrap();
+
+        // Wait briefly for shell startup rc files to finish, then execute a command
+        thread::sleep(Duration::from_millis(350));
+        manager
+            .write_input(&sess_a.id, "echo ALPHA_HIST_CHECK_99\r")
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut recorded = false;
+        while Instant::now() < deadline {
+            let entries = list_project_history(&hist_root, "project-alpha", None).unwrap();
+            if entries
+                .iter()
+                .any(|e| e.command == "echo ALPHA_HIST_CHECK_99")
+            {
+                recorded = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(80));
+        }
+        manager.close_session(&sess_a.id).unwrap();
+        assert!(
+            recorded,
+            "Expected isolated per-project shell history to record command for project-alpha"
+        );
+        assert!(
+            list_project_history(&hist_root, "project-beta", None)
+                .unwrap()
+                .is_empty(),
+            "Expected project-beta history to remain completely isolated and empty"
+        );
     }
 }

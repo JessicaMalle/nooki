@@ -7,6 +7,7 @@ import {
   Columns2,
   Eraser,
   FolderRoot,
+  History,
   Maximize2,
   Minimize2,
   Plus,
@@ -22,6 +23,7 @@ import {
   TerminalViewport,
   type TerminalViewportHandle,
 } from '@/components/terminal/TerminalViewport';
+import { TerminalHistoryPopover } from '@/components/terminal/TerminalHistoryPopover';
 import {
   MAX_VISIBLE_PANES,
   countLeaves,
@@ -43,6 +45,7 @@ import {
   type SplitNode,
 } from '@/components/terminal/splitLayout';
 import {
+  isMultilinePaste,
   countPasteLines,
   escapePosixShellPath,
   resolveTerminalIsDark,
@@ -197,11 +200,13 @@ export function TerminalWorkspace({
   const autoSpawnedSpaceRef = useRef<string | null>(null);
   const tabButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const shellPickerRef = useRef<HTMLDivElement>(null);
+  const historyPickerRef = useRef<HTMLDivElement>(null);
   const consumedDraftIdRef = useRef<string | null>(null);
 
   const [sessions, setSessions] = useState<TerminalSessionInfo[]>([]);
   const [availableShells, setAvailableShells] = useState<TerminalShellOption[]>([]);
   const [shellMenuOpen, setShellMenuOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const [layoutRoot, setLayoutRoot] = useState<SplitNode | null>(() => {
     return getCachedSpaceSplitLayout(space.id)?.root ?? null;
@@ -222,6 +227,7 @@ export function TerminalWorkspace({
     const cached = getCachedSpaceSplitLayout(space.id);
     setLayoutRoot(cached?.root ?? null);
     setFocusedPaneId(cached?.focusedPaneId ?? null);
+    setHistoryOpen(false);
   }, [space.id]);
 
   // Discover installed shells (`zsh`, `bash`, `fish`, etc.) for 1-click per-tab selection
@@ -255,6 +261,19 @@ export function TerminalWorkspace({
       document.removeEventListener('keydown', onKey);
     };
   }, [shellMenuOpen]);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (!historyPickerRef.current?.contains(e.target as Node)) {
+        setHistoryOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+    };
+  }, [historyOpen]);
 
   useEffect(() => {
     if (layoutRoot && focusedPaneId) {
@@ -552,6 +571,57 @@ export function TerminalWorkspace({
     [space.path, onToast]
   );
 
+  const handleCloseHistoryAndFocus = useCallback(() => {
+    setHistoryOpen(false);
+    if (focusedLeaf) {
+      window.setTimeout(() => {
+        viewportRefs.current.get(focusedLeaf.paneId)?.focus();
+      }, 10);
+    }
+  }, [focusedLeaf]);
+
+  const handleInsertHistoryCommand = useCallback(
+    (command: string) => {
+      if (!activeSession || !activeSession.alive || !focusedLeaf) return;
+      const clean = stripTrailingNewlines(command);
+      setHistoryOpen(false);
+      if (terminalCfg.confirm_multiline_paste && isMultilinePaste(clean)) {
+        setPendingPaste({ paneId: focusedLeaf.paneId, text: clean });
+        return;
+      }
+      const handle = viewportRefs.current.get(focusedLeaf.paneId);
+      if (handle) {
+        handle.pasteText(clean);
+      } else {
+        void api.terminalWrite(activeSession.id, clean).catch((e) => onToast(String(e)));
+      }
+    },
+    [activeSession, focusedLeaf, terminalCfg.confirm_multiline_paste, onToast]
+  );
+
+  const handleRunHistoryCommand = useCallback(
+    (command: string) => {
+      if (!activeSession || !activeSession.alive || !focusedLeaf) return;
+      if (activeSession.has_running_child) {
+        onToast('Un processus tourne déjà dans cet onglet — ouvre un nouvel onglet (+)');
+        return;
+      }
+      const clean = stripTrailingNewlines(command);
+      setHistoryOpen(false);
+      if (terminalCfg.confirm_multiline_paste && isMultilinePaste(clean)) {
+        setPendingPaste({ paneId: focusedLeaf.paneId, text: `${clean}\r` });
+        return;
+      }
+      void api
+        .terminalWrite(activeSession.id, `${clean}\r`)
+        .then(() => {
+          viewportRefs.current.get(focusedLeaf.paneId)?.focus();
+        })
+        .catch((e) => onToast(String(e)));
+    },
+    [activeSession, focusedLeaf, terminalCfg.confirm_multiline_paste, onToast]
+  );
+
   const handleSplitNewSession = useCallback(
     async (direction: SplitDirection, targetPaneId?: string, shellPath?: string) => {
       if (creating) return;
@@ -833,6 +903,7 @@ export function TerminalWorkspace({
           onFocus={() => setFocusedPaneId(leaf.paneId)}
           onRequestNewTab={() => void handleCreateTab()}
           onRequestCloseTab={() => void requestCloseSession(sess)}
+          onRequestToggleHistory={() => setHistoryOpen((v) => !v)}
           onRequestSplit={(dir) => void handleSplitNewSession(dir, leaf.paneId)}
           onRequestCyclePane={handleCyclePane}
           onRequestMultilinePaste={(text) => setPendingPaste({ paneId: leaf.paneId, text })}
@@ -1196,6 +1267,39 @@ export function TerminalWorkspace({
               >
                 <FolderRoot className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
+
+              <div ref={historyPickerRef} className="relative inline-flex items-center">
+                <button
+                  type="button"
+                  aria-expanded={historyOpen}
+                  onClick={() => setHistoryOpen((v) => !v)}
+                  title={`Historique des commandes de ${space.name} (⌘Y)`}
+                  aria-label="Historique des commandes du projet"
+                  className={`inline-flex items-center gap-1 h-7 px-2 rounded-lg transition-colors cursor-pointer ${
+                    historyOpen
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                  }`}
+                >
+                  <History className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Historique</span>
+                </button>
+
+                {historyOpen && (
+                  <TerminalHistoryPopover
+                    spaceId={space.id}
+                    spaceName={space.name}
+                    canInsert={Boolean(activeSession.alive)}
+                    canRunDirectly={Boolean(
+                      activeSession.alive && !activeSession.has_running_child
+                    )}
+                    onInsertCommand={handleInsertHistoryCommand}
+                    onRunCommand={handleRunHistoryCommand}
+                    onClose={handleCloseHistoryAndFocus}
+                    onToast={onToast}
+                  />
+                )}
+              </div>
 
               <button
                 type="button"

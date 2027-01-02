@@ -79,6 +79,7 @@ import type {
   TicketStorageMode,
   UpdateTicketInput,
   TerminalAttachPayload,
+  TerminalHistoryEntry,
   TerminalSessionInfo,
   TerminalShellOption,
   TodoItem,
@@ -128,8 +129,8 @@ export const api = {
   forgetCredential: (kind: 'github'|'gitnook'|'ai') => invoke<NookiConfig>('forget_credential',{kind}),
   // ── Unified Nooki Config, Spaces, Modules, Search & Multi-Window ──
   getNookiConfig: () => invoke<NookiConfig>('get_nooki_config'),
-  setAppIconPreview: (iconId: AppIconId, isDark: boolean) =>
-    invoke<void>('set_app_icon_preview', { iconId, isDark }),
+  setAppIconPreview: (iconId: AppIconId, isDark: boolean, persist = false) =>
+    invoke<void>('set_app_icon_preview', { iconId, isDark, persist }),
   saveNookiConfig: (config: NookiConfig) =>
     invoke<NookiConfig>('save_nooki_config_cmd', { config }),
   applyModuleProfile: (profile: string) =>
@@ -885,6 +886,15 @@ export const api = {
     invoke<number>('terminal_close_space_sessions', { spaceId }),
   terminalOpenExternalUrl: (url: string) =>
     invoke<void>('terminal_open_external_url', { url }),
+  terminalListHistory: (spaceId: string, limit?: number) =>
+    invoke<TerminalHistoryEntry[]>('terminal_list_history', {
+      spaceId,
+      limit: limit ?? null,
+    }),
+  terminalDeleteHistoryEntry: (spaceId: string, command: string) =>
+    invoke<void>('terminal_delete_history_entry', { spaceId, command }),
+  terminalClearHistory: (spaceId: string) =>
+    invoke<void>('terminal_clear_history', { spaceId }),
 
   // ── SSH & Remote Finder (SFTP + OS Keychain + Remote PTY) ──
   sshListHosts: () => invoke<SshHostProfile[]>('ssh_list_hosts'),

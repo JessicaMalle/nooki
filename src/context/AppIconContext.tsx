@@ -55,15 +55,16 @@ export function AppIconProvider({
   }, []);
 
   const isDark = theme === 'dark' ? true : theme === 'light' ? false : systemDark;
+  const isPreview = previewIconId !== null;
   const effectiveIconId = previewIconId ?? iconId;
   const resolvedSrc = resolveAppIconSrc(effectiveIconId, isDark);
 
   useEffect(() => {
     if (!syncDock) return;
-    void api.setAppIconPreview(effectiveIconId, isDark).catch(() => {
+    void api.setAppIconPreview(effectiveIconId, isDark, !isPreview).catch(() => {
       // Ignore in non-Tauri test/browser environments
     });
-  }, [effectiveIconId, isDark, syncDock]);
+  }, [effectiveIconId, isDark, isPreview, syncDock]);
 
   const value = useMemo<AppIconContextValue>(
     () => ({

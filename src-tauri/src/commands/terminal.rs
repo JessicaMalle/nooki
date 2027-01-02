@@ -1,15 +1,20 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use nooki_core::config::load_nooki_config;
+use nooki_core::config::{load_nooki_config, nooki_config_dir};
 use nooki_core::models::SpaceKind;
 use nooki_core::projects::root as find_space_by_id;
 use nooki_terminal::{
-    detect_available_shells, TerminalAttachPayload, TerminalManager, TerminalSessionInfo,
-    TerminalShellOption,
+    clear_project_history, delete_project_history_entry, detect_available_shells,
+    list_project_history, TerminalAttachPayload, TerminalHistoryEntry, TerminalManager,
+    TerminalSessionInfo, TerminalShellOption,
 };
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
+
+fn terminal_history_root() -> Result<PathBuf, String> {
+    Ok(nooki_config_dir()?.join("terminal-history"))
+}
 
 fn authorize(window: &tauri::WebviewWindow, space: &str) -> Result<(), String> {
     if crate::windows::terminal_access(window.label(), space) {
@@ -99,14 +104,63 @@ pub fn terminal_create_session(
         Some(cfg.terminal.shell.as_str())
     };
 
-    manager.create_session(
+    let history_root = terminal_history_root()?;
+    manager.create_session_with_history(
         &space.id,
         Path::new(&space.path),
         preferred_shell,
         title.as_deref(),
         cols.unwrap_or(100),
         rows.unwrap_or(30),
+        Some(&history_root),
     )
+}
+
+#[tauri::command]
+pub fn terminal_list_history(
+    window: tauri::WebviewWindow,
+    space_id: String,
+    limit: Option<usize>,
+) -> Result<Vec<TerminalHistoryEntry>, String> {
+    authorize(&window, &space_id)?;
+    let cfg = load_nooki_config()?;
+    let space = find_space_by_id(&cfg, &space_id)?;
+    if space.kind != SpaceKind::Project {
+        return Err("L'historique terminal est réservé aux espaces Projet.".to_string());
+    }
+    let root = terminal_history_root()?;
+    list_project_history(&root, &space.id, limit)
+}
+
+#[tauri::command]
+pub fn terminal_delete_history_entry(
+    window: tauri::WebviewWindow,
+    space_id: String,
+    command: String,
+) -> Result<(), String> {
+    authorize(&window, &space_id)?;
+    let cfg = load_nooki_config()?;
+    let space = find_space_by_id(&cfg, &space_id)?;
+    if space.kind != SpaceKind::Project {
+        return Err("L'historique terminal est réservé aux espaces Projet.".to_string());
+    }
+    let root = terminal_history_root()?;
+    delete_project_history_entry(&root, &space.id, &command)
+}
+
+#[tauri::command]
+pub fn terminal_clear_history(
+    window: tauri::WebviewWindow,
+    space_id: String,
+) -> Result<(), String> {
+    authorize(&window, &space_id)?;
+    let cfg = load_nooki_config()?;
+    let space = find_space_by_id(&cfg, &space_id)?;
+    if space.kind != SpaceKind::Project {
+        return Err("L'historique terminal est réservé aux espaces Projet.".to_string());
+    }
+    let root = terminal_history_root()?;
+    clear_project_history(&root, &space.id)
 }
 
 #[tauri::command]

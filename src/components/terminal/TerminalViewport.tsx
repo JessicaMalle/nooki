@@ -65,6 +65,7 @@ interface TerminalViewportProps {
   onFocus?: () => void;
   onRequestNewTab: () => void;
   onRequestCloseTab: () => void;
+  onRequestToggleHistory?: () => void;
   onRequestSplit?: (direction: SplitDirection) => void;
   onRequestCyclePane?: (delta: 1 | -1) => void;
   onRequestMultilinePaste: (text: string) => void;
@@ -88,6 +89,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       onFocus,
       onRequestNewTab,
       onRequestCloseTab,
+      onRequestToggleHistory,
       onRequestSplit,
       onRequestCyclePane,
       onRequestMultilinePaste,
@@ -116,6 +118,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       onFocus,
       onRequestNewTab,
       onRequestCloseTab,
+      onRequestToggleHistory,
       onRequestSplit,
       onRequestCyclePane,
       onRequestMultilinePaste,
@@ -127,6 +130,7 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
       onFocus,
       onRequestNewTab,
       onRequestCloseTab,
+      onRequestToggleHistory,
       onRequestSplit,
       onRequestCyclePane,
       onRequestMultilinePaste,
@@ -260,12 +264,19 @@ export const TerminalViewport = forwardRef<TerminalViewportHandle, TerminalViewp
         if (
           (ev.metaKey || ev.ctrlKey) &&
           !ev.altKey &&
-          ((ev.metaKey && ['1', '2', '3', '4', '5', '6', 'p', '\\'].includes(key)) ||
+          ((ev.metaKey && ['1', '2', '3', '4', '5', '6', '7', 'p', '\\'].includes(key)) ||
             (!mac &&
               ev.ctrlKey &&
               !ev.shiftKey &&
-              ['1', '2', '3', '4', '5', '6', 'p', '\\'].includes(key)))
+              ['1', '2', '3', '4', '5', '6', '7', 'p', '\\'].includes(key)))
         ) {
+          return false;
+        }
+
+        if (primaryMod && key === 'y' && callbacksRef.current.onRequestToggleHistory) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          callbacksRef.current.onRequestToggleHistory();
           return false;
         }
 

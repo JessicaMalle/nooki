@@ -168,14 +168,16 @@ function pickInitialTarget(cfg: NookiConfig): ActiveNavTarget {
 
 function AppearanceSyncedAppIconProvider({
   iconId,
+  syncDock = true,
   children,
 }: {
   iconId?: AppIconId;
+  syncDock?: boolean;
   children: React.ReactNode;
 }) {
   const { effectiveTheme } = useAppearance();
   return (
-    <AppIconProvider iconId={iconId} theme={effectiveTheme}>
+    <AppIconProvider iconId={iconId} theme={effectiveTheme} syncDock={syncDock}>
       {children}
     </AppIconProvider>
   );
@@ -619,7 +621,7 @@ export function App() {
         readingFont={config.reading_font}
         readingFontSize={config.reading_font_size}
       >
-        <AppearanceSyncedAppIconProvider iconId={config.app_icon}>
+        <AppearanceSyncedAppIconProvider iconId={config.app_icon} syncDock={!loading}>
           <ModulesProvider modules={config.modules}>
         <DragDropProvider>
           <div className="h-screen w-screen flex overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
